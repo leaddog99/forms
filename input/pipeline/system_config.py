@@ -427,7 +427,23 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "good its recipe; neither does one whose page does not state its views. "
                        "Views per day = total views divided by days since it was published. "
                        "Of the first 49 recipe videos read, 14 were under 10 a day and the next "
-                       "lowest was 27. 0 turns the floor off.",
+                       "lowest was 27. 0 turns the floor off. Since 2026-11-28 this is the fixed "
+                       "minimum under the per-dish bar below.",
+    },
+    {
+        "key": "video_min_views_pct_of_typical",
+        "value": 50,
+        "type": "int",
+        "category": "Limits",
+        "label": "Video bar: percent of the dish's typical video",
+        "description": "Videos are taken most watched first until the video places are filled. This "
+                       "decides where that stops: a video needs at least this percent of the views "
+                       "per day of the dish's typical video. Typical = the median of every video "
+                       "read for the dish whose title is about the dish, including those with "
+                       "nothing written under them. So a widely watched dish sets a high bar and "
+                       "an obscure one a low bar. Never lower than the fixed floor above; with "
+                       "fewer than 5 such videos only the fixed floor applies. 0 = use the fixed "
+                       "floor alone.",
     },
     {
         "key": "caption_wait_seconds",

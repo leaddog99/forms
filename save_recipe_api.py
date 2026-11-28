@@ -5725,7 +5725,7 @@ def list_dish_top_recipes(name: str):
             rows = conn.execute(
                 """
                 SELECT m.id, m.recipe_id, m.data,
-                       dp.rank_score, dp.ou_percentile, dp.power_percentile
+                       dp.rank_score, dp.ou_percentile, dp.power_percentile, dp.ou
                 FROM dish_run_data_points dp
                 JOIN master_recipes m
                   ON m.url_normalized = dp.url AND m.user_id = 0
@@ -5742,7 +5742,7 @@ def list_dish_top_recipes(name: str):
                 rows = conn.execute(
                     """
                     SELECT m.id, m.recipe_id, m.data,
-                           dp.rank_score, dp.ou_percentile, dp.power_percentile
+                           dp.rank_score, dp.ou_percentile, dp.power_percentile, dp.ou
                     FROM master_recipes m
                     LEFT JOIN dish_run_data_points dp
                       ON dp.dish_name = :dish AND dp.url = m.url_normalized
@@ -5758,7 +5758,7 @@ def list_dish_top_recipes(name: str):
                     {"dish": dish},
                 ).fetchall()
             out: list[dict] = []
-            for seq, (seq_id, recipe_uuid, dj, rank_score, ou_pct, pwr_pct) in enumerate(rows, start=1):
+            for seq, (seq_id, recipe_uuid, dj, rank_score, ou_pct, pwr_pct, ou_run) in enumerate(rows, start=1):
                 try:
                     d = json.loads(dj)
                 except Exception:
@@ -5790,6 +5790,12 @@ def list_dish_top_recipes(name: str):
                     "rank_score": rank_score,
                     "ou_percentile": ou_pct,
                     "power_percentile": pwr_pct,
+                    # The OU this run's ledger computed for the page (the dish's
+                    # own fit) - the number ou_percentile and rank_score are
+                    # derived from. NOT the same as "ou" above (_scoring.ouScore,
+                    # stamped on the recipe): the two agree on 16 of 11,672
+                    # winners (measured 2026-11-28). None when unscored.
+                    "ou_run": ou_run,
                     # Cooped og:image thumbnail (preferred) — falls
                     # back to the hotlinked schema.org image[0] when
                     # the row pre-dates the coopt pipeline. UI prefers
@@ -8927,9 +8933,11 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     spoken and is read from the captions - the saved row's `_master.video.class`
     says which, and `method_from: "captions"` marks the second kind).
 
-    FLOOR: a video under `video_min_views_per_day` (System -> Limits, default
-    10) takes no seat, and neither does one whose page does not state its
-    views - an unwatched video is not a find. 0 turns the floor off.
+    BAR (2026-11-28): a video takes no seat when its views a day are under
+    `video_min_views_pct_of_typical` (default 50%) of the dish's typical video
+    (the median of every on-dish video read), or under the fixed minimum
+    `video_min_views_per_day` (default 10), whichever is higher; neither does
+    one whose page does not state its views. See the comment at the bar.
 
     Runs after the web winners are saved and never competes with them: up to
     `video_seats` (System -> Limits, default 3, cap 10) admitted videos are
@@ -8957,43 +8965,195 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     except Exception:
         seats, floor, check_mode = 3, 10.0, "drop"
     out["seats"], out["floor"] = seats, floor
-    # THE POLITE NOTE: videos with nothing written under them are not considered
-    # (no transcript-only class). Said on the dish's reject list for the ones
-    # over the floor - the ones a curator might wonder about; the rest are in
-    # the log and the ledger only.
     out["notes"] = []
+
+    # THE LOG (2026-11-28, curator: "it should walk us through the gates the
+    # video is going thru and conclude accepted/rejected at the end and why").
+    # Every video is asked the same numbered questions in the same order and
+    # stops at the first NO. A video that fails question 1 or 2 gets one line;
+    # one that goes further gets its answers listed and a verdict line.
+    # Only the wording of the log changed: the reasons stored on the dish's
+    # reject list (out["dropped"], out["notes"]) are what they were.
+    _Q = {1: "Is a recipe written under the video?",
+          2: "Is it watched enough?",
+          3: "Does the title say it is this dish?",
+          4: "Is it new to the library?",
+          5: "Could the recipe be read?",
+          6: "Does the recipe itself fit the dish?",
+          7: "Does the spoken method check out?"}
+    _tally = {"nothing written under it": 0, "too few views": 0, "title is another dish": 0,
+              "already in the library": 0,
+              "recipe could not be read": 0, "not this dish": 0, "spoken method failed its check": 0}
+
+    def _views(v):
+        if v is None:
+            return "views not stated"
+        return f"{v:,.0f} views a day" if v >= 10 else f"{v:.1f} views a day"
+
+    def _who(title, channel, vpd, url):
+        return (f"\"{(title or 'untitled')[:70]}\"  "
+                f"({channel or 'channel not stated'}, {_views(vpd)})  {url}")
+
+    def _written(cls):
+        return ("the whole recipe is written" if cls == "description"
+                else "the ingredients are written, the method is spoken")
+
+    def _early(n, detail, bucket, title, channel, vpd, url):
+        """One line for a video that stops at question 1 or 2."""
+        _tally[bucket] += 1
+        print(f"[REFRESH-DISH] VIDEO REJECTED at question {n} ({_Q[n]} NO - {detail})  "
+              f"{_who(title, channel, vpd, url)}")
+
+    def _block(a, trail, verdict):
+        """The answers so far, then the verdict."""
+        _bv = a.get("_video") or {}
+        print(f"[REFRESH-DISH] VIDEO  {_who(a.get('title'), _bv.get('channel'), _bv.get('views_per_day'), a['url'])}")
+        for n, ok, detail in trail:
+            _ans = "yes" if ok is True else "NO" if ok is False else "not asked"
+            print(f"      {n}. {_Q[n]:<39} {_ans}{' - ' + detail if detail else ''}")
+        print(f"      => {verdict}")
+
+    def _reject(a, trail, n, detail, bucket, stored):
+        _tally[bucket] += 1
+        out["dropped"].append({"url": a["url"], "reason": stored})
+        _block(a, trail + [(n, False, detail)], f"REJECTED at question {n}: {detail}")
+
+    # THE TITLE SCREEN, ONCE, OVER EVERY VIDEO READ (2026-11-28). The web pages
+    # have their titles read by a model before anything is fetched ("is this
+    # even the dish?"); videos were taken out of the results before that step
+    # and were never asked. Measured that day: a different dish was clearly
+    # nearer for 9% of saved videos against 5% of web recipes (a Kourabiedes
+    # video under Kopenhagi, chicken gyro videos under Gyros). Same screen and
+    # setting as the web pages (`dish_title_screen`: drop / report / off), one
+    # model call per dish. It answers question 3, and it also says which videos
+    # are ABOUT the dish, which the bar for question 2 is measured on. A failure
+    # to run it rejects nothing.
+    _all_read = list(admitted)
+    for _x in (lane.get("link_pages") or []):
+        _all_read.append({"title": _x.get("title") or "", "url": _x.get("video") or _x.get("url") or "",
+                          "_vpd": _x.get("views_per_day")})
+    for _x in (lane.get("not_considered") or []):
+        _all_read.append({"title": _x.get("title") or "", "url": _x.get("url") or "",
+                          "_vpd": _x.get("views_per_day")})
+    if _all_read and seats > 0:
+        try:
+            from intake import dish_title_screen as _vts
+            await asyncio.to_thread(_vts.screen, canonical_name, _all_read)
+        except Exception as _tse:
+            print(f"[REFRESH-DISH] VIDEOS: the titles could not be judged this run ({type(_tse).__name__}), "
+                  f"so question 3 is not asked and no video is rejected on its title.")
+
+    # THE BAR FOR QUESTION 2 (2026-11-28, curator: "it should be relative to the
+    # popularity of the dish itself.. not absolute.. an esoteric dish won't have
+    # the video appeal of say spanakopita"). Videos are taken most watched
+    # first until the places are filled; the bar only decides where that descent
+    # STOPS. It is a share (`video_min_views_pct_of_typical`, default 50%) of
+    # the dish's TYPICAL video: the median views a day of every video read for
+    # the dish whose title is not another dish - the ones with nothing written
+    # under them count too, since they still show how much the dish is watched.
+    # Median, not average: one viral video would move an average and nothing
+    # could meet it. Never below the fixed minimum (`video_min_views_per_day`).
+    # With fewer than 5 such videos the sample says too little and only the
+    # fixed minimum applies. Value + method + inputs go on each saved row.
+    _VIDEO_BAR_METHOD = "video_bar_v1"
+    _MIN_FIELD = 5
+    try:
+        _pct = max(0.0, float(_vcfg.get_setting("video_min_views_pct_of_typical", 50) or 0))
+    except Exception:
+        _pct = 50.0
+    _field = sorted(float(v) for v in (
+        (e.get("_vpd") if "_vpd" in e else (e.get("_video") or {}).get("views_per_day"))
+        for e in _all_read if e.get("_title_verdict") != "different") if v is not None)
+    _typical = None
+    bar = floor
+    if _pct > 0 and len(_field) >= _MIN_FIELD:
+        _mid = len(_field) // 2
+        _typical = _field[_mid] if len(_field) % 2 else (_field[_mid - 1] + _field[_mid]) / 2.0
+        bar = max(floor, _typical * _pct / 100.0)
+    out["floor"] = bar
+    out["bar"] = {"value": round(bar, 1), "method": _VIDEO_BAR_METHOD, "typical": _typical,
+                  "videos_measured": len(_field), "pct_of_typical": _pct, "fixed_minimum": floor}
+    if _typical is None:
+        _bar_txt = (f"{bar:,.0f} a day (the fixed minimum; only {len(_field)} video(s) about this dish "
+                    f"were found, too few to measure it)") if _pct > 0 else f"{bar:,.0f} a day (the fixed minimum)"
+    elif bar > floor:
+        _bar_txt = (f"{bar:,.0f} a day ({_pct:g}% of this dish's typical video, which gets "
+                    f"{_typical:,.0f} a day across {len(_field)} videos)")
+    else:
+        _bar_txt = (f"{bar:,.0f} a day (the fixed minimum; {_pct:g}% of this dish's typical video, "
+                    f"{_typical:,.0f} a day across {len(_field)} videos, would be lower)")
+
+    _linked = len(lane.get("link_pages") or [])
+    if lane.get("results"):
+        print(f"[REFRESH-DISH] VIDEOS for {canonical_name!r}: {lane.get('results')} found by the searches, "
+              f"{lane.get('read', 0)} read. Up to {seats} are kept, the most watched first. Each video is "
+              f"asked the same questions in order and stops at the first NO.")
+        print(f"[REFRESH-DISH] VIDEOS: to be watched enough for this dish a video needs {_bar_txt}.")
+        if _linked:
+            print(f"[REFRESH-DISH] VIDEOS: {_linked} of them only link to a recipe on another page. Those "
+                  f"pages compete with the web pages; the videos themselves are not candidates here.")
+
+    # Question 1 NO: nothing is written under the video (curator decision
+    # 2026-11-24: a recipe that is only spoken is not considered). The polite
+    # note goes on the dish's reject list for the ones that are watched enough.
     for nc in (lane.get("not_considered") or []):
         _nv = nc.get("views_per_day")
-        if floor > 0 and (_nv is None or _nv < floor):
+        _spoken_only = nc.get("class") == "transcript"
+        _early(1, "the recipe is only spoken" if _spoken_only else "nothing is written and there are no captions",
+               "nothing written under it", nc.get("title"), nc.get("channel"), _nv, nc.get("url"))
+        if bar > 0 and (_nv is None or _nv < bar):
             continue
         _why = ("Video not considered: the recipe is only spoken. Nothing is written under the video, "
                 "so it does not have the ingredients or instructions to warrant consideration."
-                if nc.get("class") == "transcript" else
+                if _spoken_only else
                 "Video not considered: no recipe is written under the video and it has no captions to read.")
         out["notes"].append({"url": nc.get("url"), "title": nc.get("title") or "", "reason": _why})
-        print(f"[REFRESH-DISH] VIDEO NOT CONSIDERED ({nc.get('class')}, "
-              f"{_nv:,.0f} views/day, {nc.get('channel') or '?'})  {nc.get('url')}")
-    if floor > 0:
+
+    # Question 2 NO: too few views a day.
+    if bar > 0:
         _keep = []
         for a in admitted:
-            _fv = (a.get("_video") or {}).get("views_per_day")
-            if _fv is not None and _fv >= floor:
+            _av = a.get("_video") or {}
+            _fv = _av.get("views_per_day")
+            if _fv is not None and _fv >= bar:
                 _keep.append(a)
                 continue
             out["below_floor"] += 1
-            _why = (f"below the floor: {_fv:.1f} views/day (floor {floor:g})" if _fv is not None
-                    else f"below the floor: views not stated (floor {floor:g})")
+            _why = (f"below the floor: {_fv:.1f} views/day (floor {bar:.1f})" if _fv is not None
+                    else f"below the floor: views not stated (floor {bar:.1f})")
             out["dropped"].append({"url": a["url"], "reason": _why})
-            print(f"[REFRESH-DISH] VIDEO DROP {_why}  {a['url']}")
+            _early(2, f"{_views(_fv)}; this dish needs {bar:,.0f} a day", "too few views",
+                   a.get("title"), _av.get("channel"), _fv, a["url"])
         admitted = _keep
+
+    def _summary(extra=""):
+        _rej = ", ".join(f"{v} {k}" for k, v in _tally.items() if v)
+        print(f"[REFRESH-DISH] VIDEOS for {canonical_name!r}: KEPT {out['seated']} of {seats}. "
+              f"Rejected: {_rej or 'none'}.{extra}")
+
     if not admitted or seats <= 0:
         if lane.get("results"):
-            print(f"[REFRESH-DISH] VIDEO LANE {canonical_name!r}: {lane.get('results')} video result(s), "
-                  f"{out['admitted']} with a recipe, {out['below_floor']} below the floor of "
-                  f"{floor:g} views/day, {seats} seat(s) - nothing to seat")
+            _summary(" No video passed questions 1 and 2, so the videos kept last time stay.")
         return out
-    print(f"[REFRESH-DISH] VIDEO LANE {canonical_name!r}: {len(admitted)} video(s) with a recipe "
-          f"over the floor of {floor:g} views/day for {seats} seat(s), most views per day first")
+
+    # Question 3: the title verdicts were given above, in the one call that
+    # read every video's title. In `drop` mode a title that reads as another
+    # dish stops the video here.
+    _tdropped = [a for a in admitted if a.get("_dropped_reason")]
+    _tkept = [a for a in admitted if not a.get("_dropped_reason")]
+    for a in _tdropped:
+        _tv = a.get("_video") or {}
+        _what = str(a.get("_dropped_reason") or "").split(": ", 1)[-1].strip() or "another dish"
+        out["notes"].append({"url": a["url"], "title": a.get("title") or "",
+                             "reason": f"Video not considered: its title reads as {_what}, not this dish."})
+        _reject(a, [(1, True, _written(_tv.get("class"))),
+                    (2, True, f"{_views(_tv.get('views_per_day'))}; this dish needs {bar:,.0f} a day")],
+                3, f"the title reads as {_what}", "title is another dish",
+                str(a.get("_dropped_reason") or f"off-dish title: {_what}"))
+    admitted = _tkept
+    if not admitted:
+        _summary(" No video passed questions 1 to 3, so the videos kept last time stay.")
+        return out
     # CAPTIONS REFUSED (2026-11-24: YouTube blocked this machine's caption
     # requests after a day of heavy reading). A video classed `ingredients`
     # HAS a caption track, so if the first one's captions cannot be read the
@@ -9011,52 +9171,70 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
             _probe = None
         if _probe is None:
             out["captions_refused"] = True
-            print(f"[REFRESH-DISH] VIDEO LANE {canonical_name!r}: captions cannot be read right now "
-                  f"(YouTube is refusing them). Nothing retired, nothing seated; last time's videos stay.")
+            print(f"[REFRESH-DISH] VIDEOS for {canonical_name!r}: STOPPED. YouTube is refusing caption "
+                  f"requests right now, so a spoken method cannot be read. {len(admitted)} video(s) passed "
+                  f"questions 1 to 3 and were not examined further; the videos kept last time stay.")
             return out
     with _db() as conn:
         retired = dishes_lib.delete_master_rows_for_dish(conn, canonical_name, kind="video")
     if retired:
-        print(f"[REFRESH-DISH] VIDEO LANE retired {retired} prior video row(s)")
+        print(f"[REFRESH-DISH] VIDEOS: the {retired} video(s) kept last time are removed; this run chooses again.")
 
-    def _drop(a, why):
-        out["dropped"].append({"url": a["url"], "reason": why})
-        print(f"[REFRESH-DISH] VIDEO DROP {why}  {a['url']}")
-
-    for a in admitted:
+    _not_needed = 0
+    for _pos, a in enumerate(admitted):
         if out["seated"] >= seats:
+            _not_needed = len(admitted) - _pos
             break
         url = a["url"]
+        _v = a.get("_video") or {}
+        _vclass = _v.get("class")
+        trail = [(1, True, _written(_vclass)),
+                 (2, True, f"{_views(_v.get('views_per_day'))}; this dish needs {bar:,.0f} a day")]
+        _tver = a.get("_title_verdict")
+        if _tver == "same":
+            trail.append((3, True, ""))
+        elif _tver == "unclear":
+            trail.append((3, True, "the title does not say either way, so it goes on"))
+        elif _tver == "different":
+            trail.append((3, False, "the title reads as another dish (the screen is set to report only, "
+                                    "so the video goes on)"))
+        else:
+            trail.append((3, None, "the title screen is off or gave no answer for this one"))
         norm = normalize_url(url) or url
         with _db() as conn:
             held = conn.execute("SELECT data FROM master_recipes WHERE url_normalized = ? "
                                 "AND user_id = 0", (norm,)).fetchone()
         if held:
             _pm = (json.loads(held[0]).get("_master") or {})
-            _drop(a, "already in the library"
-                     + (f" (held by {_pm.get('dish')!r})" if _pm.get("dish") else "")
-                     + ", left as it is")
+            _holder = f" under {_pm.get('dish')!r}" if _pm.get("dish") else ""
+            _reject(a, trail, 4, f"it is already saved{_holder} and is left as it is", "already in the library",
+                    "already in the library"
+                    + (f" (held by {_pm.get('dish')!r})" if _pm.get("dish") else "")
+                    + ", left as it is")
             continue
+        trail.append((4, True, ""))
         try:
             extract_result = await asyncio.to_thread(
                 extract_recipe_from_url, url, user_id=0, force_refresh=True)
         except Exception as e:
-            _drop(a, f"extract-miss: {type(e).__name__}: {str(e)[:120]}")
+            _reject(a, trail, 5, f"reading the page failed ({type(e).__name__})", "recipe could not be read",
+                    f"extract-miss: {type(e).__name__}: {str(e)[:120]}")
             continue
         recipe_dict = (extract_result or {}).get("recipe") or {}
         if not recipe_dict:
-            _drop(a, "extract-miss: empty recipe")
+            _reject(a, trail, 5, "nothing usable came back from the page", "recipe could not be read",
+                    "extract-miss: empty recipe")
             continue
         ok, reason = _is_cacheable(recipe_dict, min_ings=SAVE_GATE_MIN_INGREDIENTS,
                                    min_steps=SAVE_GATE_MIN_INSTRUCTIONS)
         if not ok:
-            _drop(a, f"skip-thin: {reason}")
+            _reject(a, trail, 5, f"what was read is too thin to be a recipe ({reason})",
+                    "recipe could not be read", f"skip-thin: {reason}")
             continue
         # INGREDIENTS CLASS: the method must have come from the captions beside
         # the written ingredient list (ladder rung 1b). When the captions could
         # not be read the ladder falls through to another rung (a link, a bare
         # transcript) - that is not the recipe this video was admitted for.
-        _vclass = (a.get("_video") or {}).get("class")
         _vcap = ((recipe_dict.get("_source") or {}).get("capture") or {})
         _rung = _vcap.get("rung")
         # SPOKEN METHOD: rung 1b, or a "description" rung reached on a method
@@ -9068,9 +9246,16 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                    or (_rung == "description" and isinstance(_ws, int) and _ws < 2
                        and bool(_vcap.get("transcript_words"))))
         if _vclass == "ingredients" and _rung not in ("description+transcript", "description"):
-            _drop(a, f"spoken method not read (the captions gave {_rung or 'nothing'})")
+            _reject(a, trail, 5, "the spoken method could not be read from the captions",
+                    "recipe could not be read",
+                    f"spoken method not read (the captions gave {_rung or 'nothing'})")
             continue
+        _n_ing = len(recipe_dict.get("recipeIngredient") or [])
+        _n_step = len(recipe_dict.get("recipeInstructions") or [])
+        trail.append((5, True, f"\"{(recipe_dict.get('name') or '')[:50]}\", {_n_ing} ingredients, {_n_step} steps, "
+                               + ("method taken from the captions" if _spoken else "method as written")))
         # Right-dish guard, as for a web winner: far from the dish AND never names it.
+        _guard_note = ""
         try:
             from input.pipeline import dish_match as _vdm
             from input.pipeline.embeddings import compose_recipe_text as _vtxt, embed_text as _vemb
@@ -9080,10 +9265,12 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                 _stranger = _vdm.off_dish(conn, _vec, canonical_name, recipe_dict)
         except Exception as _oe:
             _stranger = None
-            print(f"[REFRESH-DISH] VIDEO right-dish guard skipped: {type(_oe).__name__}: {_oe}")
+            _guard_note = f"could not be measured ({type(_oe).__name__}), so it stays"
         if _stranger:
-            _drop(a, str(_stranger))
+            _reject(a, trail, 6, f"the recipe reads as a different dish and never names {canonical_name!r}",
+                    "not this dish", str(_stranger))
             continue
+        trail.append((6, True, _guard_note))
         # METHOD CHECK (input/pipeline/video_method_check.py): a spoken method
         # was composed by the extractor from the captions. A separate model
         # call reads captions, description and recipe side by side and answers
@@ -9091,7 +9278,11 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         # then four on the method). A fail takes no seat; so does a check that
         # could not be run - an unchecked spoken method is not seated.
         _mcheck = None
-        if _spoken and check_mode in ("drop", "report"):
+        if not _spoken:
+            trail.append((7, None, "the method is written, so there is nothing to check"))
+        elif check_mode not in ("drop", "report"):
+            trail.append((7, None, "the method check is switched off"))
+        else:
             try:
                 from intake import youtube_source as _vys
                 from input.pipeline import video_method_check as _vmc
@@ -9105,16 +9296,18 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
             except Exception as _ce:
                 _mcheck = {"verdict": "error", "checks": {},
                            "reason": f"the method check could not be run ({type(_ce).__name__})"}
-            _bad = ", ".join(_mcheck.get("failed") or [])
-            print(f"[REFRESH-DISH] VIDEO METHOD CHECK {_mcheck.get('verdict')}"
-                  f"{' [' + _bad + ']' if _bad else ''}: {_mcheck.get('reason')}  {url}")
+            _mreason = str(_mcheck.get("reason") or "").strip()
             if _mcheck.get("verdict") != "pass" and check_mode == "drop":
                 _why = ("Video not seated: its method is spoken, and our reading of it did not pass the "
                         f"method check. {_mcheck.get('reason') or ''}".strip())
-                _drop(a, _why)
                 out["notes"].append({"url": url, "title": recipe_dict.get("name") or a.get("title") or "",
                                      "reason": _why})
+                _reject(a, trail, 7, _mreason or "the check gave no reason", "spoken method failed its check", _why)
                 continue
+            if _mcheck.get("verdict") != "pass":
+                trail.append((7, False, f"{_mreason} (the check is set to report only, so the video goes on)"))
+            else:
+                trail.append((7, True, _mreason))
         payload = dict(recipe_dict)
         payload["recipe_id"] = extract_result.get("recipe_id") or recipe_dict.get("id")
         payload["user_id"] = 0
@@ -9129,6 +9322,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
             "video": {k: v for k, v in (a.get("_video") or {}).items() if v not in (None, "")},
             "google_rank": a.get("google_rank"),
         }
+        payload["_master"]["video"]["bar"] = dict(out["bar"])
         if _spoken:
             # the method is OUR reading of what was said, not the creator's written text
             payload["_master"]["video"]["method_from"] = "captions"
@@ -9140,22 +9334,18 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         try:
             await asyncio.to_thread(_save_recipe_core, payload)
         except HTTPException as e:
-            _drop(a, f"save-fail-{e.status_code}: {e.detail}")
+            out["dropped"].append({"url": url, "reason": f"save-fail-{e.status_code}: {e.detail}"})
+            _block(a, trail, f"REJECTED: it passed every question but could not be saved ({e.status_code}: {e.detail})")
             continue
         except Exception as e:
-            _drop(a, f"save-fail: {type(e).__name__}: {str(e)[:120]}")
+            out["dropped"].append({"url": url, "reason": f"save-fail: {type(e).__name__}: {str(e)[:120]}"})
+            _block(a, trail, f"REJECTED: it passed every question but could not be saved ({type(e).__name__})")
             continue
         out["seated"] += 1
         out["saved"].append(url)
-        _v = a.get("_video") or {}
-        _vpd = _v.get("views_per_day")
-        _vtxt2 = f"{_vpd:,.0f} views/day" if _vpd is not None else "views not stated"
-        print(f"[REFRESH-DISH] VIDEO SEAT {out['seated']}/{seats}  {_vtxt2}  "
-              f"{'spoken method' if _spoken else 'written recipe'}  "
-              f"{(_v.get('channel') or '?')}  {(recipe_dict.get('name') or '')[:60]!r}  {url}")
-    print(f"[REFRESH-DISH] VIDEO LANE {canonical_name!r}: seated {out['seated']}/{seats} "
-          f"from {out['admitted']} admitted ({out['below_floor']} below the floor); "
-          f"{len(out['dropped'])} passed over")
+        _block(a, trail, f"ACCEPTED: kept as video {out['seated']} of {seats}")
+    _summary(f" {_not_needed} more passed questions 1 to 3 but were not examined: the {seats} places were "
+             f"already filled by more-watched videos." if _not_needed else "")
     return out
 
 

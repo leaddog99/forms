@@ -125,7 +125,7 @@
     <div class="logbody" id="logBody"></div>
   </div>
 
-  <script src="/forms/library-shell.js?v=20261029a"></script>
+  <script src="/forms/library-shell.js?v=20261128a"></script>
   <script>
     const $ = (s, el=document) => el.querySelector(s);
     if (window.LibraryShell && LibraryShell.initNav) LibraryShell.initNav({ currentPage: 'jobs-monitor' });
@@ -277,7 +277,7 @@
     function setLogStat(s){ logStat.textContent = s || ''; }
     function appendLog(line){
       const atBottom = logBody.scrollHeight - logBody.scrollTop - logBody.clientHeight < 40;
-      logBody.insertAdjacentText('beforeend', (line.endsWith('\n') ? line : line + '\n'));
+      logBody.insertAdjacentHTML('beforeend', LibraryShell.linkifyLog(line.endsWith('\n') ? line : line + '\n'));
       if (atBottom) logBody.scrollTop = logBody.scrollHeight;
     }
 
@@ -292,7 +292,7 @@
       // Finished job → just load its static log file (no stream replay games).
       if (job && TERMINAL.has(job.status)) {
         if (job.log_url) {
-          try { logBody.textContent = await fetch(job.log_url).then(x=>x.text()); }
+          try { logBody.innerHTML = LibraryShell.linkifyLog(await fetch(job.log_url).then(x=>x.text())); }
           catch(e){ logBody.textContent = '(could not load log file: '+(e.message||e)+')'; }
           logBody.scrollTop = logBody.scrollHeight;
         } else { logBody.textContent = '(no log file for this job)'; }

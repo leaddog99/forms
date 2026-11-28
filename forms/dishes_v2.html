@@ -119,7 +119,7 @@
     <main class="ed-content"><div class="ed-page" id="page"></div></main>
   </div>
 
-  <script src="/forms/library-shell.js?v=20261029a"></script>
+  <script src="/forms/library-shell.js?v=20261128a"></script>
   <script src="/forms/query-rows.js?v=20261127a"></script>
   <script>
     const $ = (s) => document.querySelector(s);
@@ -1258,7 +1258,7 @@
     // Sortable stat columns over a scoreRow list. Column widths mirror
     // .ed-t10-stat.score/.pct so the headers sit over their numbers; the
     // legend slot SAYS what "score" is instead of leaving it a bare number.
-    const SORT_COLS = [['rank_score', 'score', 48], ['ou_pct', 'ou%', 32], ['pwr_pct', 'pwr%', 32]];
+    const SORT_COLS = [['rank_score', 'score', 48], ['ou', 'ou', 40], ['ou_pct', 'ou%', 32], ['pwr_pct', 'pwr%', 32]];
     function statHeaderHtml(sort, legend){
       const th = SORT_COLS.map(([k, lbl, w]) =>
         `<span data-sortkey="${k}" title="sort by ${lbl}" style="width:${w}px">${lbl}${sort.key === k ? (sort.dir < 0 ? ' ▾' : ' ▴') : ''}</span>`).join('');
@@ -1291,6 +1291,8 @@
       const statusChip = (!r.selected && r.status && STATUS_LBL[r.status])
         ? ` <span class="ed-t10-status" title="scored on authority, but not a kept winner">not selected · ${STATUS_LBL[r.status]}</span>` : '';
       const rk  = (typeof r.rank_score === 'number') ? r.rank_score.toFixed(1) : '—';
+      // Raw OU from the run's scoring ledger: the number ou% is the percentile OF.
+      const our = (typeof r.ou === 'number') ? r.ou.toFixed(1) : '—';
       const oup = (typeof r.ou_pct === 'number') ? Math.round(r.ou_pct) : '—';
       const pwp = (typeof r.pwr_pct === 'number') ? Math.round(r.pwr_pct) : '—';
       return `<a class="ed-t10-row" href="${escapeHtml(r.href || '#')}" target="_blank" rel="noopener" title="${escapeHtml(r.title || 'Open')}">
@@ -1298,6 +1300,7 @@
           <span class="ed-t10-main"><span class="ed-t10-name">${escapeHtml(r.name)}${star}</span><span class="ed-t10-sub">${escapeHtml(r.domain)}${grade}${statusChip}</span></span>
           <span class="ed-t10-stats">
             <span class="ed-t10-stat score"><span class="v">${rk}</span><span class="l">score</span></span>
+            <span class="ed-t10-stat pct" style="width:40px" title="OU: page authority above (+) or below (−) what this dish's field predicts for the page's domain authority"><span class="v">${our}</span><span class="l">ou</span></span>
             <span class="ed-t10-stat pct"><span class="v">${oup}</span><span class="l">ou%</span></span>
             <span class="ed-t10-stat pct"><span class="v">${pwp}</span><span class="l">pwr%</span></span>
           </span>
@@ -1312,7 +1315,7 @@
         const payload = await r.json();
         // Normalize once into scoreRow's shape; sorting is the list helper's job.
         const recs = (payload.recipes || []).map(rec => ({
-          rank_score: rec.rank_score, ou_pct: rec.ou_percentile, pwr_pct: rec.power_percentile,
+          rank_score: rec.rank_score, ou: rec.ou_run, ou_pct: rec.ou_percentile, pwr_pct: rec.power_percentile,
           name: rec.name,
           domain: rec.site_name || hostOf(rec.source_url),
           thumb: (rec.preview_image || rec.fallback_image || '').trim(),
@@ -1435,7 +1438,7 @@
         sortableStatList(wrap, rows.map(c => {
           const domain = hostOf(c.url);
           return {
-            rank_score: c.rank_score, ou_pct: c.ou_percentile, pwr_pct: c.power_percentile,
+            rank_score: c.rank_score, ou: c.ou, ou_pct: c.ou_percentile, pwr_pct: c.power_percentile,
             name: c.name || domain, domain,
             thumb: (c.preview_image || '').trim(),
             grade: c.grade, selected: !!c.selected, status: c.cohort_status,
@@ -1652,7 +1655,7 @@
       let buf = '';
       const paint = () => {
         const pre = $('#dishLog'); if (!pre) return;
-        pre.style.display = ''; pre.textContent = buf; pre.scrollTop = pre.scrollHeight;
+        pre.style.display = ''; pre.innerHTML = LibraryShell.linkifyLog(buf); pre.scrollTop = pre.scrollHeight;
       };
       const add = (line) => { buf += (buf ? '\n' : '') + line; paint(); };
       const setRefreshBusy = (on) => {

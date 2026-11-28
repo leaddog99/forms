@@ -328,6 +328,22 @@
     }[c]));
   }
 
+  // Job-log text -> safe HTML with every web address a link that opens in a new
+  // tab. THE one log linkifier: the jobs overlay, the Job Monitor and the dish
+  // page's inline log all call it. Text is split on addresses first and each
+  // piece escaped, so log content can never inject markup.
+  function linkifyLog(text) {
+    const parts = String(text == null ? '' : text).split(/(https?:\/\/[^\s<>"']+)/g);
+    return parts.map((p, i) => {
+      if (i % 2 === 0) return escapeHtml(p);
+      const m = p.match(/[).,;:!?\]]+$/);          // sentence punctuation is not part of the address
+      const url = m ? p.slice(0, -m[0].length) : p;
+      return '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener noreferrer" '
+        + 'style="color:inherit;text-decoration:underline">' + escapeHtml(url) + '</a>'
+        + escapeHtml(m ? m[0] : '');
+    }).join('');
+  }
+
   // Display hostname of a URL: no scheme, no www., no path. THE one hostname
   // derivation — pages had grown two hand-rolled variants (one kept www., so
   // the same site displayed differently between panels on one page). Falls
@@ -1240,7 +1256,7 @@
     if (!_jobsOverlay) return;
     const pre = _jobsOverlay.querySelector('.jobs-runner-log');
     pre.style.display = 'block';
-    pre.textContent += (pre.textContent ? '\n' : '') + line;
+    pre.insertAdjacentHTML('beforeend', (pre.childNodes.length ? '\n' : '') + linkifyLog(line));
     pre.scrollTop = pre.scrollHeight;
   }
 
@@ -1977,6 +1993,7 @@
     afterSave,
     applyBranding,
     escapeHtml,
+    linkifyLog,
     fmtDate,
     renderExcBadge,
     gradeToTier,

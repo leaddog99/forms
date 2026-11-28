@@ -469,8 +469,17 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                 "channel": res.channel or None, "views_per_day": vpd,
                 "google_rank": e.get("google_rank")})
         vtxt = (f"{vpd:,.0f} views/day" if vpd >= 10 else f"{vpd:.1f} views/day") if vpd is not None else "views not stated"
-        print(f"      [video] #{e.get('google_rank')} {cls:<12} {vtxt:<18} "
-              f"{(res.channel or '?')[:28]:<28} {(res.title or e.get('title') or '')[:60]}")
+        # Plain words for what is written under the video (the stored class
+        # name is unchanged; this is the log only).
+        _found = {"description": "the whole recipe is written under it",
+                  "ingredients": "ingredients written under it, method spoken",
+                  "link": "links to a recipe on another page",
+                  "transcript": "recipe only spoken, nothing written",
+                  "none": "nothing written, no captions"}.get(cls, "could not be read")
+        _vurl = _ys.canonical_url(res.video_id) if getattr(res, "video_id", "") else url
+        print(f"      [video] read: \"{(res.title or e.get('title') or '')[:60]}\" "
+              f"({(res.channel or 'channel not stated')[:28]}, {vtxt.replace('views/day', 'views a day')}) "
+              f"- {_found}  {_vurl}")
     # Lane order (curator decision 2026-11-21): views per day, most first; a video
     # whose page does not state them goes last; Google position breaks ties.
     out["admitted"].sort(key=lambda a: (a["_video"].get("views_per_day") is None,
@@ -2240,8 +2249,8 @@ def build_batch(
     try:
         _vs = _video_search(dish, entries, should_cancel=should_cancel)
         if _vs["ran"]:
-            print(f"      [video] the web results held {_vs['have']} video(s); video search {_vs['query']!r} "
-                  f"found {_vs['found']}, {_vs['added']} new")
+            print(f"      [video] the web searches returned only {_vs['have']} video(s), so one search was run "
+                  f"for videos alone ({_vs['query']!r}): {_vs['found']} found, {_vs['added']} not seen before")
     except Exception as _vse:
         if type(_vse).__name__ == "JobCancelled":
             raise
@@ -2259,20 +2268,25 @@ def build_batch(
         _vid["linked"] = _hand_linked_pages(entries, _vid.get("link_pages") or [])
         if _vid["linked"]["handed"]:
             _lk = _vid["linked"]
-            print(f"      [video] {_lk['handed']} video(s) point to a recipe page: {_lk['added']} handed to "
-                  f"the web lane, {_lk['already']} already among the results"
-                  + (f", {_lk['skipped']} not a page" if _lk["skipped"] else ""))
+            print(f"      [video] {_lk['handed']} video(s) link to a recipe on another page: {_lk['added']} of "
+                  f"those pages now compete with the web pages, {_lk['already']} were already among them"
+                  + (f", {_lk['skipped']} linked only to a home page and were left" if _lk["skipped"] else ""))
     except Exception as _le:
         print(f"      [video] linked pages not handed on ({type(_le).__name__}: {_le})")
     if _vid["results"]:
-        _order = ("description", "ingredients", "link", "transcript", "none", "unreadable")
-        _split = ", ".join(f"{_vid['classes'][c]} {c}" for c in _order if _vid["classes"].get(c))
-        print(f"      [video] {_vid['results']} video result(s), {_vid['read']} read: {_split or 'none read'}"
-              f" - {len(_vid.get('admitted') or [])} carry a recipe (written, or written ingredients"
-              f" with a spoken method) and go to the video lane")
+        _words = (("description", "with the whole recipe written"),
+                  ("ingredients", "with ingredients written and the method spoken"),
+                  ("link", "linking to a recipe page"),
+                  ("transcript", "with the recipe only spoken"),
+                  ("none", "with nothing written and no captions"),
+                  ("unreadable", "that could not be read"))
+        _split = ", ".join(f"{_vid['classes'][c]} {w}" for c, w in _words if _vid["classes"].get(c))
+        print(f"      [video] SUMMARY: {_vid['results']} video(s) found, {_vid['read']} read: {_split or 'none read'}. "
+              f"{len(_vid.get('admitted') or [])} have a recipe written under them and go on to be judged "
+              f"after the web pages are saved (see VIDEOS further down).")
     else:
         # Say so. A silent lane read as "the lane did not run" (review 2026-11-27).
-        print("      [video] 0 video results for this dish - the video lane has nothing to read")
+        print("      [video] SUMMARY: the searches returned no videos for this dish.")
 
     print(f"\n[2/7] filter_disallowed (domain + URL-path blacklist)")
     entries, dropped_disallowed = _filter_disallowed(entries)
