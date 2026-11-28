@@ -213,8 +213,8 @@ def _serpapi_lookup(query: str, target_n: int,
             "domain": root_domain(url),
         })
     n_blocked = sum(1 for r in results if r.get("blocked"))
-    print(f"  [SERP:{active_provider()}] {len(out) - n_blocked} usable URLs (target {target_n})"
-          f" + {n_blocked} on blocked hosts")
+    print(f"     {len(out) - n_blocked} results (asked for {target_n})"
+          + (f", plus {n_blocked} from sites we never use" if n_blocked else ""))
     return out
 
 
@@ -256,8 +256,9 @@ def _multi_query_lookup(query_rows: list[dict], top_n_per_query: int,
         gl = row.get("gl") or "us"
         hl = row.get("hl") or "en"
         locale_note = "" if (gl, hl) == ("us", "en") else f" [gl={gl} hl={hl}]"
-        size_note = "" if not row.get("n") else f" [n={want}]"
-        print(f"  [QUERY {q_index+1}/{len(query_rows)}] {query!r}{size_note}{locale_note}")
+        size_note = "" if not row.get("n") else f"  (asks for {want} results)"
+        _where = "" if (gl, hl) == ("us", "en") else f"  (searched in country {gl}, language {hl})"
+        print(f"  search line {q_index+1} of {len(query_rows)}: {query!r}{size_note}{_where}")
         per_query_results = _serpapi_lookup(query, want, gl=gl, hl=hl, should_cancel=should_cancel)
         added, merged = 0, 0
         for entry in per_query_results:
@@ -295,10 +296,10 @@ def _multi_query_lookup(query_rows: list[dict], top_n_per_query: int,
                 if len(new_title) > len(existing.get("title") or ""):
                     existing["title"] = new_title
                 merged += 1
-        print(f"     -> {added} new, {merged} merged with prior queries")
+        print(f"     {added} new pages, {merged} already found by an earlier line")
 
     out = list(by_norm.values())
-    print(f"  [DEDUP] {len(out)} unique URLs across {len(query_rows)} queries")
+    print(f"  all {len(query_rows)} line(s) together: {len(out)} different pages")
     return out
 
 
@@ -1204,13 +1205,14 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
                 if random.random() < explore_rate:
                     # ε-exploration: verify this would-be-skip anyway → unbiased label.
                     e["_explore"] = True
-                    print(f"  [{i:>2}/{len(entries)}] URL-EXPLORE {url}  (would-skip; verifying for training)")
+                    print(f"  [{i:>2}/{len(entries)}] fetched anyway: the address does not look like a recipe page, "
+                          f"but one in a while is checked to keep that rule honest  {url}")
                     # fall through to the normal fetch+verify+capture path below
                 else:
                     e["recipe_score"] = 0
                     e["_dropped_reason"] = "url-prefilter"
                     dropped.append(e)
-                    print(f"  [{i:>2}/{len(entries)}] URL-SKIP    {url}")
+                    print(f"  [{i:>2}/{len(entries)}] NO  - not fetched: the address does not look like a recipe page  {url}")
                     continue
         # Collection/listicle guard (English fast-path) — a plural-"recipes" SERP title
         # ("30 Greek Recipes") is an index page, not a dish. Drop BEFORE the fetch.
@@ -1220,7 +1222,7 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
             e["recipe_score"] = 0
             e["_dropped_reason"] = "collection-title"
             dropped.append(e)
-            print(f"  [{i:>2}/{len(entries)}] DROP collection {url}  (title: {e.get('title','')!r})")
+            print(f"  [{i:>2}/{len(entries)}] NO  - not fetched: the title is a list of recipes, not one recipe  {url}  (title: {e.get('title','')!r})")
             continue
         # KEYWORD PRE-SCREEN drop (negative-only): the up-front Haiku pass judged this URL a
         # clear non-recipe from its slug/keyword — skip the fetch + full-page translate. Same
@@ -1271,7 +1273,7 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
         _pool.shutdown(wait=False, cancel_futures=True)
 
     if _pool is not None:
-        print(f"  [fetch] {len(plan)} candidate(s) to fetch, {_workers} in flight", flush=True)
+        print(f"      {len(plan)} page(s) to fetch, {_workers} at a time", flush=True)
     # WAIT BETWEEN PAGE REQUESTS (curator, 2026-11-24). atreatsaffair.com served
     # three pages directly, then timed out every direct request for the rest of
     # the run: each page then cost a 10 s timeout plus a paid fetch (job 3163).
@@ -1285,7 +1287,7 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
     # and one and a half times the set value, so the average is the set value
     # and the requests do not arrive on a clock.
     if _wait:
-        print(f"  [fetch] waiting {_wait * 0.5:g}-{_wait * 1.5:g}s (random, average {_wait:g}s) "
+        print(f"      waiting {_wait * 0.5:g}-{_wait * 1.5:g}s (random, average {_wait:g}s) "
               f"between page requests: about {int(_wait * max(0, len(plan) - 1) / 60)} min "
               f"of waiting for {len(plan)} page(s)", flush=True)
     for k, (i, e, _render_now) in enumerate(plan):
@@ -1340,7 +1342,10 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
         # Decision-line prefix carrying the fetch source (direct | unblocker | wayback),
         # so every post-fetch KEEP/DROP line shows where the content came from — aligned
         # in the same column as the [N/total] index.
-        _dl = f"  [{i:>2}/{len(entries)}] {src:<9}"
+        # Plain words for where the page came from (the stored `_fetch_source` is unchanged).
+        _src_words = {"direct": "fetched directly", "unblocker": "paid fetch", "wayback": "web archive",
+                      "page-cache": "our own copy"}.get(src, src)
+        _dl = f"  [{i:>2}/{len(entries)}] {_src_words + ':':<17}"
         e["_lang"] = lang_code
         e["_cap_text"] = text  # transient: byproduct training capture (popped before return)
         if result.alternates:
@@ -1367,13 +1372,13 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
                 e["recipe_score"] = 0
                 e["_dropped_reason"] = "collection-title"
                 dropped.append(e)
-                print(f"{_dl} DROP collection [{lang_code}] {url}  (en-title: {title_en!r})")
+                print(f"{_dl} NO  - a list of recipes, not one recipe [{lang_code}]  {url}  (title in English: {title_en!r})")
                 continue
         elif _title_from_page and _looks_like_recipe_collection(e.get("title", "")):
             e["recipe_score"] = 0
             e["_dropped_reason"] = "collection-title"
             dropped.append(e)
-            print(f"{_dl} DROP collection {url}  (page title: {e.get('title')!r})")
+            print(f"{_dl} NO  - a list of recipes, not one recipe  {url}  (page title: {e.get('title')!r})")
             continue
 
         if has_recipe_jsonld:
@@ -1383,7 +1388,7 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
             e["jsonld_recipe"] = True
             kept.append(e)
             lang_tag = f" [{lang_code}]" if is_non_english(lang_code) else ""
-            print(f"{_dl} KEEP json-ld   {url}{lang_tag}")
+            print(f"{_dl} yes - has a recipe card{lang_tag}  {url}")
             continue
 
         # RECIPE CARD MISSING: the page shows a recipe plugin's unrendered
@@ -1397,7 +1402,7 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
             e["jsonld_recipe"] = False
             e["_dropped_reason"] = f"recipe-card-missing: {_dead[:60]}"
             dropped.append(e)
-            print(f"{_dl} DROP no-card  {_dead[:40]}  {url}")
+            print(f"{_dl} NO  - the page is gone or has no recipe on it ({_dead[:40]})  {url}")
             continue
 
         # No JSON-LD. Score by the EFFECTIVE language (_eff_lang: domain language for a
@@ -1420,7 +1425,7 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
             tag = "" if _eff_lang == _base_lang else f" [{_eff_lang}]"
             if has_recipe_structure(text, _base_lang, _eff_lang):
                 kept.append(e)
-                print(f"{_dl} KEEP struct phrase={score:>2}{tag}  {url}")
+                print(f"{_dl} yes - no recipe card, but it reads like a recipe (score {score}){tag}  {url}")
             elif e.get("_trust_extraction"):
                 # Per-domain trust override: this publisher's pages are known to
                 # carry a real recipe that the cheap structure gate can't see
@@ -1432,7 +1437,7 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
                 # filter that already constrains the candidate set. See
                 # docs/recipe-candidate-pipeline.md (Stage 2, trust gate).
                 kept.append(e)
-                print(f"{_dl} KEEP trust  phrase={score:>2}{tag}  {url}")
+                print(f"{_dl} yes - trusted publisher, its recipes are laid out unusually (score {score}){tag}  {url}")
             elif _render_rescue(e, url, i):
                 continue
             elif e.get("_blocked_reason"):
@@ -1441,12 +1446,12 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
                 # not be filed as "no recipe structure" (overturnable → salvageable).
                 e["_dropped_reason"] = f"fetch-failed: {e['_blocked_reason']}"
                 dropped.append(e)
-                print(f"{_dl} FETCH-FAIL  {url}\n"
+                print(f"{_dl} NO  - the page could not be fetched  {url}\n"
                       f"                        why: {e['_blocked_reason']}")
             else:
                 e["_dropped_reason"] = "no-recipe-structure"
                 dropped.append(e)
-                print(f"{_dl} DROP no-struct phrase={score:>2}{tag}  {url}")
+                print(f"{_dl} NO  - it has no ingredient list and method to be found (score {score}){tag}  {url}")
                 # GATED-PUBLISHER BREAKER (mollybaz.com, 2026-09-08): a single-
                 # host run whose first pages ALL come back as full, real pages
                 # with no recipe structure is a membership wall, not bad luck —
@@ -1484,7 +1489,7 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
             if not ok:
                 e["_dropped_reason"] = f"translation-suspect:{why}"
                 dropped.append(e)
-                print(f"{_dl} DROP xlate-bad {url} [{_eff_lang}: {why}]")
+                print(f"{_dl} NO  - its translation could not be trusted [{_eff_lang}: {why}]  {url}")
                 continue
             score = score_recipe_text(tr.translated_markdown.lower())
             e["recipe_score"] = score
@@ -1492,29 +1497,29 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
             e["_translated_for_filter"] = True
             if score >= IS_RECIPE_THRESHOLD:
                 kept.append(e)
-                print(f"{_dl} KEEP xlate={score:>2} [{_eff_lang}]  {url}")
+                print(f"{_dl} yes - reads like a recipe once translated (score {score}) [{_eff_lang}]  {url}")
             elif _render_rescue(e, url, i):
                 continue
             else:
                 e["_dropped_reason"] = f"recipe-score<{IS_RECIPE_THRESHOLD}"
                 dropped.append(e)
-                print(f"{_dl} DROP xlate={score:>2} [{_eff_lang}]  {url}")
+                print(f"{_dl} NO  - does not read like a recipe once translated (score {score}) [{_eff_lang}]  {url}")
         except Exception as ex:
             # Translation API failure -> raw phrase check rather than dropping. Logged loudly.
-            print(f"      [translate] {type(ex).__name__}: {ex} -- falling back to raw phrase check")
+            print(f"      translation failed ({type(ex).__name__}: {ex}); the page is judged in its own language instead")
             score = score_recipe_text(text)
             e["recipe_score"] = score
             e["jsonld_recipe"] = False
             e["_translation_failed"] = True
             if score >= IS_RECIPE_THRESHOLD:
                 kept.append(e)
-                print(f"{_dl} KEEP score={score:>2} [{_eff_lang}, xlate-fail]  {url}")
+                print(f"{_dl} yes - reads like a recipe untranslated (score {score}) [{_eff_lang}]  {url}")
             elif _render_rescue(e, url, i):
                 continue
             else:
                 e["_dropped_reason"] = f"recipe-score<{IS_RECIPE_THRESHOLD}"
                 dropped.append(e)
-                print(f"{_dl} DROP score={score:>2} [{_eff_lang}, xlate-fail]  {url}")
+                print(f"{_dl} NO  - does not read like a recipe untranslated (score {score}) [{_eff_lang}]  {url}")
 
     # LLM cascade (system_config `is_recipe_cascade_mode`: off | shadow | decide;
     # back-compat with the legacy `is_recipe_cascade_shadow` bool). shadow_classify
@@ -1532,7 +1537,7 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
         if _casc_mode in ("shadow", "decide"):
             shadow_classify(kept + dropped)
     except Exception as _ex:  # never let the cascade break a harvest
-        print(f"  [cascade] skipped ({type(_ex).__name__}: {_ex})")
+        print(f"      the second opinion on borderline pages could not run ({type(_ex).__name__}: {_ex})")
 
     # Byproduct training-data capture (best-effort, off the hot path, separate
     # git-ignored training.db). One labeled sample per HEURISTIC decision + the cascade
@@ -1552,7 +1557,7 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
             from intake.isrecipe_cascade import apply_decide
             apply_decide(kept, dropped)
         except Exception as _ex:
-            print(f"  [cascade-decide] skipped ({type(_ex).__name__}: {_ex})")
+            print(f"      the second opinion could not be applied ({type(_ex).__name__}: {_ex})")
     for _e in kept:
         _e.pop("_cap_text", None)
     for _e in dropped:
@@ -1561,12 +1566,13 @@ def _is_recipe_filter(entries: list[dict], *, capture_source: str = "unknown",
         # One-line fetch tiering summary: where the content actually came from.
         # "unblocker" here = the paid tier rescued a page direct fetch lost;
         # "wayback" = both live tiers failed and the archive carried it.
-        _parts = " ".join(f"{k}={_src_tally[k]}" for k in
-                          ("direct", "unblocker", "wayback", "page-cache", "fetch-fail")
-                          if k in _src_tally)
-        _extra = " ".join(f"{k}={v}" for k, v in sorted(_src_tally.items())
-                          if k not in ("direct", "unblocker", "wayback", "page-cache", "fetch-fail"))
-        print(f"  [fetch-summary] {_parts}{(' ' + _extra) if _extra else ''}")
+        _tally_words = (("direct", "fetched directly"), ("unblocker", "through the paid fetch service"),
+                        ("wayback", "from the web archive"), ("page-cache", "from our own copy"),
+                        ("fetch-fail", "could not be fetched"))
+        _parts = ", ".join(f"{_src_tally[k]} {w}" for k, w in _tally_words if k in _src_tally)
+        _extra = ", ".join(f"{v} {k}" for k, v in sorted(_src_tally.items())
+                           if k not in ("direct", "unblocker", "wayback", "page-cache", "fetch-fail"))
+        print(f"      where the pages came from: {_parts}{(', ' + _extra) if _extra else ''}")
     # Acquisition ledger back-fill (phase 2, write-only): the STRUCTURE verdict
     # is what makes a fetch "usable" — a teaser page is a successful fetch and
     # a failed acquisition. One pass over the decisions, one row each.
@@ -1620,14 +1626,14 @@ def _moz_score(entries: list[dict]) -> tuple[list[dict], list[dict]]:
         for u, b in _bare.items():
             if _again.get(b):
                 _batch[u] = _again[b]
-                print(f"      [moz] scored without its query string: {u}")
+                print(f"      looked up without the part of the address after '?': {u}")
     for i, e in enumerate(entries, start=1):
         url = e["url"]
         scores = _batch.get(url)
         if not scores:
             e["_dropped_reason"] = "moz-unavailable"
             dropped.append(e)
-            print(f"  [{i:>2}/{len(entries)}] MOZ-FAIL    {url}")
+            print(f"  [{i:>2}/{len(entries)}] NO  - no authority figures exist for this page  {url}")
             continue
         # score_url_via_moz returns snake_case keys
         # (page_authority/domain_authority/ou_score/raw_title) — not the
@@ -1652,13 +1658,10 @@ def _moz_score(entries: list[dict]) -> tuple[list[dict], list[dict]]:
             if decimals is None:
                 return f"{v:>{width}}"
             return f"{v:>{width}.{decimals}f}"
-        print(f"  [{i:>2}/{len(entries)}] MOZ-OK      "
-              f"pa={_fmt_num(e['pa'])} da={_fmt_num(e['da'])} "
-              f"ou={_fmt_num(e['ou'], width=6, decimals=2)}  {url}")
+        print(f"  [{i:>2}/{len(entries)}] yes - page {_fmt_num(e['pa']).strip()}, site {_fmt_num(e['da']).strip()}  {url}")
     _ms = _us.moz_row_stats()
-    print(f"  [moz] rows: {_ms['rows']} billed for {_ms.get('urls', len(entries))} URL(s) in "
-          f"{_ms['calls']} call(s) (canonical-variant learning saved ~{_ms['saved_vs_4x']} rows "
-          f"vs the old 4-variant probe)")
+    print(f"      authority lookups billed: {_ms['rows']} for {_ms.get('urls', len(entries))} page(s) in "
+          f"{_ms['calls']} request(s) (about {_ms['saved_vs_4x']} fewer than trying every form of each address)")
     return kept, dropped
 
 
@@ -1820,9 +1823,10 @@ def _compute_custom_ou(entries: list[dict]) -> dict:
         a, b = chosen_coeffs
         formula = f"predicted_PA = {a:.4f} * DA^{b:.4f}"
     pwr_str = f"{r2_pwr:.4f}" if power_available else "n/a"
-    print(f"      n={n}  R²: linear={r2_lin:.4f}  quad={r2_quad:.4f}  "
-          f"power={pwr_str}  -> chose {chosen_name}")
-    print(f"      {formula}")
+    _r2_used = {"quadratic": r2_quad, "linear": r2_lin}.get(chosen_name, r2_pwr if power_available else r2_quad)
+    print(f"      worked out from {n} pages; site strength explains {_r2_used:.0%} of the differences in page authority.")
+    print(f"      the formula ({chosen_name}): {formula}   "
+          f"[fit quality: straight line {r2_lin:.4f}, curve {r2_quad:.4f}, power {pwr_str}]")
 
     # Rewrite OU per entry: residual against the chosen model. Entries
     # skipped from the fit (missing PA or DA) keep their existing OU
@@ -1854,8 +1858,9 @@ def _compute_custom_ou(entries: list[dict]) -> dict:
     sigma_observed = float(np.std(residuals, ddof=0))
     sigma_effective = max(sigma_observed, EXC_SIGMA_FLOOR)
     residual_mean = float(np.mean(residuals))
-    print(f"      σ_obs={sigma_observed:.4f}  σ_eff={sigma_effective:.4f} "
-          f"(floor={EXC_SIGMA_FLOOR})  residual_mean={residual_mean:+.4f}")
+    print(f"      a typical page sits within {sigma_effective:.1f} points of that line "
+          f"(measured spread {sigma_observed:.4f}, minimum allowed {EXC_SIGMA_FLOOR}, average miss {residual_mean:+.4f}). "
+          f"Grades are based on this.")
     for fit_idx, e_idx in enumerate(fit_indices):
         residual = float(residuals[fit_idx])
         score = (residual / sigma_effective) * EXC_SIGMA_MULT + EXC_BASE
@@ -2046,7 +2051,7 @@ def _min_ou_filter(entries: list[dict], *,
             e["_dropped_reason"] = f"ou<{MIN_OU_SCORE} (ou={ou})"
             dropped.append(e)
             ou_disp = f"{ou:.2f}" if isinstance(ou, (int, float)) else str(ou)
-            print(f"  [{i:>2}/{len(entries)}] OU-DROP    ou={ou_disp}  {e['url']}")
+            print(f"  [{i:>2}/{len(entries)}] NO  - OU {ou_disp}  {e['url']}")
         else:
             kept.append(e)
     return kept, dropped
@@ -2081,9 +2086,9 @@ def _rank_blended(entries: list[dict], top_n_final: int,
             mine = [e for e in ranked if line in (e.get("_lines") or [])]
             have = sum(1 for e in mine if id(e) in in_pool)
             extra = [e for e in mine if id(e) not in in_pool][:max(0, seats * 3 - have)]
-            print(f"      reserved line {line!r}: {len(mine)} scored candidate(s), "
-                  f"{have} already in the pool, +{len(extra)} carried through "
-                  f"for its {seats} seat(s)")
+            print(f"      search line {line!r} has {seats} reserved place(s): {len(mine)} of its pages "
+                  f"were scored, {have} rank high enough on their own, {len(extra)} more are carried along "
+                  f"so its places can be filled.")
             for e in extra:
                 in_pool.add(id(e))
                 reserve.append(e)
@@ -2195,8 +2200,8 @@ def build_batch(
         dish = queries[0]
 
     t0 = time.perf_counter()
-    print(f"\n[1/7] SerpAPI lookup (verbatim queries): dish={dish!r} "
-          f"queries={queries} target_n_per_query={top_n_serpapi}")
+    print(f"\nSTEP 1 of 7 - SEARCH. Running the {len(queries)} search line(s) of {dish!r}, "
+          f"up to {top_n_serpapi} results each.")
     # Cancel is read between STAGES too (2026-10-13), not only between candidates:
     # the search above, Moz scoring and ranking each ran to the end of a cancelled run.
     def _cc(stage: str) -> None:
@@ -2205,8 +2210,7 @@ def build_batch(
             raise JobCancelled(f"cancelled before {stage}")
     entries = _multi_query_lookup(query_rows, top_n_serpapi, should_cancel=should_cancel)
     serpapi_union = len(entries)
-    print(f"      -> {serpapi_union} unique URLs across {len(queries)} "
-          f"verbatim queries (paginated)")
+    print(f"      => {serpapi_union} pages found.")
 
     # Editor's Choice — merge curator-pinned URLs into the candidate pool so they
     # are scored alongside the SerpAPI results (and surface in the top-N IFF they
@@ -2288,9 +2292,11 @@ def build_batch(
         # Say so. A silent lane read as "the lane did not run" (review 2026-11-27).
         print("      [video] SUMMARY: the searches returned no videos for this dish.")
 
-    print(f"\n[2/7] filter_disallowed (domain + URL-path blacklist)")
+    print(f"\nSTEP 2 of 7 - SITES WE NEVER USE. Pages from blocked sites or blocked address patterns are "
+          f"removed (videos are judged separately, under VIDEOS).")
     entries, dropped_disallowed = _filter_disallowed(entries)
-    print(f"      -> kept {len(entries)}, dropped {len(dropped_disallowed)}")
+    print(f"      => of {len(entries) + len(dropped_disallowed)} results (the pages found, plus any videos), "
+          f"{len(entries)} pages go on and {len(dropped_disallowed)} are removed.")
 
     # TITLE SCREEN (intake/dish_title_screen.py): is each result even the dish?
     # Asked of the title, before the fetch, Moz and the extraction are paid for.
@@ -2302,24 +2308,25 @@ def build_batch(
         from intake import dish_title_screen as _dts
         entries, dropped_off_dish, _ts = _dts.screen(dish, entries)
         if _ts["mode"] != "off" and _ts["judged"]:
-            _verb = "dropped" if _ts["mode"] == "drop" else "WOULD drop (report mode, nothing dropped)"
-            print(f"      [title screen] {_ts['judged']} titles read for {dish!r}: {_ts['same']} the dish, "
-                  f"{_ts['unclear']} unclear (kept), {_ts['different']} another dish or not a recipe - {_verb}")
+            _verb = ("removed" if _ts["mode"] == "drop"
+                     else "would be removed, but the title check is set to report only")
+            print(f"\nSTEP 2b - DOES THE TITLE SAY IT IS THIS DISH? {_ts['judged']} titles read for {dish!r}: "
+                  f"{_ts['same']} are the dish, {_ts['unclear']} unclear (kept), "
+                  f"{_ts['different']} another dish or not a recipe - {_verb}:")
             for _t, _what in _ts["would_drop"]:
-                print(f"         x {_what:<34} {_t[:80]}")
+                print(f"         NO - {_what:<34} {_t[:80]}")
     except Exception as _te:
         if type(_te).__name__ == "JobCancelled":
             raise
-        print(f"      [title screen] skipped ({type(_te).__name__}: {_te}) - every candidate stays")
+        print(f"      The title check could not run ({type(_te).__name__}: {_te}), so every page goes on.")
 
-    print(f"\n[3/7] is_recipe fetch+score (threshold={IS_RECIPE_THRESHOLD})")
+    print(f"\nSTEP 3 of 7 - IS IT A RECIPE PAGE? Each page is fetched and read. A page with a recipe card "
+          f"passes; one without must read like a recipe (score {IS_RECIPE_THRESHOLD} or more).")
     # LOUD by design (curator, 2026-09-06): this is the SLOW stage, and a quiet
     # log here reads as a hung job. Set the expectation before the silence.
-    print(f"      SLOW STAGE: {len(entries)} candidates, each one a LIVE page fetch. "
-          f"Anti-bot publishers (delish.com and friends) can take 60s+ EACH through "
-          f"the direct -> unblocker -> wayback ladder. A quiet gap after a "
-          f"'fetching' line means that fetch is still in flight - not a hang. "
-          f"Expect several minutes total.")
+    print(f"      This is the slow step: {len(entries)} pages are fetched live, and a site that blocks "
+          f"robots can take a minute or more for one page. A quiet gap after a 'fetching' line means "
+          f"that fetch is still going. Expect several minutes.")
     # URL-text pre-skip (shared self-learning word lists) before the SERP fetch — opt-in
     # via system_config 'url_prefilter_dish_batch'. Proven ~0.2% false-drop on the corpus
     # (foreign-script slugs only), so it's safe to skip obvious non-recipe SERP hits.
@@ -2358,8 +2365,11 @@ def build_batch(
     # lost. Config-gated: dish_unblocker_fallback (default on), 0/false disables.
     from input.pipeline.domains_lib import unblocker_fallback as _unblocker_fallback
     _dish_unblocker = _unblocker_fallback("dish") and unblocker_available()
-    print(f"[FETCH] dish-batch fallback tiers: direct -> "
-          f"{'unblocker -> wayback (dish_unblocker_fallback=on)' if _dish_unblocker else 'wayback (unblocker ' + ('disabled by config' if unblocker_available() else 'unavailable — no key') + ')'}")
+    print("      How a page is fetched: directly first; "
+          + ("if the site refuses, through the paid fetch service; if that fails too, from the web archive."
+             if _dish_unblocker else
+             "if the site refuses, from the web archive (the paid fetch service is "
+             + ("switched off" if unblocker_available() else "not set up") + ")."))
     entries, dropped_not_recipe = _is_recipe_filter(
         entries, capture_source="dish_batch", capture_provenance={"dish": dish},
         url_prefilter=_dish_url_prefilter, should_cancel=should_cancel,
@@ -2378,16 +2388,18 @@ def build_batch(
                     domains_lib.mark_render_required(_h)
     except Exception:
         pass
-    print(f"      -> kept {len(entries)}, dropped {len(dropped_not_recipe)}")
+    print(f"      => {len(entries)} pages go on, {len(dropped_not_recipe)} removed.")
     dropped_not_recipe = dropped_off_dish + dropped_not_recipe
 
-    print(f"\n[4/7] Moz scoring on survivors")
+    print(f"\nSTEP 4 of 7 - HOW STRONG IS THE PAGE AND ITS SITE? Looking up each page's authority (PA) "
+          f"and its site's authority (DA), both 1-100, from the links pointing at them.")
     _cc("Moz scoring")
     entries, dropped_moz = _moz_score(entries)
-    print(f"      -> kept {len(entries)}, dropped {len(dropped_moz)}")
+    print(f"      => {len(entries)} pages go on, {len(dropped_moz)} removed.")
 
-    print(f"\n[5/7] custom OU fit (per-dish regression; "
-          f"floor n>={_MIN_FIT_N}, else global formula)")
+    print(f"\nSTEP 5 of 7 - WHAT IS NORMAL FOR THIS DISH? From these pages we work out the page authority "
+          f"a site of a given strength usually has. A page's OU is how far it sits above (+) or below (-) "
+          f"that. (With fewer than {_MIN_FIT_N} pages the system-wide figure is used instead.)")
     # Snapshot the (url, DA, PA) cohort that feeds _compute_custom_ou
     # BEFORE the OU floor filter. Chapter-level aggregation depends on
     # the full cohort the per-dish fit saw, not the saved-winners
@@ -2409,7 +2421,8 @@ def build_batch(
     # on merit, not penalized for the paywall. No-op when no domains are flagged.
     _n_remap = _apply_paywall_remap(entries)
     if _n_remap:
-        print(f"      -> paywall PA-remap lifted {_n_remap} premium-publisher entr(ies)")
+        print(f"      {_n_remap} page(s) from paywalled publishers are measured against a lower bar, "
+              f"because a paywall keeps links away from a page.")
     ou_fit = _compute_custom_ou(entries)
 
     # Foreign-locale batches harvest low-authority publishers the global/
@@ -2435,20 +2448,23 @@ def build_batch(
               and any((r.get("hl") or "")[:2] in ("", _base_lang)
                       for r in (query_rows or [])))
     if _mixed:
-        print(f"\n[6/7] min-OU filter (>= {MIN_OU_SCORE})  — PER-LINE relax "
-              f"(mixed batch: {len(_foreign_line_qs)} foreign line(s))")
+        print(f"\nSTEP 6 of 7 - IS THE PAGE AT LEAST AS STRONG AS ITS SITE PREDICTS? Pages with OU below "
+              f"{MIN_OU_SCORE} are removed. Pages found by the {len(_foreign_line_qs)} foreign-language search "
+              f"line(s) are excused: their sites score low against English ones.")
         entries, dropped_low_ou = _min_ou_filter(
             entries, drop_below_threshold=True, relaxed_queries=_foreign_line_qs)
     else:
-        relax_note = (f"  — RELAXED (foreign-locale batch, {locale_src})"
+        relax_note = (f" This dish is searched in a foreign language ({locale_src}), so no page is "
+                      f"removed here: its sites score low against English ones."
                       if foreign_locale else "")
-        print(f"\n[6/7] min-OU filter (>= {MIN_OU_SCORE}){relax_note}")
+        print(f"\nSTEP 6 of 7 - IS THE PAGE AT LEAST AS STRONG AS ITS SITE PREDICTS? Pages with OU below "
+              f"{MIN_OU_SCORE} are removed.{relax_note}")
         entries, dropped_low_ou = _min_ou_filter(entries, drop_below_threshold=not foreign_locale)
-    print(f"      -> kept {len(entries)}, dropped {len(dropped_low_ou)}")
+    print(f"      => {len(entries)} pages go on, {len(dropped_low_ou)} removed.")
 
-    print(f"\n[7/7] rank by OU/power blend "
-          f"(OU {100 - POWER_BLEND_WEIGHT:.0f} / power {POWER_BLEND_WEIGHT:.0f}, "
-          f"percentile), keep top {top_n_final}")
+    print(f"\nSTEP 7 of 7 - RANKING. Each page's score is {100 - POWER_BLEND_WEIGHT:.0f}% its OU and "
+          f"{POWER_BLEND_WEIGHT:.0f}% its power (page plus site authority), each taken as its standing among "
+          f"this dish's pages. The best {top_n_final} are chosen.")
     # Keep a reserve (the next top_n_final ranked) so the save loop can backfill
     # to top_n_final when a winner fails extract/save — "ensure 10 if available".
     _line_quotas = {_line_key(r): int(r.get("keep") or 0)
@@ -2456,7 +2472,8 @@ def build_batch(
     _cc("ranking")
     final, reserve = _rank_blended(entries, top_n_final, reserve_n=top_n_final,
                                    line_quotas=_line_quotas)
-    print(f"      -> final batch: {len(final)} URLs (+{len(reserve)} reserve for backfill)")
+    print(f"      => {len(final)} pages chosen; {len(reserve)} more are held in reserve in case one of "
+          f"them cannot be saved.")
 
     # Phase A — salvage FETCH-FAILS (likely anti-bot blocks). They were dropped
     # before Moz, but Moz scores by URL (no page crawl needed), so we can still
@@ -2490,9 +2507,10 @@ def build_batch(
                 "why": str(e.get("_dropped_reason") or "")[len("fetch-failed"):].lstrip(": ").strip(),
             })
         n_qual = sum(1 for c in fetch_fail_candidates if c["would_qualify"])
-        print(f"\n[Phase A] {len(fetch_fail_candidates)} fetch-fail(s) authority-scored "
-              f"(of {len(fetch_fails)}); {n_qual} would have made the top {top_n_final} "
-              f"(cut bar OU={bar}) — recoverable via Playwright/bookmarklet")
+        _bar_words = f"{bar:.1f}" if isinstance(bar, (int, float)) else "not known"
+        print(f"\nPAGES THAT COULD NOT BE FETCHED: {len(fetch_fails)}. Authority figures exist for "
+              f"{len(fetch_fail_candidates)} of them, and {n_qual} would have ranked in the top {top_n_final} "
+              f"(the lowest chosen page has OU {_bar_words}). Those can still be captured by hand in a browser.")
 
         # Phase B (2026-08-25) — BOUNDED unblocker salvage. A fetch-fail whose
         # authority already clears the cut bar is a page that EARNED a batch
@@ -2514,8 +2532,8 @@ def build_batch(
             # Inline tier-1 unblocker already tried (and failed) these exact
             # fetches this run — a Phase B retry would spend the same credits
             # on the same walls. Skip with a truthful line.
-            print(f"[Phase B] skipped: inline unblocker fallback already tried "
-                  f"{n_qual} qualifying fetch-fail(s) this run")
+            print(f"      No second attempt: the paid fetch service already tried those {n_qual} page(s) "
+                  f"during step 3 and was refused.")
         elif _qual and _salvage_max > 0:
             _take_urls = [c["url"] for c in _qual[:_salvage_max]]
             _by_url = {e["url"]: e for e in fetch_fails}
@@ -2523,8 +2541,8 @@ def build_batch(
             for _e in _rescue:
                 _e.pop("_dropped_reason", None)
                 _e.pop("_stage", None)
-            print(f"[Phase B] unblocker salvage: trying {len(_rescue)} of {n_qual} "
-                  f"qualifying fetch-fail(s) (bound {_salvage_max})")
+            print(f"      Second attempt through the paid fetch service for {len(_rescue)} of those {n_qual} "
+                  f"page(s) (at most {_salvage_max} per run):")
             _kept_r, _dropped_r = _is_recipe_filter(
                 _rescue, capture_source="dish_batch_salvage",
                 capture_provenance={"dish": dish}, unblocker=True,
@@ -2556,15 +2574,14 @@ def build_batch(
                             break
                 final.insert(_pos, _e)
             if _kept_r:
-                print(f"[Phase B] RESCUED {len(_kept_r)} page(s) into the batch "
+                print(f"      {len(_kept_r)} page(s) were fetched this time and join the chosen pages "
                       f"(now {len(final)}): "
                       + ", ".join((_e["url"].split("/")[-1] or _e["url"])[:40] for _e in _kept_r))
             if _dropped_r:
-                print(f"[Phase B] {len(_dropped_r)} salvage attempt(s) still failed "
-                      f"(wall held or not a recipe)")
+                print(f"      {len(_dropped_r)} still could not be used (refused again, or not a recipe).")
 
     elapsed = time.perf_counter() - t0
-    print(f"\n[BATCH] Done in {elapsed:.1f}s")
+    print(f"\nSelection finished in {elapsed:.0f} seconds. Next: each chosen page's recipe is read and saved.")
 
     # Stamp the canonical dish name on every surviving entry so
     # downstream consumers (process_batch.py, eventually the

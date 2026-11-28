@@ -431,6 +431,17 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "minimum under the per-dish bar below.",
     },
     {
+        "key": "dish_refresh_log_detail_file",
+        "value": True,
+        "type": "bool",
+        "category": "General",
+        "label": "Dish refresh log: keep the technical detail in a separate file",
+        "description": "On: a dish refresh's log walks through its steps, and the internals of "
+                       "fetching, reading and saving each page (a dozen lines per page) go to a "
+                       "second file beside it, named in the log's first lines. Off: everything "
+                       "is written to the one log, as before 2026-11-28.",
+    },
+    {
         "key": "video_min_views_pct_of_typical",
         "value": 50,
         "type": "int",

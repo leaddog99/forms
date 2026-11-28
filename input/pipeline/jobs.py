@@ -418,6 +418,102 @@ class _TeeStream:
         return False
 
 
+# Lines a dish refresh writes about HOW a page was fetched, read and saved - the
+# internals of shared code (extraction, saving, images, vectors), a dozen lines
+# per page and interleaved when several pages are read at once. They are kept,
+# in a sibling "<log>.detail.log", so the run log can be read as the walk through
+# the steps it is meant to be. Matched on the tag a line starts with, after any
+# timestamp. A tag not listed here stays in the run log.
+_DETAIL_TAGS = (
+    "[EXTRACT]", "[SAVE]", "[SAVE-ENRICH]", "[OK]", "[DATA]", "[ATTRIBUTE]", "[VEC]",
+    "[OG-IMAGE]", "[IDENTITY]", "[XLATE]", "[SCREENSHOT]", "[image_pipeline]",
+    "[image_store]", "[SCORING]", "[unblocker]", "[wayback]", "[render-escalate]",
+    "[EMBED]", "[CACHE]", "[DISH-MATCH]", "JSONLD-DIRECT", "JSONLD ", "VALIDATE",
+)
+_DETAIL_JOB_TYPES = ("dish_refresh",)
+_TS_PREFIX = None
+
+
+def _is_detail_line(line: str) -> Optional[bool]:
+    """True = internals, False = the run log, None = blank (follows the line before it)."""
+    global _TS_PREFIX
+    if _TS_PREFIX is None:
+        import re as _re
+        _TS_PREFIX = _re.compile(r"^(\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[^\]]*\]\s*)+")
+    body = _TS_PREFIX.sub("", line).strip()
+    if not body:
+        return None
+    return body.startswith(_DETAIL_TAGS)
+
+
+class _LineRouter:
+    """stdout for a job whose log is split in two. Text is collected PER THREAD
+    until a line is complete, then the whole line is written at once: the
+    console gets everything, the run log gets the walk-through lines, the detail
+    file gets the internals. Writing whole lines also ends the garbling that
+    several pages read side by side produced (two half-lines on one row).
+    Any failure to classify sends the line to the run log."""
+    def __init__(self, console, main, detail):
+        import threading
+        self._console, self._main, self._detail = console, main, detail
+        self._lock = threading.Lock()
+        self._bufs: dict = {}
+        self._last: dict = {}
+        self._ident = threading.get_ident
+        self.detail_lines = 0
+
+    def _put(self, stream, text):
+        try:
+            stream.write(text)
+            stream.flush()
+        except Exception:
+            pass
+
+    def _emit(self, tid, line):
+        self._put(self._console, line)
+        try:
+            kind = _is_detail_line(line)
+            if kind is None:
+                kind = self._last.get(tid, False)
+            self._last[tid] = kind
+        except Exception:
+            kind = False
+        if kind:
+            self.detail_lines += 1
+            self._put(self._detail, line)
+        else:
+            self._put(self._main, line)
+
+    def write(self, data):
+        if not data:
+            return 0
+        tid = self._ident()
+        with self._lock:
+            parts = (self._bufs.get(tid, "") + data).split("\n")
+            self._bufs[tid] = parts.pop()
+            for ln in parts:
+                self._emit(tid, ln + "\n")
+        return len(data)
+
+    def flush(self):
+        for s in (self._console, self._main, self._detail):
+            try:
+                s.flush()
+            except Exception:
+                pass
+
+    def finish(self):
+        """Write out any unfinished line (a print without a newline at exit)."""
+        with self._lock:
+            for tid, rest in list(self._bufs.items()):
+                if rest:
+                    self._emit(tid, rest + "\n")
+            self._bufs.clear()
+
+    def isatty(self):
+        return False
+
+
 def _slug_for_log(s: str) -> str:
     import re as _re
     s = _re.sub(r"[^A-Za-z0-9]+", "-", s or "").strip("-").lower()
@@ -456,12 +552,30 @@ async def _run_one_job(job: dict, db_path: str, log_dir: Path) -> None:
     log_path = log_dir / log_filename
     log_file = open(log_path, "w", encoding="utf-8", buffering=1)
     orig_stdout, orig_stderr = sys.stdout, sys.stderr
-    sys.stdout = _TeeStream(orig_stdout, log_file)
+    # A dish refresh's log is split (setting `dish_refresh_log_detail_file`, on by
+    # default): the walk through the steps stays in the run log, the internals of
+    # fetching, reading and saving each page go to "<log>.detail.log" beside it.
+    # Anything going wrong here falls back to the single log every other job has.
+    detail_file = None
+    detail_name = log_filename[:-4] + ".detail.log" if log_filename.endswith(".log") else log_filename + ".detail"
+    router = None
+    try:
+        if job.get("type") in _DETAIL_JOB_TYPES:
+            from input.pipeline.system_config import get_setting as _gs
+            if bool(_gs("dish_refresh_log_detail_file", True)):
+                detail_file = open(log_dir / detail_name, "w", encoding="utf-8", buffering=1)
+                router = _LineRouter(orig_stdout, log_file, detail_file)
+    except Exception:
+        router = None
+    sys.stdout = router if router is not None else _TeeStream(orig_stdout, log_file)
     sys.stderr = _TeeStream(orig_stderr, log_file)
 
     print(f"=== Job #{job['id']} ({job['type']}) starting ===")
     print(f"entity_ref: {job.get('entity_ref')}")
     print(f"params: {job.get('params')}")
+    if router is not None:
+        print(f"This log walks through the steps. The technical detail of fetching, reading and saving "
+              f"each page is in a separate file: /logs/{detail_name}")
 
     try:
         with _connect(db_path) as conn:
@@ -512,12 +626,24 @@ async def _run_one_job(job: dict, db_path: str, log_dir: Path) -> None:
             )
         print(f"=== Job #{job['id']} ERROR: {type(e).__name__}: {e} ===")
     finally:
+        if router is not None:
+            try:
+                router.finish()
+            except Exception:
+                pass
         sys.stdout = orig_stdout
         sys.stderr = orig_stderr
         try:
             log_file.close()
         except Exception:
             pass
+        if detail_file is not None:
+            try:
+                detail_file.close()
+                if router is not None and router.detail_lines == 0:
+                    os.remove(log_dir / detail_name)     # nothing was routed: no empty file left behind
+            except Exception:
+                pass
 
 
 async def runner_loop(db_path: str, log_dir: Path, *,

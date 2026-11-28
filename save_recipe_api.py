@@ -8926,6 +8926,160 @@ def _video_caution_message(capture: dict, recipe_dict: dict) -> str:
             "You are welcome to save it and correct it in the editor.")
 
 
+# Plain words for the reason a page left a dish refresh. Keyed by the PREFIX of the
+# stored reason (`_dropped_reason`, the candidate ledger's `reason`, a save-loop
+# reject): the stored strings are what code and the reject list read and are not
+# changed; this is how the run log says them to a person. -> (step, words)
+_PAGE_REASON_WORDS: tuple = (
+    ("disallowed-domain", "2", "a site we never use"),
+    ("disallowed-path", "2", "an address pattern we never use"),
+    ("aggregator-host", "2", "a recipe index site; the recipe itself lives elsewhere"),
+    ("off-dish-title", "2b", "the title is another dish or not a recipe"),
+    ("domain-exclude", "3", "a section of its site the curator excluded"),
+    ("collection-title", "3", "a list of recipes, not one recipe"),
+    ("recipe-card-missing", "3", "the page is gone or has no recipe on it"),
+    ("no-recipe-structure", "3", "no ingredient list and method found on the page"),
+    ("recipe-score<", "3", "does not read like a recipe"),
+    ("translation-suspect", "3", "its translation could not be trusted"),
+    ("url-prefilter", "3", "the address does not look like a recipe page (not fetched)"),
+    ("kw-prescreen", "3", "judged not a recipe from its address and title (not fetched)"),
+    ("fetch-failed", "3", "the page could not be fetched"),
+    ("off-path", "3", "not a recipe address on its site"),
+    ("archive-url", "3", "a category or archive page"),
+    ("filter-", "3", "ruled out by this site's page rules"),
+    ("language-twin", "7", "the same recipe in another language is already among the pages"),
+    ("moz-unavailable", "4", "no authority figures exist for the page"),
+    ("ou<", "6", "weaker than its site predicts"),
+    ("below top_n_final", "7", "ranked below the pages that were chosen"),
+    ("extract-miss", "8", "its recipe could not be read from the page"),
+    ("skip-thin", "8", "what was read is too thin to be a recipe"),
+    ("qualifier-contradiction", "8", "its own words say it is a different version of the dish"),
+    ("off-dish", "8", "the recipe reads as a different dish and never names this one"),
+    ("save-fail", "8", "it could not be saved"),
+)
+
+
+def _page_reason_words(reason) -> tuple:
+    """(step, plain words) for a stored reason; the raw text rides along in
+    brackets when it carries a detail the words do not."""
+    r = str(reason or "").strip()
+    best = None
+    for prefix, step, words in _PAGE_REASON_WORDS:
+        if r.startswith(prefix) and (best is None or len(prefix) > len(best[0])):
+            best = (prefix, step, words)
+    if not best:
+        return "3", (r or "no reason recorded")
+    detail = r[len(best[0]):].lstrip(":< ").strip()
+    if best[0] == "ou<":
+        _m = re.search(r"ou=([-\d.]+)", r)
+        detail = f"OU {float(_m.group(1)):+.1f}" if _m else ""
+    elif best[0] == "recipe-score<":
+        detail = f"scored under {detail}" if detail else ""
+    elif best[0] in ("disallowed-domain", "disallowed-path", "below top_n_final", "moz-unavailable",
+                     "url-prefilter", "no-recipe-structure", "collection-title"):
+        detail = ""
+    return best[1], best[2] + (f" ({detail[:110]})" if detail else "")
+
+
+def _print_page_report(dish_name: str, batch: dict, absent_pool: list, saved_urls: list,
+                       rejects: list, seat_taken: dict, target: int) -> None:
+    """WHAT HAPPENED TO EVERY PAGE - the end of the web part of a dish refresh's log
+    (2026-11-28, curator: the log "should walk us through the gates ... and conclude
+    accepted/rejected at the end and why"). One line per page the searches found:
+    KEPT with its place, or the step it left at and why. Read-only: built from what
+    the run already holds (the batch's kept / reserve / dropped lists, the save
+    loop's saved urls and rejects). Nothing is decided here."""
+    def _site(u):
+        try:
+            return (u.split("/")[2] or "").lower().removeprefix("www.")
+        except Exception:
+            return ""
+
+    def _nums(e):
+        bits = []
+        if isinstance(e.get("ou"), (int, float)):
+            bits.append(f"OU {float(e['ou']):+.1f}")
+        if isinstance(e.get("pa"), (int, float)) and isinstance(e.get("da"), (int, float)):
+            bits.append(f"page {float(e['pa']):.0f}, site {float(e['da']):.0f}")
+        _g = (e.get("exceptionalism") or {}).get("grade") or e.get("exc_grade")
+        if _g:
+            bits.append(f"grade {_g}")
+        return ("  [" + "; ".join(bits) + "]") if bits else ""
+
+    def _what(e):
+        return f"{_site(e.get('url') or '')}  \"{(e.get('title') or '')[:70]}\"  {e.get('url')}"
+
+    by_url: dict = {}
+    order: list = []
+    for key in ("entries", "reserve"):
+        for e in batch.get(key) or []:
+            if e.get("url") and e["url"] not in by_url:
+                by_url[e["url"]] = e
+                order.append(e["url"])
+    for e in absent_pool or []:
+        if e.get("url") and e["url"] not in by_url:
+            by_url[e["url"]] = e
+    rej = {r.get("url"): r.get("reason") for r in (rejects or []) if r.get("url")}
+    saved = [u for u in saved_urls or []]
+    saved_set = set(saved)
+
+    left: dict = {}            # step -> [(words, entry)]
+    def _leave(step, words, e):
+        left.setdefault(step, []).append((words, e))
+
+    for u in order:
+        if u in saved_set:
+            continue
+        e = by_url[u]
+        if u in rej:
+            step, words = _page_reason_words(rej[u])
+            _leave(step, words, e)
+        elif e in (batch.get("entries") or []):
+            _leave("7", "chosen, but every place was taken before its turn (reserved places filled first)", e)
+        else:
+            _leave("7", "ranked below the pages that were chosen, and not needed as a replacement", e)
+    seen = set(order)
+    for key in ("dropped_low_ou", "dropped_moz", "dropped_not_recipe", "dropped_disallowed"):
+        for e in batch.get(key) or []:
+            u = e.get("url")
+            if not u or u in seen:
+                continue
+            seen.add(u)
+            if u in saved_set:
+                continue
+            if u in rej:
+                step, words = _page_reason_words(rej[u])
+            else:
+                step, words = _page_reason_words(e.get("_dropped_reason"))
+            _leave(step, words, e)
+
+    total = len(saved) + sum(len(v) for v in left.values())
+    print(f"[REFRESH-DISH] WHAT HAPPENED TO EVERY PAGE for {dish_name!r}: {total} results in all "
+          f"(pages, plus videos, which are listed under step 2 here and judged under VIDEOS below); "
+          f"{len(saved)} of the {target} places are filled.")
+    print(f"   KEPT ({len(saved)}), in the order they were saved:")
+    for n, u in enumerate(saved, 1):
+        e = by_url.get(u) or {"url": u}
+        _seat = seat_taken.get(u)
+        print(f"     {n:>2}. KEPT{_nums(e)}  {_what(e)}"
+              + (f"  (in a place reserved for search line {_seat!r})" if _seat else ""))
+    _titles = {"8": "NOT SAVED - chosen, but lost at step 8 (reading and saving the recipe)",
+               "7": "NOT CHOSEN at step 7 (ranking)",
+               "6": "REMOVED at step 6 (weaker than its site predicts)",
+               "4": "REMOVED at step 4 (no authority figures)",
+               "3": "REMOVED at step 3 (not a recipe page)",
+               "2b": "REMOVED at step 2b (the title is not this dish)",
+               "2": "REMOVED at step 2 (sites we never use)"}
+    for step in ("8", "7", "6", "4", "3", "2b", "2"):
+        rows = left.get(step) or []
+        if not rows:
+            continue
+        print(f"   {_titles[step]} ({len(rows)}):")
+        for words, e in rows:
+            print(f"      NO - {words}{_nums(e)}  {_what(e)}")
+
+
+
 async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dict:
     """The video lane's SEATS (docs/video-recipes-lane.md step 4, built 2026-11-24).
     Two classes are admitted: `description` (the whole recipe is written under
@@ -9452,14 +9606,15 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             r["n"] = _max_serp
 
     print(f"=== Dish refresh: {canonical_name!r} ===")
-    print("queries:")
+    print(f"The plan: keep the best {top_final} web recipes. Its search lines:")
     for r in query_rows:
-        # `keep` printed so the log shows whether a reservation was in force —
-        # Pizza Sauce #2411 ran with keep=null and nobody could tell from here.
-        _keep_disp = f"  keep={r['keep']} (reserved seats)" if r.get("keep") else "  keep=none"
+        # Reserved places printed so the log shows whether a reservation was in
+        # force - Pizza Sauce #2411 ran with none and nobody could tell from here.
+        _keep_disp = (f"; {r['keep']} place(s) reserved for its pages" if r.get("keep")
+                      else "; no places reserved")
         _src_disp = f"  (translated from {r['q_src']!r})" if r.get("q_src") else ""
-        print(f"  {r['q']!r}  n={r['n'] or f'{top_serp} (default)'}  gl={r['gl']} hl={r['hl']}{_keep_disp}{_src_disp}")
-    print(f"top_n_serpapi: {top_serp} per query, top_n_final: {top_final}")
+        print(f"  {r['q']!r}: up to {r['n'] or top_serp} results, searched in country {r['gl']}, "
+              f"language {r['hl']}{_keep_disp}{_src_disp}")
     print(f"[REFRESH-DISH] {canonical_name!r} starting")
 
     # Editor's Choice awards are NOT injected into the candidate pool any more.
@@ -9551,9 +9706,10 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     for e in _absent_pool:
         e["_authority_absent"] = True
     if _absent_pool:
-        print(f"[REFRESH-DISH] authority-absent: {len(_absent_pool)} candidate(s) Moz could "
-              f"not score are eligible for their line's reserved seats only, in Google order")
-    print(f"[REFRESH-DISH] front-end yielded {len(entries)} candidates")
+        print(f"[REFRESH-DISH] {len(_absent_pool)} page(s) have no authority figures. They can only take "
+              f"a place reserved for the search line that found them, in search-result order.")
+    print(f"[REFRESH-DISH] STEP 8 - READING AND SAVING. {len(entries)} pages were chosen. Each one's recipe "
+          f"is now read from its page and saved; if one fails, the next page in reserve takes its place.")
     # SERP page losses (retries exhausted) = ~10 candidates each, silently
     # shrinking the pool. Alert LOUDLY + email the curator (alerts.py).
     _out_of_credit = False
@@ -9624,8 +9780,8 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                 # full cohort + flags selected winners (model_version=job id).
                 n_scored = score_data_points_for_dish(
                     conn, canonical_name, ou_fit, POWER_BLEND_WEIGHT, winner_urls)
-            print(f"[REFRESH-DISH] persisted {n_written} data points "
-                  f"(model_version={job_id}); SQL-scored {n_scored}")
+            print(f"[REFRESH-DISH] this run's scores are stored for {n_written} pages "
+                  f"({n_scored} scored; run {job_id})")
         except Exception as e:
             print(f"[REFRESH-DISH] data-points persist/score failed (non-fatal): {e}")
 
@@ -9646,8 +9802,8 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             n_led = candidate_ledger.record_run(conn, ledger_rows)
             summary = candidate_ledger.run_summary(conn, job.get("id"))
         n_med = sum(1 for r in ledger_rows if r["outcome"] == "dropped" and r["overturnable"])
-        print(f"[REFRESH-DISH] candidate ledger: {n_led} row(s) {summary} "
-              f"— {n_med} reconsiderable by the editor")
+        print(f"[REFRESH-DISH] what was decided for all {n_led} pages is recorded; {n_med} of the removed "
+              f"ones could be reconsidered by an editor. Counts by where each page stopped: {summary}")
     except Exception as e:
         print(f"[REFRESH-DISH] candidate ledger failed (non-fatal): {e}")
 
@@ -9662,8 +9818,8 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             from input.pipeline.chapters import compute_and_store_chapter_fit
             with _db() as conn:
                 cf = compute_and_store_chapter_fit(conn, dish_chapter)
-            print(f"[REFRESH-DISH] recomputed chapter fit {dish_chapter!r}: "
-                  f"n={cf.get('n')} used={cf.get('used')} model={cf.get('model')}")
+            print(f"[REFRESH-DISH] the chapter-wide figures for {dish_chapter!r} are updated "
+                  f"({cf.get('n')} pages across its dishes; {cf.get('model')}, in use: {cf.get('used')})")
         except Exception as e:
             print(f"[REFRESH-DISH] chapter-fit recompute failed (non-fatal): {e}")
 
@@ -9677,7 +9833,8 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     # user_id=0) unique index can't collide between old + new.
     with _db() as conn:
         deleted = dishes_lib.delete_master_rows_for_dish(conn, canonical_name, kind="top")
-    print(f"[REFRESH-DISH] deleted {deleted} prior kind=top rows for {canonical_name!r}")
+    print(f"[REFRESH-DISH] the {deleted} web recipes kept by the last refresh of {canonical_name!r} are "
+          f"removed; this run's choices replace them.")
 
     now_iso = datetime.now(timezone.utc).isoformat()
     saved_count = 0
@@ -9714,6 +9871,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     pool = list(entries) + list(batch_result.get("reserve", [])) + list(_absent_pool)
     target = top_final
     saved_urls: list[str] = []
+    _seat_taken: dict = {}      # saved url -> the search line whose reserved place it took (log only)
     backfilled = 0
     last_saved_ou: Optional[float] = None
     # PER-LINE SLOT RESERVATION (the language-tax fix, 2026-08-30). A search
@@ -9731,9 +9889,9 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                for r in query_rows if int(r.get("keep") or 0) > 0}
     _open = [max(0, target - sum(_quotas.values()))]
     if _quotas:
-        print(f"[REFRESH-DISH] reserved seats: "
-              + ", ".join(f"{q!r}={k}" for q, k in _quotas.items())
-              + f" | open={_open[0]} of {target}")
+        print(f"[REFRESH-DISH] places: "
+              + ", ".join(f"{k} reserved for search line {q!r}" for q, k in _quotas.items())
+              + f"; {_open[0]} open to any page; {target} in all.")
 
     def _seating(seq):
         """Yield (entry, seat_line) lazily — the seat decision reads the
@@ -9862,11 +10020,13 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                 # extracts that aren't part of a batch refresh.
                 extract_result = await _task
             except Exception as e:
-                print(f"[REFRESH-DISH] EXTRACT-MISS {url}: {type(e).__name__}: {e}")
+                print(f"[REFRESH-DISH] NOT SAVED - its recipe could not be read from the page "
+                      f"({type(e).__name__}: {e})  {url}")
                 _record_reject(entry, f"extract-miss: {type(e).__name__}")
                 continue
             recipe_dict = (extract_result or {}).get("recipe") or {}
             if not recipe_dict:
+                print(f"[REFRESH-DISH] NOT SAVED - nothing usable was read from the page  {url}")
                 _record_reject(entry, "extract-miss: empty recipe")
                 continue
 
@@ -9876,7 +10036,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                 min_steps=SAVE_GATE_MIN_INSTRUCTIONS,
             )
             if not ok:
-                print(f"[REFRESH-DISH] SKIP-THIN {reason}  {url}")
+                print(f"[REFRESH-DISH] NOT SAVED - what was read is too thin to be a recipe ({reason})  {url}")
                 _record_reject(entry, f"skip-thin: {reason}")
                 continue
 
@@ -9894,10 +10054,11 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                     canonical_name, _dm.evidence_text(recipe_dict), _cat)
             except Exception as _qe:
                 _sib = None
-                print(f"[REFRESH-DISH] qualifier guard skipped: {type(_qe).__name__}: {_qe}")
+                print(f"[REFRESH-DISH] the check for a different version of the dish could not run "
+                      f"({type(_qe).__name__}: {_qe}); the page goes on")
             if _sib:
-                print(f"[REFRESH-DISH] QUALIFIER-DROP text says {_sib!r}, "
-                      f"run is {canonical_name!r}  {url}")
+                print(f"[REFRESH-DISH] NOT SAVED - its own words say it is {_sib!r}, a different version "
+                      f"of the dish than {canonical_name!r}  {url}")
                 _record_reject(entry, f"qualifier-contradiction: recipe text says {_sib}")
                 continue
 
@@ -9922,10 +10083,11 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                     _stranger = _dmo.off_dish(_oc, _ovec, canonical_name, recipe_dict)
             except Exception as _oe:
                 _stranger = None
-                print(f"[REFRESH-DISH] right-dish guard skipped: {type(_oe).__name__}: {_oe}")
+                print(f"[REFRESH-DISH] the right-dish check could not run ({type(_oe).__name__}: {_oe}); "
+                      f"the page goes on")
             if _stranger:
-                print(f"[REFRESH-DISH] OFF-DISH-DROP {_stranger}  "
-                      f"{(recipe_dict.get('name') or '')[:60]!r}  {url}")
+                print(f"[REFRESH-DISH] NOT SAVED - the recipe reads as a different dish and never names "
+                      f"{canonical_name!r} ({_stranger})  {(recipe_dict.get('name') or '')[:60]!r}  {url}")
                 _record_reject(entry, _stranger)
                 continue
 
@@ -10037,25 +10199,37 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                     # merely held by an extraction in flight, so "N left" read
                     # off it said 0 three saves running (Kolokithopita).
                     _seats_filled[_seat_line] = _seats_filled.get(_seat_line, 0) + 1
-                    print(f"[REFRESH-DISH] RESERVED SEAT ({_seat_line!r}, "
-                          f"{_seats_filled[_seat_line]} of {_seats_reserved[_seat_line]} filled)"
-                          f"{' [authority absent — Google order]' if entry.get('_authority_absent') else ''}"
-                          f" <- {url}")
+                    _seat_taken[url] = _seat_line
+                    print(f"[REFRESH-DISH] SAVED {saved_count} of {target}: "
+                          f"{(recipe_dict.get('name') or '')[:60]!r}  {url}  - in a place reserved for search "
+                          f"line {_seat_line!r} ({_seats_filled[_seat_line]} of {_seats_reserved[_seat_line]} filled)"
+                          f"{'; no authority figures, taken in search-result order' if entry.get('_authority_absent') else ''}")
+                else:
+                    print(f"[REFRESH-DISH] SAVED {saved_count} of {target}: "
+                          f"{(recipe_dict.get('name') or '')[:60]!r}  {url}")
                 if isinstance(entry.get("ou"), (int, float)):
                     last_saved_ou = float(entry["ou"])   # lowest saved = the real cut bar
                 if (entry.get("rank") or 0) > target:
                     backfilled += 1
             except HTTPException as e:
-                print(f"[REFRESH-DISH] SAVE-FAIL {url}: {e.status_code} {e.detail}")
+                print(f"[REFRESH-DISH] NOT SAVED - saving failed ({e.status_code} {e.detail})  {url}")
                 _record_reject(entry, f"save-fail-{e.status_code}: {e.detail}")
             except Exception as e:
-                print(f"[REFRESH-DISH] SAVE-FAIL {url}: {type(e).__name__}: {e}")
+                print(f"[REFRESH-DISH] NOT SAVED - saving failed ({type(e).__name__}: {e})  {url}")
                 _record_reject(entry, f"save-fail: {type(e).__name__}")
 
         finally:
             if not _won:
                 _release(_seat_hold)
             _extract_ahead()
+
+    # The web part ends with every page's verdict (log only, never fatal).
+    try:
+        _print_page_report(canonical_name, batch_result, _absent_pool, saved_urls, rejects,
+                           _seat_taken, target)
+    except Exception as _pre:
+        print(f"[REFRESH-DISH] the page-by-page report could not be written (non-fatal): "
+              f"{type(_pre).__name__}: {_pre}")
 
     # VIDEO LANE: its own seats, after the web winners, never competing with them.
     try:
@@ -10124,13 +10298,15 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
 
     # Clean, readable end-of-run summary (separate from the per-recipe noise):
     # how many landed, how many were backfilled, and why any were dropped.
-    _save_drops = [r for r in rejects if not str(r.get("reason", "")).startswith("fetch-failed")]
+    # Web pages only: the video notes joined `rejects` above and are summed up under VIDEOS.
+    _save_drops = [r for r in rejects
+                   if not str(r.get("reason", "")).startswith(("fetch-failed", "Video"))]
     from collections import Counter
-    _by_reason = Counter(str(r.get("reason", "?")).split(":")[0].split(" (")[0] for r in _save_drops)
-    _drop_summary = ", ".join(f"{k}×{v}" for k, v in _by_reason.items()) or "none"
-    print(f"[REFRESH-DISH] SUMMARY {canonical_name!r}: saved {saved_count}/{target}"
-          + (f" ({backfilled} backfilled from reserve)" if backfilled else "")
-          + f"; dropped this run: {_drop_summary}  (see Rejects)")
+    _by_reason = Counter(_page_reason_words(r.get("reason"))[1].split(" (")[0] for r in _save_drops)
+    _drop_summary = "; ".join(f"{v} - {k}" for k, v in _by_reason.items()) or "none"
+    print(f"[REFRESH-DISH] RESULT for {canonical_name!r}: {saved_count} of {target} web recipes saved"
+          + (f" ({backfilled} of them taken from the reserve)" if backfilled else "")
+          + f". Chosen or considered but not saved: {_drop_summary}. (The dish page lists them under Rejects.)")
 
     # Bar-to-beat for "would have qualified": the OU of the LOWEST WINNER WE
     # ACTUALLY SAVED (with backfill, that may be a promoted reserve, not the
