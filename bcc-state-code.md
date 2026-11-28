@@ -13600,6 +13600,14 @@ a scheduled job is added, name folding changes.
   the page's own words and were not overwritten). The stamp now also fills a blank `recipeCuisine`
   with the dish's ethnicity unless the identity card names another cuisine, and lists it in
   `_master.origin_from_dish`. NEEDS ANOTHER BCC RESTART (the 08:36 one predates this).
+  PROVEN + BACKFILLED (09:30): after the restart, a real refresh of Elote (job 3655) saved 21
+  recipes, all Mexican / Mexico with the marker, 3 blank cuisines filled, page cuisines untouched.
+  Then the one-time backfill ran the same function over every stored library recipe that names a
+  dish: 7,219 rows filled (6,493 ethnicity + region, 682 also cuisine, 44 a single field); a re-run
+  finds 0. Library ethnicity is now filled on 11,621 of 18,838. The 7,217 still blank are almost
+  all the 7,830 recipes that name NO dish (nothing to inherit from). Open: the stamp gives the
+  dish's ethnicity even when the identity card reads e.g. "Mexican-American" (the card is checked
+  for cuisine only).
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,
