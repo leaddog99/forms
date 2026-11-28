@@ -13666,6 +13666,29 @@ a scheduled job is added, name folding changes.
   refused; other codes named), and the form's non-JSON branch no longer guesses a cause. NEEDS A
   BCC RESTART for the server half. The same 502-through-the-tunnel weakness exists on about ten
   other endpoints (translation, deep enrich, describe, video lookup); not changed.
+* **2026-11-28 (14:00) - DRINK REFRESHES DONE; THE GREEK PICKS TESTED AGAINST US DEMAND (appetizers
+  and seafood).** DRINKS: rematch #3660 and refreshes #3661-#3686 all succeeded (13:55); the 26 new
+  dishes hold 13-18 curated recipes each, the chapter 574. Of 317 uncurated drink recipes, Eggnog
+  is now the nearest guess for 7 (was 28) beside its 6 real matches.
+  GREEK POPULARITY. Curator: "i thought we were slanting toward popular greek dishes with
+  americans". The chapter walk's candidates were my own lists with no demand data and drifted
+  toward what is eaten in Greece. Two checks were run on two chapters: US monthly search volume
+  (keyword tool, 1,390 units) and a tally of dish names across list articles from four searches
+  per chapter ("popular greek X", with and without "recipes").
+  Appetizers hold up: saganaki 22,200, dolmades 14,800, whipped feta 12,100, tirokafteri 6,600,
+  taramasalata 6,600, melitzanosalata 4,400 (benchmarks tzatziki 135,000, spanakopita 74,000).
+  Weak picks: Gavros Marinatos 20 and on no list, Revithokeftedes 50, Feta me Meli 170,
+  Tomatokeftedes 260. The lists surfaced two gaps, now CREATED with Greek search lines: Fried
+  Halloumi, Tirokroketes; "Baked Feta" added as an alias of Bouyiourdi; Whipped Feta already
+  existed. Rematch #3687 and refreshes #3688-#3689 running.
+  Seafood does not hold up under Greek names: shrimp saganaki 2,900 and lavraki 1,900 are the only
+  ones above 300 (psari plaki 260, bakaliaros 140, mussels saganaki 140, swordfish souvlaki 90,
+  htapodi krasato / kalamaria gemista / fish spetsiota 20, marides tiganites 0). Americans search
+  the fish and method (grilled octopus 5,400, branzino recipe 8,100, fried calamari 18,100).
+  List articles and search volume DISAGREE for seafood (marides, bakaliaros on 4-5 lists, almost
+  no searches): the lists describe taverna menus. "greek salmon recipe" 1,300 is an American-style
+  dish not in the catalog. Lakerda (320) and Bourdeto (70) not added. NOTHING DROPPED; whether to
+  check the other chapters and cull low-demand Greek dishes is the curator's open decision.
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,
