@@ -13594,6 +13594,12 @@ a scheduled job is added, name folding changes.
   field as evidence for the dish's own ethnicity, so the value cannot confirm itself. This applies
   to EVERY dish, not only Greek ones; the other ~14,400 blank library recipes fill as their dishes
   are next refreshed (a one-time backfill for them was not run). Tests 64. NEEDS A BCC RESTART.
+  CUISINE (09:10, curator: "fill the 697 and add cuisine to the stamp"): of 3,873 library recipes
+  marked Greek, 799 had a blank `recipeCuisine`; the 697 whose identity card also reads Greek were
+  set to "Greek" (102 where the card says otherwise stay blank; 287 that state another cuisine are
+  the page's own words and were not overwritten). The stamp now also fills a blank `recipeCuisine`
+  with the dish's ethnicity unless the identity card names another cuisine, and lists it in
+  `_master.origin_from_dish`. NEEDS ANOTHER BCC RESTART (the 08:36 one predates this).
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,

@@ -9125,7 +9125,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
 
 
 def _inherit_dish_origin(payload: dict) -> None:
-    """A dish-library recipe with no ethnicity / origin region of its own takes its
+    """A dish-library recipe with no ethnicity / origin region / cuisine of its own takes its
     DISH's (curator 2026-11-28: 96% of library recipes carried neither, while nearly
     every dish does). Only a BLANK field is filled; a value the page or the enrich
     step gave stays. `_master.origin_from_dish` names the fields taken (value +
@@ -9158,6 +9158,15 @@ def _inherit_dish_origin(payload: dict) -> None:
             took.append(key)
     if took:
         payload["provenance"] = prov
+    # CUISINE takes the dish's ethnicity under the same blank-only rule, unless our own
+    # identity card reads the recipe as another cuisine (then it stays blank).
+    _eth = canonicalize(row[0] or "")
+    _card = str((payload.get("_identity") or {}).get("cuisine") or "").strip()
+    if (_eth and not str(payload.get("recipeCuisine") or "").strip()
+            and (not _card or _card.lower() == _eth.lower())):
+        payload["recipeCuisine"] = _eth
+        took.append("recipeCuisine")
+    if took:
         m["origin_from_dish"] = took
 
 

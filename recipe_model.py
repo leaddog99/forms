@@ -484,7 +484,7 @@ class MasterMetadata(BaseModel):
     lines: Optional[List[str]] = None             # every line (text + locale) that surfaced it
     seat_line: Optional[str] = None               # line whose RESERVED seat it took; absent = won an open seat
     batch_source: Optional[str] = None            # provenance debug
-    origin_from_dish: Optional[List[str]] = None  # provenance fields (ethnicity/originRegion) INHERITED from the dish
+    origin_from_dish: Optional[List[str]] = None  # fields (ethnicity/originRegion/recipeCuisine) INHERITED from the dish
 
 # Pipeline-side metadata. Defaults are empty so interactive saves don't have to
 # populate them; batch stages fill them in over time.
