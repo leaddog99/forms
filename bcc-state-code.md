@@ -13771,6 +13771,55 @@ a scheduled job is added, name folding changes.
   (which would overcorrect gastronomos and argiro); a simulation on stored data is the next step.
   HOUSEKEEPING. A hook asked for the memory index to be compacted: 66 one-line summaries shortened,
   no entry removed.
+* **2026-11-28 (18:10) - GREEK LINES ON EVERY GREEK DISH; VIDEO LANE REWORKED (log, title screen,
+  relative view bar); WEB LOG REWRITTEN; DOMAIN LIST; REGIONS FIRST PASS; EPIRUS RESEARCHED.**
+  Commits 9b21f98, 7ff3afc, 372b848 (pushed). BCC restarted by the curator at 17:37.
+  DATA. (1) Greek-language search line (gr/el, 20 results, 5 reserved places) added to the 18 Greek
+  dishes that had none (Moussaka, Spanakopita, Baklava, Pastitsio, Greek Salad ...); Spanakorizo and
+  Youvetsi had Greek text searched as us/en with no places (fixed); Melomakarona got 5 places. Not
+  given one: Greek Pizza, Greek-Style Pan Pizza (American dishes), Greek Baked Omelet (its Greek
+  line searches Strapatsada; open). 26 refreshes #3716-#3741 all full. (2) Five wrong aliases
+  removed (Freddo Espresso, Tsipoura Psiti, Greek Biscotti, Greek Black-Eyed Pea Salad, Pilafi);
+  Toursi -> Greek/Greece and refreshed (#3742). (3) Freddo Espresso CREATED (#3743): 15 saved, 12
+  filed under it - two winners are combined pages Freddo Cappuccino already holds (the one-dish
+  stamp), one cookpad page selected with no saved recipe (not traced). (4) WRONG-DISH VIDEOS: 24
+  saved videos sat clearly nearer another dish (9% of 268 videos vs 5% of web recipes). The 20
+  holding dishes had their 38 videos cleared and were refreshed, then 16 rightful dishes (#3744-
+  #3779, all success), rematches #3780/#3781. Keftedes, Kourabiedes, Tahini Halva, Amygdalota got
+  theirs. STILL WRONG: Gyros holds two chicken-gyro videos (its description includes chicken);
+  Greek-Style Pan Pizza holds "New England-Style Bar Pizza" and "Greek Pizza" videos and its web
+  pool mixes Connecticut and bar pizza (search lines too loose).
+  VIDEO LANE (save_recipe_api._seat_video_lane). Seven numbered questions per video, stop at the
+  first NO, verdict line ACCEPTED/REJECTED with the reason: 1 recipe written under it, 2 watched
+  enough, 3 title says it is this dish (NEW: dish_title_screen, one call over every video read),
+  4 new to the library, 5 recipe could be read, 6 recipe fits the dish (off_dish), 7 spoken method
+  checks out. Question 2's bar is now RELATIVE: setting `video_min_views_pct_of_typical` (50) percent
+  of the median views/day of the dish's on-dish videos, never under `video_min_views_per_day` (10);
+  fewer than 5 such videos = fixed minimum only; stamped on `_master.video.bar`. No dish refreshed
+  so far was watched enough for the bar to rise above 10, so that half is unseen in a real run.
+  WEB LOG. Steps 1-7 (build_query_batch) and step 8 (saving) in plain words; `_print_page_report`
+  ends the web part with every result KEPT or the step it left at and why; jobs._LineRouter writes
+  whole lines and sends fetch/read/save internals to "<log>.detail.log" (setting
+  `dish_refresh_log_detail_file`, dish_refresh only). Verified on #3778 and #3782. Stored reject
+  reasons unchanged. library-shell.js `linkifyLog` makes log addresses links (dish page, Job
+  Monitor, jobs overlay). Publisher-harvest logs share step 3's lines and were not otherwise redone.
+  LISTS. Dish winners/considered lists: sortable raw `ou` column (`ou_run` from the run ledger).
+  FOUND: the run ledger's OU and the recipe's stored `_scoring.ouScore` agree on 16 of 11,672
+  winners; not traced. Domain list: DA once in a summary line, sortable score / ou / traffic;
+  `collection_members.ou` added and backfilled (38,892 rows, recomputed score = stored on all).
+  SCORING DISCUSSION (nothing built). One Greek curve for Greek-line pages would raise them from 24%
+  to 33% of seats on score alone but over-lifts big platforms (cookpad 26th -> 81st percentile); a
+  capped version moved Greek recipes about one rank in a 12-dish sample. Curator has not decided.
+  REGIONS. Direction from the curator: regional specialties as a second way into the Greek corpus
+  (Kochilas / Tucci style); my advice was region as a facet plus a selective top-up, not a second
+  harvest. First pass, docs/greek-dishes-by-region.md (NOT stored): 232 dishes, 53 given a region,
+  171 "All of Greece", 9 "abroad"; Dodecanese and Thrace 0, Epirus/Thessaly/North Aegean 1 each.
+  EPIRUS RESEARCH (6 searches, 44 pages, 37 read by a model; raw in the session scratchpad): the
+  articles name as Epirote several dishes we hold under "All of Greece" or elsewhere (Galatopita 10
+  sites, Kreatopita 8, Kontosouvli 8 for Metsovo, Hortopita 6, Trahanas 6, Kotopita 4), so my first
+  pass under-assigned Epirus. Not in the catalog: Blatsaria (11), the Zagori batter pie Alevropita /
+  Zymaropita / Kasiata (about 10), Gianniotiko (6), Lachanopita (5), Makaronopita (4), frog legs
+  (4), Trachanopita, Klostati, Sker-Bourek, Kothropita, Metsovo flogeres (3 each). NOTHING CREATED.
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,
@@ -13906,18 +13955,20 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-28 (16:45) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-28 (18:10) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-28 (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-28 (16:45)"); they are NOT at the end of the file.
+(search "2026-11-28 (18:10)" and "(16:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`. MARLEY has 31.5 GB; parallel job cap is 6 by count
-(proven twice). No job queued or running (last job id 3715). BCC on MARLEY has been up since the
-15:44 boot; localhost:8009 answers, recipes.tbotb.com not checked since. Backup of 15:28 is on
+(proven five times, lowest free 5.8 GB). No job queued or running (last job id 3782). BCC on MARLEY
+was restarted at 17:37 and runs today's code; localhost:8009 answers, recipes.tbotb.com not checked since. Backup of 15:28 is on
 Z:\Backups\recipes-db (integrity ok) and PREDATES today's catalog changes (4 dishes created, 1
 deleted, 209 display names, 11 chapter moves); take a new one.
 
 **Open, waiting on the curator.**
+00. EPIRUS: which of the researched dishes to create, and whether to re-tag Galatopita, Kontosouvli,
+   Hortopita, Kreatopita, Trahanas as Epirote (18:10 entry). Then whether to store regions at all.
 0. Greek-site scoring: whether to simulate a per-site page-authority calibration (see the 16:45
    entry). And the rest of the outside review: five wrong aliases, the Toursi tag, Greek Baked
    Omelet, the Gyros scope, the smaller merges. The 209 display names are my wording, unread.
