@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Best Cooks Club — Admin · Places</title>
+  <!-- Places editor on the shared master/detail editor shell. A PLACE is one entry
+       in the controlled list of where food comes from (country > region > town or
+       island, or a cuisine cooked abroad); a dish is LINKED to places, many to
+       many, and each link says what kind it is, what it rests on and whether the
+       curator has accepted it. input/pipeline/places.py; curator 2026-11-28: "we
+       need to control location better since we've been making it up as we go".
+
+       Cloned from channels.html per memory/feedback_editor_template_not_runtime.
+       LAYOUT from the Claude Design canvas "Places editor layout"
+       (claude.ai/artifact/C3nXNPQ9qpL3UFPfMXn1V7), which applies the house
+       foundations board of the f2n canvas: 44 px buttons and fields, 40 px for
+       secondary controls, radius 10, pills 28 px, the unsaved state carried by the
+       Save button, text never cut off, a phone layout. Colours and type stay this
+       app's own (tokens.css, loaded last). -->
+  <link rel="stylesheet" href="/forms/editor-shell.css?v=20261128a">
+  <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
+  <link rel="stylesheet" href="/forms/components.css?v=20260813b">
+  <style>
+    /* House control sizes (design foundations): primary 44, secondary 40, radius 10. */
+    /* Page-only tokens (tokens.css owns the palette; state colours it lacks stay here). */
+    .pl { --pl-ok: #2f6b3c; --pl-pill-bg: #f1e9dc; --pl-pill-ink: #4a3b30; --pl-wait-bg: #fbf1d4; --pl-wait-ink: #6b4f05; }
+    /* A button may carry a place name, so it wraps instead of running off a phone. */
+    .pl .ed-btn { min-height: 44px; padding: 6px 20px; border-radius: 10px; font-weight: 600; font-size: .92rem;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-align: center; line-height: 1.2; }
+    .pl .ed-btn.ed-save-clean { font-weight: 400; }      /* the shell's clean/dirty contrast, kept */
+    .pl .ed-controls input[type=search] { min-height: 44px; border-radius: 10px; }
+    .pl .ed-back { height: 40px; border-radius: 10px; }
+    .pl .ed-btn.sm { min-height: 40px; padding: 4px 14px; font-size: .88rem; }
+    .pl .ed-btn.icon { width: 40px; min-width: 40px; padding: 0; font-weight: 400; color: var(--muted); }
+    .pl .ed-btn.quiet { border-color: transparent; background: transparent; color: var(--accent); }
+    .pl-form .ed-field { margin-bottom: 16px; display: flex; flex-direction: column; gap: 6px; }
+    .pl-form label, .pl-lbl { font-size: .8rem; font-weight: 600; color: var(--ed-ink-soft); }
+    .pl-form input, .pl-form textarea, .pl-form select, .pl-in {
+      width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px;
+      font: inherit; font-size: 1rem; background: var(--card); color: var(--ink); }
+    .pl-form textarea { padding: 10px 14px; min-height: 88px; resize: vertical; line-height: 1.5; }
+    .pl-help { font-size: .8rem; color: var(--muted); line-height: 1.45; }
+    .pl-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: end; }
+    .pl-crumb { font-size: .86rem; color: var(--muted); margin-bottom: 8px; overflow-wrap: anywhere; }
+    .pl-crumb button { border: 0; background: none; padding: 0 2px; font: inherit; color: var(--accent); cursor: pointer;
+      min-height: 40px; display: inline-flex; align-items: center; }
+    /* The shared list-head icon buttons are 30 px; the house minimum for a secondary control is 40. */
+    .pl .ed-sidebar-head .ed-icon-btn { width: 40px; height: 40px; border-radius: 10px; }
+    .pl-crumb button:hover { color: var(--accent-dark); text-decoration: underline; }
+    .pl-pill { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: 999px;
+      background: var(--pl-pill-bg); color: var(--pl-pill-ink); font-size: .8rem; }
+    .pl-pill.wait { background: var(--pl-wait-bg); color: var(--pl-wait-ink); }
+    .pl-aka { font-size: .92rem; color: var(--ed-ink-soft); margin: 4px 0 0; overflow-wrap: anywhere; }
+    .pl-prose { line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
+    .pl-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+    .pl-sec-head h3 { flex: 1 1 200px; margin: 0; }
+    /* One dish link per row; the grid collapses to a card on a phone. */
+    .pl-links { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+    .pl-link { display: grid; grid-template-columns: minmax(0, 1.5fr) 176px minmax(0, 1.1fr) auto; gap: 12px;
+      align-items: center; min-height: 56px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .pl-link-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .pl-link-main a { font-size: 1rem; color: var(--accent); overflow-wrap: anywhere; }
+    .pl-link-main a:hover { color: var(--accent-dark); }
+    .pl-link-sub, .pl-link-why { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+    .pl-link select { min-height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px;
+      font: inherit; font-size: .88rem; background: var(--card); color: var(--ink); width: 100%; }
+    .pl-link-acts { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+    .pl-ok { font-size: .8rem; font-weight: 600; color: var(--pl-ok); min-width: 68px; text-align: right; }
+    .pl-inline { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; padding: 12px 0;
+      border-bottom: 1px solid var(--line); }
+    .pl-inline[hidden] { display: none; }      /* display:flex above would beat the hidden attribute */
+    .pl-inline .grow { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    .pl-inline .fix { flex: 0 0 170px; display: flex; flex-direction: column; gap: 6px; }
+    /* The action bar stays in reach under a long list (design: sticky footer). */
+    .pl-bar { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+      margin: 24px -40px -40px; padding: 12px 40px; background: var(--card); border-top: 1px solid var(--line); }
+    .pl-bar .spacer { flex: 1 1 auto; }
+    .pl-bar .pl-help { flex: 1 1 100%; order: 9; }      /* the reason sits on its own line under the buttons */
+    .pl-dirty { font-size: .86rem; font-weight: 600; color: var(--accent-dark); }
+    .pl-only { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: .86rem; padding: 0 2px 6px; cursor: pointer; }
+    .pl-only input { width: 18px; height: 18px; accent-color: var(--accent); }
+    .pl-count { margin-left: auto; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+    .ed-item.pl-d1 { padding-left: 28px; } .ed-item.pl-d2 { padding-left: 46px; }
+    .ed-item.selected.pl-d1 { padding-left: 27px; } .ed-item.selected.pl-d2 { padding-left: 45px; }
+    .ed-item.pl-d0 .ed-item-name { font-weight: 600; }
+    .ed-item { min-height: 44px; display: flex; align-items: center; }
+    .ed-item .ed-item-top { flex: 1 1 auto; min-width: 0; }
+    .muted { color: var(--muted); }
+    @media (max-width: 1024px) {
+      .pl-bar { margin: 24px -20px -36px; padding: 12px 20px; }
+    }
+    @media (max-width: 700px) {
+      .pl-row2 { grid-template-columns: 1fr; }
+      .pl-link { grid-template-columns: 1fr; gap: 8px; padding: 14px 0; }
+      .pl-link-acts { justify-content: flex-start; }
+      .pl-ok { text-align: left; }
+      .pl .ed-btn.sm, .pl .ed-btn.icon { min-height: 44px; }
+      .pl .ed-btn.icon { width: 44px; min-width: 44px; }
+      .pl-link select { min-height: 44px; }
+      .pl-bar .ed-btn { flex: 1 1 140px; }
+    }
+  </style>
+</head>
+<body class="pl">
+  <header class="app-header">
+    <div class="header-inner">
+      <button class="ed-back" id="edBack" aria-label="Toggle list"></button>
+      <div class="ed-brand">Best Cooks Club</div>
+    </div>
+  </header>
+  <div class="ed-scrim" id="edScrim"></div>
+
+  <div class="ed-app">
+    <aside class="ed-sidebar">
+      <div class="ed-sidebar-head">
+        <h2>Places <span class="ed-count" id="count"></span></h2>
+        <div class="ed-head-actions">
+          <button class="ed-icon-btn" id="searchToggle" title="Search places" aria-label="Search places">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
+          </button>
+          <button class="ed-icon-btn" id="addToggle" title="Add a place" aria-label="Add a place">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </button>
+        </div>
+      </div>
+      <div class="ed-controls" id="controls" hidden>
+        <input type="search" id="search" placeholder="Search a place or another name for it…" aria-label="Search places">
+      </div>
+      <label class="pl-only"><input type="checkbox" id="onlyWaiting"> Only places with proposals waiting</label>
+      <div class="ed-legend">
+        <span><i class="d pending"></i>proposals waiting</span>
+        <span><i class="d ok"></i>all accepted</span>
+        <span><i class="d none"></i>no dishes</span>
+      </div>
+      <ul class="ed-list" id="list"><li class="ed-empty">Loading…</li></ul>
+    </aside>
+
+    <main class="ed-content"><div class="ed-page" id="page"></div></main>
+  </div>
+
+  <datalist id="dishNames"></datalist>
+
+  <script src="/forms/library-shell.js?v=20261128b"></script>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    LibraryShell.initNav({ currentPage: 'places' });
+    const nav = LibraryShell.initEditorNav({
+      backButton: '#edBack', scrim: '#edScrim',
+      listLabel: 'Places', listMode: 'docked', shellWidth: 1200,
+    });
+    const { escapeHtml, flash } = LibraryShell;
+
+    let rows = [], byKey = {};
+    let selected = null, term = '', onlyWaiting = false;
+    let mode = 'view';            // 'view' | 'add' | 'edit'
+    let detail = null;            // GET /places/{key} for the selected place
+    let dishes = null;            // [{name, display_name}] for the link picker, loaded once
+    let dirty = false;            // the add/edit form has unsaved typing
+    let saving = false;           // a save is in flight: typing must not re-arm the button
+
+    const X_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>';
+    const KIND_WORDS = { country: 'country', region: 'region', locality: 'town or island', diaspora: 'cooked abroad' };
+    const ROLE_WORDS = { origin: 'comes from here', signature: 'known for it here', also: 'also made here' };
+    const BASIS_WORDS = { curator: 'your own link', articles: 'article tally', model: 'suggested from the dish’s name and description', field: 'from the dish’s ethnicity' };
+    // What may sit inside what (mirrors input/pipeline/places.py; the server is the judge).
+    const CHILD_KINDS = { country: ['region', 'diaspora', 'locality'], region: ['locality'], locality: [], diaspora: [] };
+    const PARENT_KINDS = { region: ['country'], diaspora: ['country'], locality: ['region', 'country'], country: [] };
+
+    const pathOf = (key) => { const out = []; let p = byKey[key]; while (p) { out.unshift(p); p = byKey[p.parent_key]; } return out; };
+    const flagOf = (p) => p.unconfirmed_links > 0 ? 'pending' : (p.dishes_total > 0 ? 'ok' : 'none');
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+    async function api(url, opts){
+      const r = await fetch(url, opts && opts.body ? { ...opts, headers: { 'Content-Type': 'application/json' } } : opts);
+      let d = null; try { d = await r.json(); } catch (_) {}
+      if (!r.ok) throw new Error((d && (typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail))) || `HTTP ${r.status}`);
+      return d;
+    }
+
+    async function load(keep){
+      try {
+        rows = (await api('/places')).places || [];
+        byKey = Object.fromEntries(rows.map(p => [p.key, p]));
+        $('#count').textContent = rows.length ? `(${rows.length})` : '';
+        if (keep && byKey[keep]) selected = keep;
+        // Editor standard: the first row is selected on load, never a splash.
+        if (!selected || !byKey[selected]) { const first = shownRows()[0] || rows[0]; selected = first ? first.key : null; }
+        renderList(); await renderDetail();
+      } catch (e) { $('#page').innerHTML = `<p class="muted">The places could not be loaded: ${escapeHtml(e.message || e)}</p>`; }
+    }
+
+    /* ---------------- list (a tree: parents before children, as served) ---------------- */
+    function shownRows(){
+      const t = term.trim().toLowerCase();
+      const hit = (p) => (!t || (p.name + ' ' + (p.also_known || []).join(' ')).toLowerCase().includes(t))
+                      && (!onlyWaiting || p.unconfirmed_links > 0);
+      if (!t && !onlyWaiting) return rows;
+      // Keep a match's parents on screen so the tree still reads as a tree.
+      const keep = new Set();
+      rows.filter(hit).forEach(p => pathOf(p.key).forEach(a => keep.add(a.key)));
+      return rows.filter(p => keep.has(p.key));
+    }
+
+    function renderList(){
+      const list = shownRows();
+      $('#list').innerHTML = list.length ? list.map(p => `
+        <li class="ed-item pl-d${Math.min(p.depth, 2)} ${p.key === selected ? 'selected' : ''}" data-key="${escapeHtml(p.key)}">
+          <div class="ed-item-top"><i class="ed-item-flag ${flagOf(p)}" title="${p.unconfirmed_links > 0 ? plural(p.unconfirmed_links, 'proposal', 'proposals') + ' waiting' : (p.dishes_total > 0 ? 'every link accepted' : 'no dishes linked')}"></i>
+            <span class="ed-item-name">${escapeHtml(p.name)}</span><span class="pl-count">${p.dishes_total}</span></div>
+        </li>`).join('') : '<li class="ed-empty">No place matches.</li>';
+      $('#list').querySelectorAll('li[data-key]').forEach(li =>
+        li.addEventListener('click', () => go(li.dataset.key)));
+    }
+
+    // Leaving an unsaved form is refused in place, without a dialog: the Save
+    // button already says there is unsaved work (memory/feedback_unsaved_state_ui).
+    function blockedByDirty(){
+      if (!dirty) return false;
+      flash && flash('Save or cancel your changes first');
+      return true;
+    }
+    async function go(key){
+      if (blockedByDirty()) return;
+      selected = key; mode = 'view';
+      renderList(); await renderDetail(); nav.afterSelect();
+    }
+
+    /* ---------------- detail ---------------- */
+    function crumbHtml(key, tail){
+      const parts = pathOf(key);
+      return parts.map((p, i) => (i < parts.length - 1 || tail)
+        ? `<button type="button" data-go="${escapeHtml(p.key)}">${escapeHtml(p.name)}</button>` : escapeHtml(p.name)).join(' › ')
+        + (tail ? ' › ' + escapeHtml(tail) : '');
+    }
+    function wireCrumb(){
+      $('#page').querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go)));
+    }
+
+    async function renderDetail(){
+      if (mode === 'add') return renderForm(null);
+      if (mode === 'edit' && selected) return renderForm(byKey[selected]);
+      if (!selected || !byKey[selected]) {
+        $('#page').innerHTML = `<h1 class="ed-title">Places</h1><p class="muted">No places yet. Use the Add button above the list to add a country.</p>`;
+        return;
+      }
+      const p = byKey[selected];
+      try { detail = await api(`/places/${encodeURIComponent(p.key)}`); }
+      catch (e) { $('#page').innerHTML = `<p class="muted">This place could not be loaded: ${escapeHtml(e.message || e)}</p>`; return; }
+      if (selected !== p.key || mode !== 'view') return;      // another row, or a form, was opened meanwhile
+      const links = detail.dishes || [];
+      const waiting = links.filter(l => !l.confirmed).length;
+      const kids = rows.filter(r => r.parent_key === p.key);
+      const b = detail.blockers || { children: [], links: 0 };
+      const canDelete = !b.children.length && !b.links;
+      const whyNot = canDelete ? '' : 'It still has ' + [
+        b.children.length ? plural(b.children.length, 'place', 'places') + ' inside it' : '',
+        b.links ? plural(b.links, 'dish', 'dishes') + ' linked to it' : ''].filter(Boolean).join(' and ')
+        + ', so it cannot be deleted. Merge it into another place, or remove those first.';
+      const canHold = CHILD_KINDS[p.kind] || [];
+
+      $('#page').innerHTML = `
+        <div class="pl-crumb">${crumbHtml(p.key)}</div>
+        <h1 class="ed-title">${escapeHtml(p.name)}</h1>
+        <div class="ed-status-strip">
+          <span class="pl-pill">${escapeHtml(KIND_WORDS[p.kind] || p.kind)}</span>
+          <span class="pl-pill">${plural(p.dishes_total, 'dish', 'dishes')}${kids.length ? ', ' + plural(kids.length, 'place', 'places') + ' inside' : ''}</span>
+          ${waiting ? `<span class="pl-pill wait">${plural(waiting, 'proposal', 'proposals')} waiting</span>` : ''}
+        </div>
+        ${(p.also_known || []).length ? `<p class="pl-aka">Also known as ${escapeHtml(p.also_known.join(', '))}.</p>` : ''}
+        ${p.notes ? `<p class="pl-prose">${escapeHtml(p.notes)}</p>` : ''}
+
+        <section class="ed-block">
+          <div class="pl-sec-head">
+            <h3 class="ed-block-label">Dishes ${kids.length ? 'here and in the places inside it' : 'here'} <span class="ed-count">(${new Set(links.map(l => l.dish)).size})</span><button type="button" class="info-dot" data-info-title="Dishes and places"
+              data-info="A dish is linked to the place it is identified with, and one dish can be linked to several. A dish linked to a town also counts for that town's region and country, so it is listed here too. Each link says what kind it is: <b>comes from here</b>, <b>known for it here</b> (made more widely, but this place's version is the famous one), or <b>also made here</b>. A link that a tally of articles or a reading of the dish suggested is a <b>proposal</b> until you accept it; accepting keeps the note of what it rested on.">i</button></h3>
+            <button type="button" class="ed-btn sm" id="linkToggle">Link a dish</button>
+            ${waiting ? `<button type="button" class="ed-btn sm" id="acceptAll">Accept all ${waiting} shown</button>` : ''}
+          </div>
+          <div class="pl-inline" id="linkForm" hidden>
+            <div class="grow"><label class="pl-lbl" for="linkDish">Dish</label>
+              <input class="pl-in" id="linkDish" list="dishNames" placeholder="Start typing a dish name" autocomplete="off"></div>
+            <div class="fix"><label class="pl-lbl" for="linkRole">Kind of link</label>
+              <select class="pl-in" id="linkRole">${Object.entries(ROLE_WORDS).map(([k, w]) => `<option value="${k}">${escapeHtml(w)}</option>`).join('')}</select></div>
+            <button type="button" class="ed-btn primary" id="linkSave" disabled>Link to ${escapeHtml(p.name)}</button>
+          </div>
+          <ul class="pl-links" id="links">${links.length ? links.map(linkRow).join('') : `<li class="ed-empty" style="padding:16px 0">No dish is linked here yet.</li>`}</ul>
+        </section>
+
+        <div class="pl-inline" id="mergeForm" hidden>
+          <div class="grow"><label class="pl-lbl" for="mergeInto">Merge ${escapeHtml(p.name)} into<button type="button" class="info-dot" data-info-title="Merging a place"
+              data-info="Use this when two entries are really one place, or a place was drawn in the wrong spot. Every dish link and every place inside this one moves to the place you pick, and this one is removed; its name is kept on the other as another name. A dish linked to both keeps one link, the accepted one if there is one. It cannot be undone from here.">i</button></label>
+            <select class="pl-in" id="mergeInto"><option value="">Choose a place…</option>${rows.filter(r => r.key !== p.key && !pathOf(r.key).some(a => a.key === p.key))
+              .map(r => `<option value="${escapeHtml(r.key)}">${escapeHtml(pathOf(r.key).map(a => a.name).join(' › '))}</option>`).join('')}</select></div>
+          <button type="button" class="ed-btn danger" id="mergeGo" disabled>Merge</button>
+          <button type="button" class="ed-btn quiet" id="mergeCancel">Cancel</button>
+        </div>
+
+        <div class="pl-bar">
+          <button type="button" class="ed-btn" id="editBtn">Edit place</button>
+          ${canHold.length ? `<button type="button" class="ed-btn" id="addHere">Add a place inside</button>` : ''}
+          <button type="button" class="ed-btn" id="mergeToggle">Merge into…</button>
+          <span class="spacer"></span>
+          <button type="button" class="ed-btn danger" id="delBtn" ${canDelete ? '' : 'disabled aria-describedby="delWhy"'}>Delete</button>
+          ${canDelete ? '' : `<span class="pl-help" id="delWhy">${escapeHtml(whyNot)}</span>`}
+        </div>`;
+
+      wireCrumb();
+      $('#editBtn').addEventListener('click', () => { mode = 'edit'; renderDetail(); });
+      $('#addHere')?.addEventListener('click', () => { mode = 'add'; renderDetail(); });
+      wireLinks(p);
+      wireMerge(p);
+      wireDelete(p, canDelete);
+    }
+
+    function linkRow(l){
+      const under = l.place_key !== selected ? l.place : '';
+      const why = l.basis === 'articles' && l.evidence ? l.evidence : (BASIS_WORDS[l.basis] || l.basis);
+      return `<li class="pl-link" data-dish="${escapeHtml(l.dish)}" data-place="${escapeHtml(l.place_key)}">
+        <div class="pl-link-main">
+          <a href="/forms/dishes_v2.html?dish=${encodeURIComponent(l.dish)}" target="_blank" rel="noopener" title="Open this dish">${escapeHtml(l.display_name || l.dish)}</a>
+          <span class="pl-link-sub">${[under, l.chapter].filter(Boolean).map(escapeHtml).join(' · ')}</span>
+        </div>
+        <select class="pl-role" aria-label="Kind of link for ${escapeHtml(l.display_name || l.dish)}">${Object.entries(ROLE_WORDS).map(([k, w]) =>
+          `<option value="${k}" ${k === l.role ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}</select>
+        <span class="pl-link-why">${escapeHtml(why)}${l.note ? ' · ' + escapeHtml(l.note) : ''}</span>
+        <div class="pl-link-acts">
+          ${l.confirmed ? '<span class="pl-ok">accepted</span>' : '<button type="button" class="ed-btn sm primary pl-accept">Accept</button>'}
+          <button type="button" class="ed-btn sm icon pl-rm" aria-label="Remove the link to ${escapeHtml(l.display_name || l.dish)}" title="Remove this link (the dish and the place both stay)">${X_ICON}</button>
+        </div>
+      </li>`;
+    }
+
+    function wireLinks(p){
+      const at = (el) => { const li = el.closest('.pl-link'); return [li.dataset.dish, li.dataset.place]; };
+      const linkUrl = (dish, place) => `/dishes/${encodeURIComponent(dish)}/places/${encodeURIComponent(place)}`;
+      // After a change: redraw, but never over a form the curator has since opened.
+      const again = async (msg) => { if (mode === 'view') await load(selected); flash && flash(msg); };
+      $('#links').querySelectorAll('.pl-accept').forEach(b => b.addEventListener('click', async () => {
+        const [dish, place] = at(b); b.disabled = true;
+        try { await api(linkUrl(dish, place), { method: 'PATCH', body: JSON.stringify({ confirmed: true }) }); await again('Accepted'); }
+        catch (e) { b.disabled = false; flash && flash('Not accepted: ' + (e.message || e)); }
+      }));
+      $('#links').querySelectorAll('.pl-role').forEach(s => s.addEventListener('change', async () => {
+        const [dish, place] = at(s);
+        try { await api(linkUrl(dish, place), { method: 'PATCH', body: JSON.stringify({ role: s.value }) }); flash && flash('Saved'); }
+        catch (e) { flash && flash('Not saved: ' + (e.message || e)); await load(p.key); }
+      }));
+      // Armed two-click, like every sub-item removal.
+      $('#links').querySelectorAll('.pl-rm').forEach(b => b.addEventListener('click', async () => {
+        if (b.dataset.armed !== '1') {
+          b.dataset.armed = '1'; b.textContent = 'Sure?'; b.classList.remove('icon'); b.classList.add('danger');
+          setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.innerHTML = X_ICON; b.classList.add('icon'); b.classList.remove('danger'); } }, 3000);
+          return;
+        }
+        const [dish, place] = at(b); b.disabled = true;
+        try { await api(linkUrl(dish, place), { method: 'DELETE' }); await again('Link removed'); }
+        catch (e) { b.disabled = false; flash && flash('Not removed: ' + (e.message || e)); }
+      }));
+      $('#acceptAll')?.addEventListener('click', async (ev) => {
+        const b = ev.currentTarget; b.disabled = true;
+        try { const d = await api(`/places/${encodeURIComponent(p.key)}/confirm`, { method: 'POST', body: JSON.stringify({}) });
+              await again(`Accepted ${d.accepted}`); }
+        catch (e) { b.disabled = false; flash && flash('Not accepted: ' + (e.message || e)); }
+      });
+
+      // One dish or none: two dishes showing the same name are not guessed between.
+      const pick = () => { const v = ($('#linkDish').value || '').trim().toLowerCase();
+        if (!v) return null;
+        const byKeyName = (dishes || []).find(d => d.name.toLowerCase() === v);
+        const shown = (dishes || []).filter(d => d.shown.toLowerCase() === v);
+        return byKeyName || (shown.length === 1 ? shown[0] : null); };
+      $('#linkToggle').addEventListener('click', async () => {
+        const f = $('#linkForm'); f.hidden = !f.hidden;
+        if (f.hidden) return;
+        if (!dishes) {
+          try { dishes = (await api('/dishes')).map(d => ({ name: d.name, shown: d.display_name || d.name })); }
+          catch (_) { dishes = []; }
+          $('#dishNames').innerHTML = dishes.map(d => `<option value="${escapeHtml(d.shown)}"></option>`).join('');
+          $('#linkSave').disabled = !pick();        // a name typed while the list was still loading
+        }
+        $('#linkDish').focus();
+      });
+      $('#linkDish').addEventListener('input', () => { $('#linkSave').disabled = !pick(); });
+      $('#linkSave').addEventListener('click', async () => {
+        const d = pick(); if (!d) return;
+        $('#linkSave').disabled = true;
+        try { await api(`/dishes/${encodeURIComponent(d.name)}/places`, { method: 'POST',
+                body: JSON.stringify({ place_key: p.key, role: $('#linkRole').value }) }); await again('Linked'); }
+        catch (e) { $('#linkSave').disabled = false; flash && flash('Not linked: ' + (e.message || e)); }
+      });
+    }
+
+    function wireMerge(p){
+      $('#mergeToggle').addEventListener('click', () => { const f = $('#mergeForm'); f.hidden = !f.hidden; if (!f.hidden) $('#mergeInto').focus(); });
+      $('#mergeCancel').addEventListener('click', () => { $('#mergeForm').hidden = true; });
+      const go = $('#mergeGo');
+      $('#mergeInto').addEventListener('change', () => { go.disabled = !$('#mergeInto').value; go.dataset.armed = ''; go.textContent = 'Merge'; });
+      go.addEventListener('click', async () => {
+        const into = $('#mergeInto').value; if (!into) return;
+        if (go.dataset.armed !== '1') {
+          go.dataset.armed = '1'; go.textContent = `Merge into ${byKey[into].name}?`;
+          setTimeout(() => { if (go.isConnected) { go.dataset.armed = ''; go.textContent = 'Merge'; } }, 4000);
+          return;
+        }
+        go.disabled = true;
+        try { const d = await api(`/places/${encodeURIComponent(p.key)}/merge`, { method: 'POST', body: JSON.stringify({ into }) });
+              selected = into; await load(into);
+              flash && flash(`Merged: ${d.links_moved} link(s) moved, ${d.places_moved} place(s) moved`); }
+        catch (e) { go.disabled = false; go.dataset.armed = ''; go.textContent = 'Merge'; flash && flash('Not merged: ' + (e.message || e)); }
+      });
+    }
+
+    function wireDelete(p, canDelete){
+      const del = $('#delBtn');
+      if (!canDelete) return;
+      del.addEventListener('click', async () => {
+        if (del.dataset.armed !== '1') {
+          del.dataset.armed = '1'; del.textContent = 'Confirm delete?';
+          setTimeout(() => { if (del.isConnected) { del.dataset.armed = ''; del.textContent = 'Delete'; } }, 3000);
+          return;
+        }
+        del.disabled = true; del.textContent = 'Deleting…';
+        try { await api(`/places/${encodeURIComponent(p.key)}`, { method: 'DELETE' });
+              selected = p.parent_key || null; await load(selected); flash && flash('Deleted'); }
+        catch (e) { del.disabled = false; del.textContent = 'Delete'; flash && flash('Not deleted: ' + (e.message || e)); }
+      });
+    }
+
+    /* ---------------- add / edit ---------------- */
+    function renderForm(p){
+      const isEdit = !!p;
+      // A new place goes inside the selected one when that can hold one, else beside it.
+      const here = byKey[selected];
+      const parentDefault = isEdit ? (p.parent_key || '')
+        : (here ? ((CHILD_KINDS[here.kind] || []).length ? here.key : (here.parent_key || '')) : '');
+      const kindDefault = isEdit ? p.kind
+        : (parentDefault ? ((CHILD_KINDS[byKey[parentDefault].kind] || [])[0] || 'locality') : 'country');
+      const v = p || { name: '', also_known: [], notes: '', sort_order: null };
+      $('#page').innerHTML = `
+        <div class="pl-crumb">${parentDefault ? crumbHtml(parentDefault, isEdit ? p.name : 'new place') : (isEdit ? escapeHtml(p.name) : 'new place')}</div>
+        <h1 class="ed-title">${isEdit ? 'Edit place' : 'Add a place'}</h1>
+        <div class="pl-form" id="plForm">
+          <div class="ed-field"><label for="f_name">Name<button type="button" class="info-dot" data-info-title="A place's name"
+              data-info="The one spelling shown everywhere this place appears. A name already used inside the same place is refused, whatever its capitals; other spellings go under <b>Also known as</b>.">i</button></label>
+            <input id="f_name" value="${escapeHtml(v.name)}" autocomplete="off"></div>
+          <div class="pl-row2">
+            <div class="ed-field"><label for="f_kind">Level<button type="button" class="info-dot" data-info-title="Levels"
+              data-info="A <b>country</b> stands on its own. A <b>region</b> sits inside a country. A <b>town or island</b> sits inside a region (or straight inside a country when there is no region for it). <b>Cooked abroad</b> is a cuisine as it is cooked outside its country, kept under that country.">i</button></label>
+              <select id="f_kind">${Object.entries(KIND_WORDS).map(([k, w]) => `<option value="${k}" ${k === kindDefault ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}</select></div>
+            <div class="ed-field"><label for="f_parent">Inside</label>
+              <select id="f_parent"></select></div>
+          </div>
+          <div class="ed-field"><label for="f_aka">Also known as</label>
+            <input id="f_aka" value="${escapeHtml((v.also_known || []).join(', '))}" placeholder="Other spellings, separated by commas" autocomplete="off"></div>
+          <div class="ed-field"><label for="f_notes">Notes</label>
+            <textarea id="f_notes">${escapeHtml(v.notes || '')}</textarea></div>
+          <div class="ed-field" style="max-width:220px"><label for="f_order">Position in its list<button type="button" class="info-dot" data-info-title="Position"
+              data-info="A number that orders this place among the others inside the same place, lowest first. Leave it empty to sort by name.">i</button></label>
+            <input id="f_order" inputmode="numeric" value="${escapeHtml(String(v.sort_order ?? ''))}" autocomplete="off"></div>
+        </div>
+        <div class="pl-bar">
+          <button type="button" class="ed-btn ed-save-clean" id="save" disabled>${isEdit ? 'Saved' : 'Create place'}</button>
+          <span class="pl-dirty" id="dirtyNote"></span>
+          <span class="muted" id="formStatus"></span>
+          <span class="spacer"></span>
+          <button type="button" class="ed-btn quiet" id="cancel">Cancel</button>
+        </div>`;
+
+      const fillParents = (keep) => {
+        const kind = $('#f_kind').value;
+        const ok = PARENT_KINDS[kind] || [];
+        const banned = isEdit ? new Set(rows.filter(r => pathOf(r.key).some(a => a.key === p.key)).map(r => r.key)) : new Set();
+        const opts = rows.filter(r => ok.includes(r.kind) && !banned.has(r.key));
+        $('#f_parent').innerHTML = (ok.length ? '' : '<option value="">nothing (a country stands alone)</option>')
+          + opts.map(r => `<option value="${escapeHtml(r.key)}">${escapeHtml(pathOf(r.key).map(a => a.name).join(' › '))}</option>`).join('');
+        $('#f_parent').disabled = !ok.length;
+        // Keep the chosen parent; if it no longer fits the level, the nearest place
+        // above it that does (a Cyprus town made a region stays in Cyprus).
+        let want = keep;
+        while (want && !opts.some(r => r.key === want)) want = (byKey[want] || {}).parent_key;
+        if (want) $('#f_parent').value = want;
+      };
+      fillParents(parentDefault);
+      wireCrumb();
+
+      // The Save button carries the unsaved state: muted "Saved" until a field differs
+      // from what was loaded (a snapshot, so typing a value back clears it).
+      const read = () => JSON.stringify(collectFields());
+      const base = read();
+      const paint = () => {
+        dirty = read() !== base;
+        const ready = dirty && !!($('#f_name').value || '').trim();
+        const b = $('#save');
+        b.disabled = !ready || saving;
+        b.classList.toggle('ed-save-clean', !ready);
+        b.classList.toggle('primary', ready);
+        b.textContent = isEdit ? (dirty ? 'Save changes' : 'Saved') : 'Create place';
+        $('#dirtyNote').textContent = dirty ? (isEdit ? 'Unsaved changes' : 'Not saved yet') : '';
+      };
+      $('#f_kind').addEventListener('change', () => { fillParents($('#f_parent').value); paint(); });
+      $('#plForm').addEventListener('input', paint);
+      $('#plForm').addEventListener('change', paint);
+      $('#cancel').addEventListener('click', () => { dirty = false; mode = 'view'; renderDetail(); });
+      $('#save').addEventListener('click', () => saveForm(isEdit ? p : null));
+      $('#f_name').focus();
+    }
+
+    function collectFields(){
+      const order = ($('#f_order').value || '').trim();
+      return {
+        name: ($('#f_name').value || '').trim(),
+        kind: $('#f_kind').value,
+        parent_key: $('#f_parent').disabled ? null : ($('#f_parent').value || null),
+        also_known: ($('#f_aka').value || '').split(',').map(s => s.trim()).filter(Boolean),
+        notes: ($('#f_notes').value || '').trim(),
+        sort_order: /^-?\d+$/.test(order) ? Number(order) : null,
+      };
+    }
+
+    async function saveForm(existing){
+      const st = $('#formStatus'), btn = $('#save');
+      if (saving) return;
+      saving = true; btn.disabled = true; st.textContent = 'Saving…';
+      try {
+        const d = existing
+          ? await api(`/places/${encodeURIComponent(existing.key)}`, { method: 'PATCH', body: JSON.stringify(collectFields()) })
+          : await api('/places', { method: 'POST', body: JSON.stringify(collectFields()) });
+        dirty = false; mode = 'view'; await load(d.key);
+        flash && flash(existing ? 'Saved' : 'Place added');
+      } catch (e) { st.textContent = 'Not saved: ' + (e.message || e); btn.disabled = false; }
+      finally { saving = false; }
+    }
+
+    /* ---------------- controls ---------------- */
+    $('#searchToggle').addEventListener('click', () => {
+      const c = $('#controls'); c.hidden = !c.hidden; if (!c.hidden) $('#search').focus();
+    });
+    $('#search').addEventListener('input', e => { term = e.target.value; renderList(); });
+    $('#onlyWaiting').addEventListener('change', e => { onlyWaiting = e.target.checked; renderList(); });
+    $('#addToggle').addEventListener('click', () => {
+      if (blockedByDirty()) return;
+      mode = 'add'; renderList(); renderDetail(); nav.afterSelect();
+    });
+    window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+    // Deep link: #<place key> opens that place directly. On a phone the list is a
+    // drawer that starts open; a link to one place should land on that place.
+    let _deep;
+    try { _deep = decodeURIComponent((location.hash || '').slice(1)) || undefined; } catch (_) { _deep = undefined; }
+    load(_deep).then(() => { if (_deep && byKey[_deep]) nav.afterSelect(); });
+  </script>
+</body>
+</html>

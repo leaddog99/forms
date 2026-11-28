@@ -1474,7 +1474,7 @@ def delete_dish(conn: sqlite3.Connection, name: str) -> bool:
     # no longer exists would still be counted under its region.
     try:
         from input.pipeline import places as _places
-        _places.unlink_all_for_dish(conn, name)
+        _places.unlink_all_for_dish(conn, name, commit=False)   # one transaction with the dish row
     except Exception as _pe:
         print(f"[DISH-DELETE] place links for {name!r} not removed: {type(_pe).__name__}: {_pe}")
     cur = conn.execute("DELETE FROM dishes WHERE name = ?", (name,))

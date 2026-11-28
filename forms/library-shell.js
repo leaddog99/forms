@@ -1007,6 +1007,9 @@
     { page: 'acquisition', label: 'Acquisition', href: '/forms/acquisition.html', perm: 'admin_ui', group: 'admin', section: 'Corpus' },
     { page: 'training',  label: 'Labeling', href: '/forms/training.html', perm: 'admin_ui', group: 'admin', section: 'Corpus' },
     { page: 'ingredient-synonyms', label: 'Names', href: '/forms/ingredients.html', perm: 'admin_ui', group: 'admin', section: 'Corpus' },
+    // The controlled list of where food comes from (country > region > town) and
+    // the dish links to it: input/pipeline/places.py.
+    { page: 'places',    label: 'Places',    href: '/forms/places.html', perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
     { page: 'cook-kb',   label: 'Tips/Checks', href: '/forms/cook_kb.html', perm: 'edit_master', group: 'admin', section: 'Corpus' },
     // — Commerce: products, reviews, money links —
     { page: 'affiliates', label: 'Affiliates', href: '/forms/affiliates.html', perm: 'edit_master', group: 'admin', section: 'Commerce' },

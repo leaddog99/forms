@@ -4461,9 +4461,159 @@ def get_place_endpoint(key: str, confirmed_only: int = 0, here_only: int = 0):
         if place is None:
             raise HTTPException(status_code=404, detail="Place not found")
         return {"place": place, "path": places_lib.path_name(conn, place["key"]),
+                "ancestors": places_lib.ancestors(conn, place["key"]),
+                "blockers": places_lib.blockers(conn, place["key"]),
                 "dishes": places_lib.dishes_for_place(
                     conn, place["key"], include_descendants=not bool(int(here_only or 0)),
                     confirmed_only=bool(int(confirmed_only or 0)))}
+
+
+def _place_fields(body: dict) -> dict:
+    """The editable fields of a place from a request body (forms/places.html).
+    Raises ValueError on a body that is not an object or a position that is not
+    a whole number, so the endpoints answer 400 and not 500."""
+    if not isinstance(body, dict):
+        raise ValueError("the request body must be a JSON object")
+    aka = body.get("also_known")
+    if isinstance(aka, str):
+        aka = [a.strip() for a in aka.replace("\n", ",").split(",")]
+    order = body.get("sort_order")
+    if order is None or str(order).strip() == "":
+        order = None
+    else:
+        try:
+            order = int(str(order).strip())
+        except (TypeError, ValueError):
+            raise ValueError("position must be a whole number, or empty") from None
+    return {"name": str(body.get("name") or "").strip(),
+            "kind": str(body.get("kind") or "").strip().lower(),
+            "parent_key": (str(body.get("parent_key") or "").strip().lower() or None),
+            "also_known": [str(a).strip() for a in (aka or []) if str(a).strip()],
+            "notes": (str(body.get("notes") or "").strip() or None),
+            "sort_order": order}
+
+
+@app.post("/places")
+async def create_place_endpoint(request: Request):
+    """Add a place. Body: {name, kind: country|region|locality|diaspora, parent_key?,
+    also_known?: [..] or "a, b", notes?, sort_order?}. The key is made here from the
+    parent and the name; the curator never types one."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import places as places_lib
+    with _db() as conn:
+        try:
+            f = _place_fields(body)
+            key = places_lib.make_key(conn, f["name"], f["parent_key"])
+            return places_lib.upsert_place(conn, key=key, **f)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.patch("/places/{key}")
+async def update_place_endpoint(key: str, request: Request):
+    """Change a place's name, level, parent, other names, notes or order. The key
+    stays as it is, so every dish link stays attached."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import places as places_lib
+    key = (key or "").strip().lower()
+    with _db() as conn:
+        cur = places_lib.get_place(conn, key)
+        if cur is None:
+            raise HTTPException(status_code=404, detail="Place not found")
+        try:
+            if not isinstance(body, dict):
+                raise ValueError("the request body must be a JSON object")
+            f = _place_fields({**cur, **body})
+            if f["parent_key"] and f["parent_key"] in places_lib.descendants(conn, key):
+                raise ValueError("a place cannot be moved inside itself")
+            return places_lib.upsert_place(conn, key=key, **f)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/places/{key}")
+def delete_place_endpoint(key: str, request: Request):
+    """Remove a place nothing depends on. 409 with the reason when it still has
+    places inside it or dishes linked to it."""
+    _require_perm(request, "manage_dishes")
+    from input.pipeline import places as places_lib
+    with _db() as conn:
+        try:
+            if not places_lib.delete_place(conn, (key or "").strip().lower()):
+                raise HTTPException(status_code=404, detail="Place not found")
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+    return {"deleted": True, "key": key}
+
+
+@app.post("/places/{key}/merge")
+async def merge_place_endpoint(key: str, request: Request):
+    """Fold this place into another. Body: {into: <place key>}. Its dish links and
+    the places inside it move across; a dish linked to both keeps one link."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import places as places_lib
+    with _db() as conn:
+        try:
+            return places_lib.merge_place(conn, (key or "").strip().lower(),
+                                          str(body.get("into") or "").strip().lower())
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.post("/places/{key}/confirm")
+async def confirm_place_links_endpoint(key: str, request: Request):
+    """Accept every proposed link at this place and beneath it. Body (optional):
+    {here_only?: bool, basis?: curator|articles|model|field}."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    from input.pipeline import places as places_lib
+    with _db() as conn:
+        try:
+            n = places_lib.confirm_links(conn, (key or "").strip().lower(),
+                                         include_descendants=not bool(body.get("here_only")),
+                                         basis=(str(body["basis"]).strip().lower() if body.get("basis") else None))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+    return {"accepted": n}
+
+
+@app.patch("/dishes/{name}/places/{place_key}")
+async def update_dish_place_endpoint(name: str, place_key: str, request: Request):
+    """Change one link: {role?, confirmed?, note?}. Accepting a proposal sets
+    confirmed and leaves what it rested on as it was."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import places as places_lib
+    with _db() as conn:
+        try:
+            link = places_lib.update_link(
+                conn, name, (place_key or "").strip().lower(),
+                role=(str(body["role"]) if body.get("role") else None),
+                confirmed=(bool(body["confirmed"]) if "confirmed" in body else None),
+                note=(str(body["note"]) if "note" in body and body["note"] is not None else None))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if link is None:
+            raise HTTPException(status_code=404, detail="No such link")
+        return {"link": link}
 
 
 @app.post("/dishes/{name}/places")
@@ -4498,12 +4648,12 @@ def unlink_dish_place_endpoint(name: str, place_key: str, request: Request):
     _require_perm(request, "manage_dishes")
     from input.pipeline import places as places_lib
     with _db() as conn:
-        dish = dishes_lib.get_dish(conn, name)
-        if dish is None:
-            raise HTTPException(status_code=404, detail="Dish not found")
-        removed = places_lib.unlink_dish(conn, dish["name"], (place_key or "").strip().lower())
-        return {"dish": dish["name"], "removed": removed,
-                "places": places_lib.places_for_dish(conn, dish["name"])}
+        # No dish lookup: a link whose dish has since been deleted must still be
+        # removable, or it would be counted under its place for ever.
+        removed = places_lib.unlink_dish(conn, name, (place_key or "").strip().lower())
+        if not removed:
+            raise HTTPException(status_code=404, detail="No such link")
+        return {"dish": name, "removed": removed, "places": places_lib.places_for_dish(conn, name)}
 
 
 @app.post("/dishes")

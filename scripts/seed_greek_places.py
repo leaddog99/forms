@@ -64,7 +64,7 @@ PLACES = [
     ("gr-epirus-zagori", "Zagori", "locality", "gr-epirus", ["Zagorohoria"], None),
 ]
 
-FIRST = "Claude's first pass on 2026-11-28, from the dish's name, description and origin text"
+FIRST = "first-pass reading on 2026-11-28 of the dish's name, description and origin text"
 
 
 def _ep(n):
@@ -200,22 +200,38 @@ def main() -> int:
     print(f"places: {len(PLACES)} in the seed, {len(new_places)} to add")
     print(f"links:  {len(plan)} in the seed for {len(names)} dishes; {len(add)} to add, {len(kept)} already there")
     if not apply:
-        print("DRY RUN - nothing written. Use --apply.")
+        print("DRY RUN - no place or link written (the two tables are created if missing). Use --apply.")
         return 0
+    # Places are added only on a first load. Afterwards a seed place that is
+    # missing was merged or deleted on purpose, and is not brought back.
+    first_load = not have_places
+    if not first_load:
+        new_places = []
     for key, name, kind, parent, aka, order in PLACES:
-        if key not in have_places:
+        if first_load and key not in have_places:
             places.upsert_place(conn, key=key, name=name, kind=kind, parent_key=parent,
                                 also_known=aka, sort_order=order)
-    made = left = 0
+    # ADD ONLY (audit 2026-11-28). Once the curator works in the editor, the
+    # database is the truth: a re-run must not reset a role or note they changed,
+    # bring back a link they removed, or re-link a dish they have dealt with. So an
+    # existing link is never touched, a dish that already has ANY link gets none
+    # added, and a link to a place that no longer exists (merged or deleted) is
+    # skipped. The first run still loads everything.
+    linked_dishes = {d for (d,) in conn.execute("SELECT DISTINCT dish_name FROM dish_places")}
+    now_places = {r[0] for r in conn.execute("SELECT key FROM places")}
+    made = left = gone = 0
     for dish, p, role, basis, ev, note in plan:
-        was = existing.get((dish, p))
-        if was and (was[1] or was[0] == "curator"):
-            left += 1                       # the curator's, or confirmed: never overwritten by a seed
+        if (dish, p) in existing or dish in linked_dishes:
+            left += 1
+            continue
+        if p not in now_places:
+            gone += 1
             continue
         places.link_dish(conn, dish, p, role=role, basis=basis, evidence=ev, note=note,
                          confirmed=(basis == "curator"))
         made += 1
-    print(f"written: {len(new_places)} places, {made} links ({left} curator or confirmed links left as they were)")
+    print(f"written: {len(new_places)} places, {made} links ({left} left alone because the dish already has "
+          f"links; {gone} skipped because their place no longer exists)")
     return 0
 
 
