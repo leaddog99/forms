@@ -13632,6 +13632,17 @@ a scheduled job is added, name folding changes.
   Garlic Chicken with no region. Checked live: three fresh cards returned a region (Gumbo ->
   "Louisiana, United States"). Tests 78. NEEDS A BCC RESTART. Not yet exercised: a real extract
   through the form, and the Enrichment API service path (`enrich/api.py`).
+  REGION BACKFILL (11:00, curator "go"): a region depends on the dish and its ethnicity, not the
+  single recipe, so the 7,397 blank-region recipes were reduced to 5,271 distinct (identity-card
+  likelyDish, recipe ethnicity) pairs and asked 50 pairs per Haiku call: 106 calls, 153k tokens in /
+  81k out, $0.56 (journal operation `origin_region_backfill`). The first wording let 10% of answers
+  name the dish's ancestral home against the ethnicity (rice pilaf / American -> "Middle East");
+  the instruction was tightened ("the stated ethnicity is settled") and the batch re-asked clean.
+  7,161 recipes filled (6,963 library, 198 personal), marked `provenance.fromCard`; 184 left blank
+  because the model gave no place (fusion, "Mediterranean", "Asian", non-food), 52 because the
+  answer named another country than the ethnicity's own. Region blank now: 232 library, 4 personal
+  (was 18,091 library at 08:00). Recipes with NO dish (7,830 library + all personal) are covered by
+  the page-then-card path. One-off script, not a job: new recipes get their region from the card.
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,
