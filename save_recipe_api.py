@@ -4422,12 +4422,88 @@ def get_dish_endpoint(name: str):
                 d["description_suggestion"] = dish_describe.get_suggestion(conn, d)
             except Exception:
                 d["description_suggestion"] = None
+            # Where the dish is from, off the controlled place list (may be empty).
+            try:
+                from input.pipeline import places as places_lib
+                d["places"] = places_lib.places_for_dish(conn, d["name"])
+            except Exception:
+                d["places"] = []
             return d
     except HTTPException:
         raise
     except Exception as e:
         print(f"[ERROR] get_dish({name!r}) failed: {e}")
         raise HTTPException(status_code=500, detail=f"Database error: {e}") from e
+
+
+# ---- Places: the controlled list of where food comes from, and dish links to it
+# (input/pipeline/places.py). Read by anyone; a link is changed by a dish manager.
+@app.get("/places")
+def list_places_endpoint():
+    """Every place, parents before children, with how many dishes sit at each and
+    beneath each, and how many of those links are still unconfirmed proposals."""
+    from input.pipeline import places as places_lib
+    try:
+        with _db() as conn:
+            return {"places": places_lib.list_places(conn)}
+    except Exception as e:
+        print(f"[ERROR] list_places failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Database error: {e}") from e
+
+
+@app.get("/places/{key}")
+def get_place_endpoint(key: str, confirmed_only: int = 0, here_only: int = 0):
+    """One place and the dishes linked to it (and, unless here_only=1, to every
+    place beneath it). confirmed_only=1 leaves out proposals."""
+    from input.pipeline import places as places_lib
+    with _db() as conn:
+        place = places_lib.get_place(conn, (key or "").strip().lower())
+        if place is None:
+            raise HTTPException(status_code=404, detail="Place not found")
+        return {"place": place, "path": places_lib.path_name(conn, place["key"]),
+                "dishes": places_lib.dishes_for_place(
+                    conn, place["key"], include_descendants=not bool(int(here_only or 0)),
+                    confirmed_only=bool(int(confirmed_only or 0)))}
+
+
+@app.post("/dishes/{name}/places")
+async def link_dish_place_endpoint(name: str, request: Request):
+    """Attach the dish to a place, or change/confirm an existing link. Body:
+    {place_key, role?: origin|signature|also, note?: str, evidence?: str}. A link
+    made here is the curator's, so it is stored confirmed."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import places as places_lib
+    with _db() as conn:
+        dish = dishes_lib.get_dish(conn, name)
+        if dish is None:
+            raise HTTPException(status_code=404, detail="Dish not found")
+        try:
+            link = places_lib.link_dish(
+                conn, dish["name"], str(body.get("place_key") or "").strip().lower(),
+                role=str(body.get("role") or "origin"), basis="curator",
+                evidence=(str(body["evidence"]).strip() or None) if body.get("evidence") else None,
+                note=(str(body["note"]).strip() or None) if body.get("note") else None)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        return {"dish": dish["name"], "link": link, "places": places_lib.places_for_dish(conn, dish["name"])}
+
+
+@app.delete("/dishes/{name}/places/{place_key}")
+def unlink_dish_place_endpoint(name: str, place_key: str, request: Request):
+    """Remove one link between a dish and a place. The place itself stays."""
+    _require_perm(request, "manage_dishes")
+    from input.pipeline import places as places_lib
+    with _db() as conn:
+        dish = dishes_lib.get_dish(conn, name)
+        if dish is None:
+            raise HTTPException(status_code=404, detail="Dish not found")
+        removed = places_lib.unlink_dish(conn, dish["name"], (place_key or "").strip().lower())
+        return {"dish": dish["name"], "removed": removed,
+                "places": places_lib.places_for_dish(conn, dish["name"])}
 
 
 @app.post("/dishes")

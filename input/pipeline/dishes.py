@@ -1470,6 +1470,13 @@ def delete_dish(conn: sqlite3.Connection, name: str) -> bool:
     # Wipe the per-run reject rows first so they don't dangle pointing
     # at a deleted dish.
     conn.execute("DELETE FROM dish_rejects WHERE dish_name = ?", (name,))
+    # Its place links go with it (input/pipeline/places.py): a link to a dish that
+    # no longer exists would still be counted under its region.
+    try:
+        from input.pipeline import places as _places
+        _places.unlink_all_for_dish(conn, name)
+    except Exception as _pe:
+        print(f"[DISH-DELETE] place links for {name!r} not removed: {type(_pe).__name__}: {_pe}")
     cur = conn.execute("DELETE FROM dishes WHERE name = ?", (name,))
     conn.commit()
     return cur.rowcount > 0
