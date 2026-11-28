@@ -13820,6 +13820,48 @@ a scheduled job is added, name folding changes.
   pass under-assigned Epirus. Not in the catalog: Blatsaria (11), the Zagori batter pie Alevropita /
   Zymaropita / Kasiata (about 10), Gianniotiko (6), Lachanopita (5), Makaronopita (4), frog legs
   (4), Trachanopita, Klostati, Sker-Bourek, Kothropita, Metsovo flogeres (3 each). NOTHING CREATED.
+* **2026-11-28 (18:45) - CONTROLLED PLACES (tables, Greece seeded, editor page); EPIRUS AND CRETE DISHES
+  CREATED; US DEMAND FOR THEM MEASURED.** Commits 9d9a7e2, d92dade (pushed). NEEDS A BCC RESTART on
+  MARLEY for the /places calls and the editor (last restart 17:37 predates them).
+  WHY. Curator: "we need to control location better since we've been making it up as we go". 293
+  distinct `dishes.origin_region` values on 860 dishes, 228 used once; Italy written 50 ways.
+  WHAT. `input/pipeline/places.py`: table `places` (country > region > locality, plus diaspora; one
+  spelling per parent) and `dish_places` (many-to-many; role origin/signature/also; basis
+  curator/articles/model/field; evidence; confirmed). A locality's dishes roll up to its region and
+  country. No column added to `dishes`; the origin and ethnicity text fields are untouched and nothing
+  reads from the links yet (recipes still inherit origin from the text). Seed
+  `scripts/seed_greek_places.py`: 36 places (Greece: 12 regions, "Greek cooking abroad", 21 towns
+  and islands; Cyprus), 273 links for 237 dishes, all UNCONFIRMED proposals except the curator-approved
+  Epirus and Crete dishes; the seed now only ever adds. `--export` rewrites
+  docs/greek-dishes-by-region.md from the database.
+  EDITOR. forms/places.html ("Places" under Corpus in the admin menu), cloned from channels.html. The
+  curator pointed at f2n and mbg for the style guide: it is the FOUNDATIONS BOARD of f2n's Claude
+  Design canvas (claude.ai/artifact/25qCxxFK9J8vpcKsmKM2XW; the account's "Design System" artifact is
+  empty). f2n/mbg were read from GitHub (BAILEY was offline; local f2n folder is a September stub).
+  Layout drawn first on a canvas (claude.ai/artifact/C3nXNPQ9qpL3UFPfMXn1V7), then built with the
+  foundations' layout rules (44 px buttons and fields, 40 secondary, radius 10, unsaved state on the
+  Save button, phone layout) in THIS app's tokens and Georgia. MY CHOICE, not the curator's: moving the
+  recipes app onto f2n's fonts and terracotta is a separate job.
+  AUDIT (curator: "run the style and code audit"). Headless browser at 1280 and 390 wide, the f2n
+  ui_smoke practice (scripts in the session scratchpad, not in the repo); 36 endpoint checks through
+  the real app with throwaway places; an independent review agent. The review found and I fixed: a
+  commit inside ensure_places_tables that split delete_dish's transaction; a place with places inside
+  it could be changed to a level they do not fit; dish-name case in three functions (an orphan link
+  could not be removed); a curator re-link wiped a proposal's evidence; the one-spelling check ignored
+  Greek capitals; bad input answered 500; the seed could overwrite or resurrect curator decisions;
+  "Claude's first pass" stored as evidence and served publicly (60 rows reworded); page races.
+  NOT FIXED: make_key gives "...-place" for a name with no Latin letters; two simultaneous creates of
+  the same name; saving from the page while signed in was never exercised in a browser; the Postgres
+  ETL does not know the two tables.
+  DISHES. Epirus (curator approved): Blatsaria, Alevropita, Gianniotiko, Lahanopita, Makaronopita, all
+  15/15 with 4-6 from the Greek line (#3783-#3787). Crete research (6 searches, 41 pages, 37 read):
+  confirmed Dakos 20 sites, Gamopilafo 15, Kalitsounia 14; created Sfakiani Pita, Xerotigana,
+  Antikristo, Hohlioi Boubouristoi (snails), Marathopita, Lychnarakia (#3789-#3794 running at 18:45).
+  US DEMAND (keyword tool, 220 units): every one of the eleven is tiny. Antikristo 110, sfakianopita
+  90, alevropita 70, makaronopita 70, marathopita 30, the rest 20 or less, lychnarakia 0; against dakos
+  1,000, diples 880, kalitsounia 320. Curator: "there's a bit of a bias toward recipes that greek
+  americans might recognize.. not sure of snails". Recommendation given: drop the snails, fold
+  Lychnarakia into Kalitsounia as an alias; the curator has not answered.
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,
@@ -13955,10 +13997,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-28 (18:10) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-28 (18:45) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-28 (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-28 (18:10)" and "(16:45)"); they are NOT at the end of the file.
+(search "2026-11-28 (18:45)", "(18:10)" and "(16:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`. MARLEY has 31.5 GB; parallel job cap is 6 by count
 (proven five times, lowest free 5.8 GB). No job queued or running (last job id 3782). BCC on MARLEY
@@ -13966,7 +14008,12 @@ was restarted at 17:37 and runs today's code; localhost:8009 answers, recipes.tb
 Z:\Backups\recipes-db (integrity ok) and PREDATES today's catalog changes (4 dishes created, 1
 deleted, 209 display names, 11 chapter moves); take a new one.
 
+**RESTART OWED: BCC on MARLEY** (bcc_restart.bat) for the /places calls and forms/places.html.
+
 **Open, waiting on the curator.**
+000. REGIONAL DISHES vs US demand: drop the snails (Hohlioi Boubouristoi)? fold Lychnarakia into
+   Kalitsounia? keep adding regions at all, given every regional dish measured under 120 US searches
+   a month (18:45 entry)? 268 place links wait to be accepted in the new Places editor.
 00. EPIRUS: which of the researched dishes to create, and whether to re-tag Galatopita, Kontosouvli,
    Hortopita, Kreatopita, Trahanas as Epirote (18:10 entry). Then whether to store regions at all.
 0. Greek-site scoring: whether to simulate a per-site page-authority calibration (see the 16:45
