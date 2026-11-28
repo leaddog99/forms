@@ -13608,6 +13608,30 @@ a scheduled job is added, name folding changes.
   all the 7,830 recipes that name NO dish (nothing to inherit from). Open: the stamp gives the
   dish's ethnicity even when the identity card reads e.g. "Mexican-American" (the card is checked
   for cuisine only).
+* **2026-11-28 (10:15) - ORIGIN (ETHNICITY / REGION / CUISINE) IS SETTLED AT THE FIRST SAVE, NOT IN
+  ENRICH.** Curator: "do the ethnicity region cuisine analysis on every recipe original save, moving
+  it up from the enrich", order of authority "page first then dish then card". Finding: the identity
+  card (one Haiku call on every extract, present on 100% of rows) already carried cuisine and
+  ethnicity; only origin region was enrich-only (379 library recipes ever enriched). BUILT:
+  (1) `extract/identity_card.py`: `originRegion` added to the tool schema (schema only; the system
+  prompt and IDENTITY_PROMPT_VERSION are unchanged, so no card is invalidated). (2)
+  `save_recipe_api._fill_origin_from_card(recipe)`, called at the two places a card is first made
+  (`_attach_identity_card` at extract, the save core for a recipe arriving without one): fills blank
+  recipeCuisine / provenance.ethnicity / provenance.originRegion and lists them in
+  `provenance.fromCard` (declared on Provenance). It runs only when the card is created, so a value
+  a person clears is not put back. (3) `_inherit_dish_origin` now treats a `fromCard` field as open
+  and replaces it with the dish's value (the earlier card check on cuisine is gone: dish beats
+  card), still never touching a page value. (4) `extract/enrich_recipe.py`: the provenance block no
+  longer overwrites a set ethnicity / originRegion; story, context and variations are unchanged.
+  DATA: the same two functions run over every stored recipe filled 7,991 rows from existing cards
+  with no model calls (library: 7,209 ethnicity, 1,947 cuisine incl. 431 decided by the dish;
+  personal: 200 ethnicity, 127 cuisine). Library ethnicity blank: 18,146 at 08:00, 8 now. STILL
+  BLANK: origin region on 7,195 library and 202 personal recipes (their cards predate the field;
+  needs one Haiku call each, not run). Dishes: 814 of 829 carry both fields; the 15 without are
+  ingredient-style entries (Broccoli, Cabbage, Whipped Cream, ...) where blank is right, plus Honey
+  Garlic Chicken with no region. Checked live: three fresh cards returned a region (Gumbo ->
+  "Louisiana, United States"). Tests 78. NEEDS A BCC RESTART. Not yet exercised: a real extract
+  through the form, and the Enrichment API service path (`enrich/api.py`).
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,

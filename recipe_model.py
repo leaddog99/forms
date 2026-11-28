@@ -388,6 +388,10 @@ class Provenance(BaseModel):
     notableVariations: Optional[List[str]] = []
     relatedDishes: Optional[List[str]] = []
     sources: Optional[List[dict]] = []
+    # Which of ethnicity / originRegion / recipeCuisine were filled from the identity
+    # card at the first save (save_recipe_api._fill_origin_from_card). The dish's
+    # value outranks the card's, so the dish stamp may replace a field listed here.
+    fromCard: Optional[List[str]] = None
 
     # Tolerant coercion (same philosophy as the rest of the model: an off-type
     # value must never drop the whole recipe). The enrich/provenance LLM block

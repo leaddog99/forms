@@ -791,6 +791,40 @@ def _attach_chapter(recipe, *, usage_log=None):
     recipe["classification"] = cls
 
 
+def _fill_origin_from_card(recipe: dict) -> None:
+    """Copy the identity card's cuisine / ethnicity / origin region into the recipe's
+    own fields (recipeCuisine, provenance.ethnicity, provenance.originRegion) where
+    they are BLANK. Called once, where the card is first made (extract, or the save
+    core for a recipe that arrives without one), so a value a person later clears is
+    not put back. ORDER OF AUTHORITY (curator 2026-11-28): the page's own value, then
+    the dish's, then the card's. `provenance.fromCard` lists the fields taken here so
+    _inherit_dish_origin can replace them with the dish's. The card's region is only
+    taken when the recipe's ethnicity is the card's own reading, never beside a
+    different ethnicity it would contradict."""
+    card = recipe.get("_identity")
+    if not isinstance(card, dict):
+        return
+    prov = dict(recipe.get("provenance") or {})
+    c_cui = str(card.get("cuisine") or "").strip()
+    c_eth = str(card.get("ethnicity") or "").strip() or c_cui
+    c_reg = str(card.get("originRegion") or "").strip()
+    took = []
+    if c_eth and not str(prov.get("ethnicity") or "").strip():
+        prov["ethnicity"] = c_eth
+        took.append("ethnicity")
+    _eth_now = str(prov.get("ethnicity") or "").strip().lower()
+    if (c_reg and not str(prov.get("originRegion") or "").strip()
+            and _eth_now in (c_eth.lower(), c_cui.lower())):
+        prov["originRegion"] = c_reg
+        took.append("originRegion")
+    if c_cui and not str(recipe.get("recipeCuisine") or "").strip():
+        recipe["recipeCuisine"] = c_cui
+        took.append("recipeCuisine")
+    if took:
+        prov["fromCard"] = sorted(set(prov.get("fromCard") or []) | set(took))
+        recipe["provenance"] = prov
+
+
 def _attach_identity_card(recipe, *, usage_log=None):
     """Generate + stamp `_identity` on a fresh extract if absent.
 
@@ -819,6 +853,7 @@ def _attach_identity_card(recipe, *, usage_log=None):
     if not card:
         return
     recipe["_identity"] = card
+    _fill_origin_from_card(recipe)
     # Mirror to classification.dishSignal so backward-compat consumers
     # (any UI/code still reading dishSignal) see the canonical phrase.
     cls = recipe.get("classification") or {}
@@ -9147,26 +9182,35 @@ def _inherit_dish_origin(payload: dict) -> None:
         return
     from intake.cuisine_canon import canonicalize
     prov = dict(payload.get("provenance") or {})
+    # A field the identity card filled (provenance.fromCard) counts as open: the
+    # dish outranks the card (curator 2026-11-28: page, then dish, then card).
+    _card = set(prov.get("fromCard") or [])
+    _eth = canonicalize(row[0] or "")
     _own = str(prov.get("ethnicity") or "").strip()
-    if _own and _own.lower() != canonicalize(row[0] or "").lower():
-        return      # the recipe names another cuisine: the dish's region would contradict it
+    if _own and "ethnicity" not in _card and _own.lower() != _eth.lower():
+        return      # the PAGE names another cuisine: the dish's region would contradict it
     took = []
-    for key, val in (("ethnicity", canonicalize(row[0] or "")),
-                     ("originRegion", (row[1] or "").strip())):
-        if val and not str(prov.get(key) or "").strip():
+    for key, val in (("ethnicity", _eth), ("originRegion", (row[1] or "").strip())):
+        _cur = str(prov.get(key) or "").strip()
+        if val and (not _cur or key in _card) and _cur != val:
             prov[key] = val
             took.append(key)
-    if took:
-        payload["provenance"] = prov
-    # CUISINE takes the dish's ethnicity under the same blank-only rule, unless our own
-    # identity card reads the recipe as another cuisine (then it stays blank).
-    _eth = canonicalize(row[0] or "")
-    _card = str((payload.get("_identity") or {}).get("cuisine") or "").strip()
-    if (_eth and not str(payload.get("recipeCuisine") or "").strip()
-            and (not _card or _card.lower() == _eth.lower())):
+    # The card's region must not stand beside an ethnicity the dish just replaced.
+    if "ethnicity" in took and "originRegion" in _card and "originRegion" not in took:
+        prov["originRegion"] = ""
+        _card.discard("originRegion")
+    # CUISINE takes the dish's ethnicity under the same rule (a page's value stays).
+    _cui = str(payload.get("recipeCuisine") or "").strip()
+    if _eth and (not _cui or "recipeCuisine" in _card) and _cui != _eth:
         payload["recipeCuisine"] = _eth
         took.append("recipeCuisine")
     if took:
+        _card -= set(took)
+        if _card:
+            prov["fromCard"] = sorted(_card)
+        else:
+            prov.pop("fromCard", None)
+        payload["provenance"] = prov
         m["origin_from_dish"] = took
 
 
@@ -14049,6 +14093,7 @@ def _save_recipe_core(payload: dict) -> dict:
             card = generate_identity_card_for_recipe(recipe_dict, usage_log=save_usage_log)
             if card:
                 recipe_dict["_identity"] = card
+                _fill_origin_from_card(recipe_dict)
                 # Keep classification.dishSignal in sync as a derived
                 # display string. UI surfaces that still read it
                 # continue to work; new code reads _identity.

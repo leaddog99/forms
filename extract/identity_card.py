@@ -119,6 +119,7 @@ IDENTITY_TOOL = {
             "ingredientRoles",
             "cuisine",
             "ethnicity",
+            "originRegion",
             "technique",
             "servingForm",
             "likelyDish",
@@ -177,6 +178,20 @@ IDENTITY_TOOL = {
                     "Provençal, Yucatecan, Sephardic, etc. Often the "
                     "same as cuisine for non-regional dishes. Empty "
                     "string when not applicable."
+                ),
+            },
+            # Added 2026-11-28 (curator: origin analysis belongs at the first
+            # save, not only in the enrich step). Schema-only on purpose: the
+            # system prompt, and so IDENTITY_PROMPT_VERSION, is unchanged.
+            "originRegion": {
+                "type": "string",
+                "description": (
+                    "Geographic origin of the DISH as one short place "
+                    "phrase, region first when it has one: 'Greece', "
+                    "'Sicily, Italy', 'Louisiana, United States', "
+                    "'Sichuan, China'. Where the dish comes from, not "
+                    "where the author lives. Empty string when the dish "
+                    "has no identifiable place of origin."
                 ),
             },
             "technique": {
@@ -423,7 +438,7 @@ _PLACEHOLDERS = {
 }
 # Only the free-text identity fields. NOT likelyDish — "Unknown" there would be
 # a real (if unhelpful) dish name, and blanking it would break cohort matching.
-_SCRUBBED_FIELDS = ("cuisine", "ethnicity", "technique")
+_SCRUBBED_FIELDS = ("cuisine", "ethnicity", "originRegion", "technique")
 
 
 def _scrub_placeholders(card: dict) -> dict:

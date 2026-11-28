@@ -631,6 +631,14 @@ def enrich_recipe(
         existing = recipe.get(block.name) or {}
         merged = dict(existing)
         merged.update(parsed)
+        # ORIGIN IS SETTLED AT THE FIRST SAVE (curator 2026-11-28): the page, then
+        # the dish, then the identity card give ethnicity and origin region
+        # (save_recipe_api._fill_origin_from_card / _inherit_dish_origin). This
+        # block still writes them when they are blank, never over a set value.
+        if block.name == "provenance":
+            for _k in ("ethnicity", "originRegion"):
+                if str(existing.get(_k) or "").strip():
+                    merged[_k] = existing[_k]
         # Canonicalize ethnicity AT THE RECIPE (curator 2026-09-04): fold
         # free-text fusions to the first cuisine, normalize variants — so the
         # SAVED value is the canonical one, not a per-consumer patch.
