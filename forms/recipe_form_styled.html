@@ -8639,7 +8639,11 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           if (!fellBack) {
             showErrorDialog({
               title: `URL extraction failed (HTTP ${res.status})`,
-              message: `Server returned a non-JSON response — likely a Cloudflare/bot challenge on the source page. ${sniff ? '\n\nResponse sniff:\n' + sniff : ''}\n\nTry the bookmarklet on the page directly (it runs inside your authenticated browser session).`,
+              // No guessed cause (2026-11-28): this branch means OUR server's
+              // answer never arrived as sent — a gateway/proxy error page stood
+              // in for it. It says nothing about the source page, and it used
+              // to blame a bot challenge for what was a plain dead link.
+              message: `The server's answer did not come through — a gateway error page arrived in its place, so the real reason is not known. Try again; if it repeats, the reason is in the server log.${sniff ? '\n\nWhat arrived:\n' + sniff : ''}`,
               showImageButton: !!stagedToken,
             });
           }

@@ -13643,6 +13643,29 @@ a scheduled job is added, name folding changes.
   answer named another country than the ethnicity's own. Region blank now: 232 library, 4 personal
   (was 18,091 library at 08:00). Recipes with NO dish (7,830 library + all personal) are covered by
   the page-then-card path. One-off script, not a job: new recipes get their region from the card.
+* **2026-11-28 (12:45) - 26 DRINK DISHES; FORM EXTRACT PROVEN ON SCREEN; A DEAD LINK NO LONGER READS
+  AS A BOT CHALLENGE.** Curator: "i need some dishes to classify cocktails, currently they go to
+  eggnog". Finding: Eggnog was never a match; it was the nearest IN-CHAPTER GUESS shown for an
+  unmatched recipe, and Beverages & Cocktails held 12 dishes with Margarita the only cocktail (28
+  recipes guessed Eggnog, 6 real eggnogs). The matcher is unchanged. CREATED through the Create
+  button's gates (none held), all filed in Beverages & Cocktails: Old Fashioned, Manhattan, Whiskey
+  Sour, Sazerac, Mint Julep, Hot Toddy, Martini, Negroni, Gin and Tonic, Tom Collins, Mojito,
+  Daiquiri, Piña Colada, Moscow Mule, Cosmopolitan, Espresso Martini, Bloody Mary, Aperol Spritz,
+  Sangria, Mulled Wine, Hot Chocolate, Iced Tea, Latte, Milkshake, Mango Lassi, Chai. Names whose
+  plain word means something else search as "X Cocktail" (Old Fashioned, Manhattan, Martini,
+  Sazerac, Cosmopolitan); Chai searches "Masala Chai". Rematch #3660: 263 library rows changed
+  match or nearest guess. Refresh jobs #3661-#3686 queued and running one or two at a time
+  (1.7-2.3 GB free on MARLEY).
+  FORM TEST (Claude in Chrome, signed in on recipes.tbotb.com): Extract from URL on a Nasi Goreng
+  page filled Cuisine "Indonesian", Ethnicity "Indonesian", Origin region "Indonesia"; nothing
+  saved. This closes the "not yet exercised through the form" note above.
+  FIX: `/extract-from-url` answered 502 for a fetch failure; through the tunnel Cloudflare replaces
+  an origin 502 body with its own page, so the form could not read `detail` and said "likely a
+  Cloudflare/bot challenge" for a mistyped address the source had answered 404. The endpoint now
+  answers 424 with a plain sentence by source status (404/410 page does not exist; 401/403/429
+  refused; other codes named), and the form's non-JSON branch no longer guesses a cause. NEEDS A
+  BCC RESTART for the server half. The same 502-through-the-tunnel weakness exists on about ten
+  other endpoints (translation, deep enrich, describe, video lookup); not changed.
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,

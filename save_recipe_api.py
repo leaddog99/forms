@@ -15797,7 +15797,24 @@ async def extract_from_url_endpoint(
         # errors are prefixed in the message; everything else is a 500.
         msg = str(e)
         if msg.startswith("Failed to fetch/convert URL"):
-            raise HTTPException(status_code=502, detail=msg) from e
+            # 424, NOT 502 (2026-11-28). Through the tunnel Cloudflare REPLACES the
+            # body of an origin 502 with its own "Bad gateway" page, so the form got
+            # HTML, could not read `detail`, and blamed a bot challenge when the
+            # source site had simply answered 404 for a mistyped address. A 4xx
+            # body passes through untouched. And say what the source said, plainly.
+            _code = getattr(getattr(e.__cause__, "response", None), "status_code", None)
+            if not _code:   # the fetch layer may have re-raised with only the text
+                _m = re.search(r"\b([45]\d\d) (?:Client|Server) Error\b", msg)
+                _code = int(_m.group(1)) if _m else None
+            if _code in (404, 410):
+                msg = (f"That page does not exist on the source site (it answered {_code}). "
+                       "Check the address.")
+            elif _code in (401, 403, 429):
+                msg = (f"The source site refused the request (it answered {_code}). "
+                       "The page may need a sign-in or may block automated readers.")
+            elif _code:
+                msg = f"The source site answered with an error ({_code}) and no recipe page."
+            raise HTTPException(status_code=424, detail=msg) from e
         raise HTTPException(status_code=500, detail=msg) from e
 
 
