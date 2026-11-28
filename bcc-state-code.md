@@ -13706,6 +13706,71 @@ a scheduled job is added, name folding changes.
   unproven. OPEN: make the verifier stream the dump, then re-verify.
   The 424 error-message fix (379f90b) is live since the 14:48 restart; not yet checked with a dead
   link in the form.
+* **2026-11-28 (16:45) - 31.5 GB IN; SIX JOBS AT ONCE PROVEN; GREEK SET REVIEWED AGAINST AN OUTSIDE
+  OPINION (8 changes, 209 English-first display names, 11 chapter moves); GREEK-SITE SCORING MEASURED.**
+  MEMORY. MARLEY reports 31.5 GB (boot 15:44), ~12 GB free idle. Parallel cap raised to 6 BY COUNT
+  (1 GB per refresh, 4 GB headroom). Two real runs at 6 wide: ten refreshes #3695-#3704 (12.5 min,
+  lowest free 7.2 GB) and nine #3706-#3714 (lowest free 5.8 GB); all succeeded. The launcher is a
+  per-session scratch script (`run_parallel.ps1 -Max 6`), not in the repo.
+  QUEUE. The 16 search-credit failures and 81 queued Greek jobs of 11-27 had ALL been re-run by 07:00
+  on 11-28 (every errored job since #3440 has a later success for its dish); nothing was owed.
+  Ten Greek dishes short of their keep count were re-refreshed: Marides Tiganites, Kopenhagi, Greek
+  Mountain Tea now 15/15; Kritsinia 14, Ypovrichio 13, Greek Baked Omelet 14, Kalogeros 7/10,
+  Pastitsada 12 (same), Loukanikopita 13 (was 14), Mandolato 11 (was 13). Thin pools; not re-run.
+  REVIEW FILE. docs/greek-dishes-by-chapter.md (230 Greek dishes by chapter with aliases and one
+  sentence each, plus the non-Greek names per chapter) was given to ChatGPT. The file is a snapshot
+  from BEFORE the changes below. Its eight priority items, each checked against the catalog and the
+  recipe pools, curator: "go with your recommendations on all eight":
+  (1) lettuce "Greek-American salad": NOT added (5 of Greek Salad's 18 recipes already use lettuce).
+  (2) Greek Pita Bread CREATED (Pita Bread is the Middle Eastern pocket bread). 15/15.
+  (3) Chicken Kabobs held 10 chicken-souvlaki recipes from Greek-language sites and no American one.
+  Chicken Souvlaki CREATED (duplicate gate named Souvlaki (Greece), overridden on purpose), 15/15, 5
+  from the Greek line. Chicken Kabobs: Greek line removed, description rewritten, tagged American,
+  10/10 American. Souvlaki (Greece): scoped to pork, English lines added, Greek line now
+  "χοιρινό σουβλάκι συνταγή" keep 7, display "Pork Souvlaki", 15/15 all pork.
+  (4) Greek-Style Pan Pizza CREATED (New England pizza-shop style; own description), 10/10; Greek
+  Pizza lost its "greek style pan pizza" line, display "Greek Pizza with Feta and Olives".
+  (5) Greek Fried Eggplant CREATED, 15/15.
+  (6) "Greek Chickpea Soup (Ρεβιθόσουπα)" DELETED (8 recipes released, not deleted); Revithia took
+  the aliases and an English line, 15/15.
+  (7) Kotopoulo Kapama and Kotopoulo Kokkinisto KEPT as two dishes (the Kokkinisto pool is broader).
+  (8) Fried Calamari -> Italian-American; Chicken Traybake -> British; both refreshed so their
+  recipes no longer carry "Greek" inherited from the dish. Chicken Traybake is still a 2/10 dish
+  with the search line "Chicken Traybake -recipes".
+  DISPLAY NAMES. Curator: "we need the english name first followed by a parenthetical greek name".
+  209 Greek dishes got a display name of that form (e.g. "Greek Yellow Split Pea Dip (Fava)").
+  Left bare: Moussaka, Baklava, Gyros, Tzatziki. Display name is cosmetic plus three real uses: the
+  video search query, the exact-name match index, and future description writing; it is NOT in the
+  matching vector (five dishes re-embedded during the pass because their stored matching text was
+  already stale, unrelated to the name). The wording is mine and unread by the curator; old values
+  were all blank.
+  CHAPTER MOVES (curator-approved, direct UPDATE of dishes.chapter; a chapter is only re-derived when
+  blank or Uncertain, so they stick): Tiganites -> Eggs & Breakfast; Portokalopita, Milopita ->
+  Cakes; Loukoumades -> Pies & Pastries; Lahanodolmades -> Vegetables; Boureki -> Casseroles;
+  Manestra, Kritharoto, Pastitsada -> Pasta & Noodles; Revithia -> Soups & Stews; Greek Fried
+  Eggplant -> Appetizers. Tzatziki and Skordalia stay in Sauces. Rematch #3705 (before the moves,
+  91 library rows changed) and #3715 (after, 26 changed). Catalog: 860 dishes, none without a vector.
+  STILL OPEN FROM THE OUTSIDE REVIEW (confirmed in the catalog, not acted on): wrong aliases Freddo
+  Espresso (on Freddo Cappuccino), Tsipoura Psiti (on Lavraki), Greek Biscotti (on Paximadia), Greek
+  Black-Eyed Pea Salad (on Mavromatika), bare Pilafi (on Greek Lemon Rice); Toursi tagged
+  Persian/Assyrian with a Greek description; Greek Baked Omelet overlaps Sfougato and Strapatsada
+  and searches the Greek word for the latter; Gyros' description includes chicken although Chicken
+  Gyro exists; the drop-or-keep list of low-demand dishes; smaller merges (Arni Kapama/Arni Kotsi,
+  Saragli into Baklava, Psari Spetsiota into Psari Plaki, Avgofetes into French Toast).
+  GREEK-SITE SCORING (read-only, no spend). Last-run candidates of the 207 Greek dishes with a
+  Greek-language line: 2,223 Greek-line pages vs 6,356 English-line. Raw authority is NOT lower
+  (median DA 44 vs 40, PA 29 vs 29). The over/under is: Greek-line mean below English-line in 154
+  of 196 dishes, typical gap 1.7 points (0.44 of a dish's spread); OU percentile median 38 vs 54.
+  It levels out for mid-authority food sites (gastronomos.gr +0.8, argiro.gr +2.8; together 36% of
+  Greek-line candidates) and does not for small sites (DA 20-39: -2.9) or recipe sections of big
+  portals (cookout.skai.gr -5.3, cookpad.com -4.6). Only 2% of Greek-line pages have PA >= 40
+  against 17% English. On score alone Greek-line pages would hold 709 of 3,100 seats and 39 dishes
+  would have none; reserved seats put 957 of the 1,092 saved Greek-line recipes in. Saved Greek-line
+  recipes: median rank 11 vs 7, exceptionalism 78 vs 86. CONCLUSION OFFERED, NOT BUILT: a per-SITE
+  page-authority calibration like the paywall remap fits the data better than a per-language lift
+  (which would overcorrect gastronomos and argiro); a simulation on stored data is the next step.
+  HOUSEKEEPING. A hook asked for the memory index to be compacted: 66 one-line summaries shortened,
+  no entry removed.
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,
@@ -13841,23 +13906,21 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-28 (15:35) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-28 (16:45) — SUPERSEDES every earlier START HERE
 
-Written before MARLEY is powered down for a 16 GB memory addition (15.5 GB today). Newest log
-entries are the `* **2026-11-28 (...)` bullets above, under the 2026-11-21 heading (search
-"2026-11-28 (15:35)"); they are NOT at the end of the file.
+Newest log entries are the `* **2026-11-28 (...)` bullets above, under the 2026-11-21 heading
+(search "2026-11-28 (16:45)"); they are NOT at the end of the file.
 
-**State.** Branch `split/enrichment-api`, clean and pushed. No job queued or running (last job id
-3694). BCC on MARLEY was restarted at 14:48 and came back by itself after the 15:17 reboot; every
-"NEEDS A BCC RESTART" note dated 11-28 or earlier is satisfied. Backup of 15:28 is on
-Z:\Backups\recipes-db (integrity ok).
-
-**First thing after the memory goes in.** Confirm Windows reports ~31.5 GB; confirm BCC answers on
-localhost:8009 and recipes.tbotb.com; then the parallel-job cap in the session runner
-(`run_parallel.ps1`, `-Max 2 -NeedGB 3.0`) and the memory note "max four parallel jobs" can be
-raised deliberately. Cap by COUNT from committed memory (~0.8 GB per refresh), not the free figure.
+**State.** Branch `split/enrichment-api`. MARLEY has 31.5 GB; parallel job cap is 6 by count
+(proven twice). No job queued or running (last job id 3715). BCC on MARLEY has been up since the
+15:44 boot; localhost:8009 answers, recipes.tbotb.com not checked since. Backup of 15:28 is on
+Z:\Backups\recipes-db (integrity ok) and PREDATES today's catalog changes (4 dishes created, 1
+deleted, 209 display names, 11 chapter moves); take a new one.
 
 **Open, waiting on the curator.**
+0. Greek-site scoring: whether to simulate a per-site page-authority calibration (see the 16:45
+   entry). And the rest of the outside review: five wrong aliases, the Toursi tag, Greek Baked
+   Omelet, the Gyros scope, the smaller merges. The 209 display names are my wording, unread.
 1. Greek set vs US demand: run the search-volume check on the remaining chapters (about 16,000
    keyword-tool units) and build one keep/drop list? Appetizers held up, seafood did not. Nothing
    has been dropped.
@@ -13865,8 +13928,7 @@ raised deliberately. Cap by COUNT from committed memory (~0.8 GB per refresh), n
    a yes. The server-side fix for new captures is live but not tested with a real bookmarklet press.
 3. Tzatziki and Skordalia sit in Sauces while the other dips are in Appetizers; 12 other
    taste-dependent chapter moves were left alone.
-4. Revithia and "Greek Chickpea Soup" look like one dish; Chicken Souvlaki is still held by the
-   duplicate gate against Chicken Kabobs.
+4. (Done 11-28: Revithia merged; Chicken Souvlaki created.)
 
 **Open, mine.**
 1. `backup_db.py --verify` fails with "query string is too large" (one executescript of the whole
