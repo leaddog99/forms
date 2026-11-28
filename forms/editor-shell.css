@@ -297,6 +297,11 @@ body.ed-mode-overlay.ed-drawer-open .ed-scrim{ display:block; position:fixed; in
 /* Aligned numeric columns (score / ou% / pwr%) for the dish top + cohort
    lists. Fixed-width, right-aligned, tabular-nums → values line up straight
    down each column instead of ragged-right. rank_score is the headline. */
+/* Sortable column headers over a .ed-t10 list (dishes winners/considered, domain top/cohort). */
+.t10-sorthead{ display:flex; align-items:baseline; padding:2px 11px 6px; font-size:.62rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+.t10-sorthead-legend{ font-size:.72rem; letter-spacing:0; text-transform:none; }
+.t10-sorthead [data-sortkey]{ cursor:pointer; text-align:right; }
+.t10-sorthead [data-sortkey]:hover{ color:var(--accent-dark); text-decoration:underline; }
 .ed-t10-stats{ flex:0 0 auto; display:flex; align-items:flex-start; gap:14px; }
 .ed-t10-stat{ display:inline-flex; flex-direction:column; align-items:flex-end; text-align:right; }
 .ed-t10-stat .v{ font-variant-numeric:tabular-nums; font-weight:700; line-height:1; color:var(--accent-dark); }

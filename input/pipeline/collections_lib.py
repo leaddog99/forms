@@ -63,8 +63,11 @@ def ensure_collection_members_table(conn: sqlite3.Connection) -> None:
     #  traffic_pct — SEMrush "Traffic (%)" — the page's share of the publisher's traffic.
     #  file_seq    — 1-based position in the SEMrush export as delivered (provenance/future use).
     cols = {r[1] for r in conn.execute("PRAGMA table_info(collection_members)")}
+    #  ou          — the member's OU against the system-wide fit (domain_scoring.score_members),
+    #                stored beside the rank_score it feeds so the list can show and sort it
+    #                without recomputing on read. NULL = not scored (no fit, or no DA/PA).
     for _c, _t in (("image_url", "TEXT"), ("traffic", "REAL"),
-                   ("traffic_pct", "REAL"), ("file_seq", "INTEGER")):
+                   ("traffic_pct", "REAL"), ("file_seq", "INTEGER"), ("ou", "REAL")):
         if _c not in cols:
             conn.execute(f"ALTER TABLE collection_members ADD COLUMN {_c} {_t}")
     conn.commit()
@@ -85,14 +88,14 @@ def replace_members(conn, collection_type, collection_key, members, model_versio
         INSERT INTO collection_members
             (collection_type, collection_key, url_normalized, title, da, pa,
              adjusted_pa, rank_score, rank, selected, note, image_url,
-             traffic, traffic_pct, file_seq, model_version, created_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+             traffic, traffic_pct, file_seq, ou, model_version, created_at)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
         """,
         [(collection_type, collection_key, normalize_url(m["url"]) or m["url"], m.get("title"),
           m.get("da"), m.get("pa"), m.get("adjusted_pa"), m.get("rank_score"),
           m.get("rank"), 1 if m.get("selected") else 0, m.get("note"),
           m.get("image_url"), m.get("traffic"), m.get("traffic_pct"), m.get("file_seq"),
-          model_version, now) for m in members],
+          m.get("ou"), model_version, now) for m in members],
     )
     conn.commit()
     return len(members)
@@ -139,7 +142,7 @@ def get_collection_top(conn, collection_type, collection_key, limit=50,
     rows = conn.execute(
         f"""
         SELECT cm.url_normalized, cm.title, cm.da, cm.pa, cm.adjusted_pa,
-               cm.rank_score, cm.rank, cm.selected, cm.traffic, cm.traffic_pct,
+               cm.rank_score, cm.rank, cm.selected, cm.traffic, cm.traffic_pct, cm.ou,
                m.recipe_id,
                json_extract(m.data, '$.name'),
                json_extract(m.data, '$._master.exceptionalism.grade'),
@@ -160,7 +163,7 @@ def get_collection_top(conn, collection_type, collection_key, limit=50,
         (collection_type, collection_key, limit),
     ).fetchall()
     cols = ["url", "ledger_title", "da", "pa", "adjusted_pa", "rank_score", "rank",
-            "selected", "traffic", "traffic_pct", "recipe_id", "name", "grade", "preview_image"]
+            "selected", "traffic", "traffic_pct", "ou", "recipe_id", "name", "grade", "preview_image"]
     out = []
     for r in rows:
         d = dict(zip(cols, r))

@@ -11,7 +11,7 @@
        `domains` table is the source of truth; domain_display_names.json is
        its bootstrap seed. Cloned from chapters.html per
        memory/feedback_editor_template_not_runtime.md. -->
-  <link rel="stylesheet" href="/forms/editor-shell.css?v=20260911a">
+  <link rel="stylesheet" href="/forms/editor-shell.css?v=20261128a">
   <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
   <link rel="stylesheet" href="/forms/components.css?v=20260813b">
 </head>
@@ -1033,10 +1033,36 @@
     // The row is a DIV, not the <a> the dishes version uses, because a domain row
     // carries a curation checkbox and an <a> cannot contain one usefully. The name
     // is the link instead; .ed-t10-row:hover still tints it.
+    // Columns (2026-11-28): score · ou · traffic, each a sortable header, laid out
+    // like the dishes list. DA is NOT a column: every row of one domain has the same
+    // DA, so it is said once in the summary line. PA is not a column either: with DA
+    // fixed, score and OU are both page authority restated. Traffic (monthly visits)
+    // is the one number that varies independently of them within a domain.
+    const DOM_SORT_COLS = [['rank_score', 'score', 48], ['ou', 'ou', 40], ['traffic', 'traffic', 56]];
     function renderDomainTop(list, cohort, elSel = '#domainTopList'){
       const el = $(elSel); if (!el) return;
       if (!list || !list.length){ el.innerHTML = `<li class="ed-empty-fit">${cohort ? 'No scored cohort yet — run a refresh.' : 'No top recipes yet — run a refresh.'}</li>`; return; }
-      el.innerHTML = list.map((m, i) => {
+      // One list = one sort state, kept on the element so a reload keeps the choice.
+      // Equal keys fall back to the stored order (where traffic already breaks score ties).
+      const sort = el._sort || (el._sort = { key: 'rank_score', dir: -1 });
+      const val = (x) => (typeof x[sort.key] === 'number' ? x[sort.key] : -Infinity);
+      const sorted = list.map((m, i) => [m, i])
+        .sort((a, b) => ((sort.dir < 0 ? val(b[0]) - val(a[0]) : val(a[0]) - val(b[0])) || (a[1] - b[1])))
+        .map(p => p[0]);
+      // Ticks survive a re-sort.
+      const picked = new Set(Array.from(el.querySelectorAll('.ms-pick:checked')).map(c => c.dataset.url));
+      const nums = (k) => list.map(m => m[k]).filter(x => typeof x === 'number');
+      const span = (a) => { if (!a.length) return '—'; const lo = Math.round(Math.min(...a)), hi = Math.round(Math.max(...a)); return lo === hi ? String(lo) : `${lo}–${hi}`; };
+      const kept = list.filter(m => m.selected).length;
+      const summary = `Domain authority ${span(nums('da'))} · `
+        + (cohort ? `${list.length} scored, ${kept} kept` : `${list.length} kept`)
+        + ` · page authority ${span(nums('pa'))}`;
+      const th = DOM_SORT_COLS.map(([k, lbl, w]) =>
+        `<span data-sortkey="${k}" title="sort by ${lbl}" style="width:${w}px">${lbl}${sort.key === k ? (sort.dir < 0 ? ' ▾' : ' ▴') : ''}</span>`).join('');
+      // Right padding matches the row's remove button so headers sit over their numbers.
+      const head = `<li class="t10-sorthead"><span class="t10-sorthead-legend">${escapeHtml(summary)}</span>`
+        + `<span style="margin-left:auto;display:flex;gap:14px;padding-right:22px">${th}</span></li>`;
+      el.innerHTML = head + sorted.map((m, i) => {
         const host = (() => { try { return new URL(m.url).hostname.replace(/^www\./, ''); } catch { return m.url || '—'; } })();
         const title = escapeHtml(m.name || m.title || host);
         const bccHref = m.ingested && m.recipe_id ? `/r/${encodeURIComponent(m.recipe_id)}` : '';
@@ -1060,8 +1086,8 @@
         // same column, so scale it or every row reads "1.0".
         const rk = (typeof m.rank_score === 'number')
           ? (m.rank_score <= 1 ? m.rank_score * 100 : m.rank_score).toFixed(1) : '—';
-        const da = (typeof m.da === 'number') ? Math.round(m.da) : '—';
-        const pa = (typeof m.pa === 'number') ? Math.round(m.pa) : '—';
+        const ou = (typeof m.ou === 'number') ? m.ou.toFixed(1) : '—';
+        const tr = (typeof m.traffic === 'number') ? Math.round(m.traffic).toLocaleString() : '—';
         // Curation checkbox: tick the worthy ones → ⚙ Process selected ingests just
         // those via the unblocker. An already-ingested row has nothing to select, but
         // it still needs to OCCUPY the slot — rendering '' dropped the control's width
@@ -1080,19 +1106,25 @@
           style="flex:0 0 auto;border:0;background:none;cursor:pointer;color:var(--muted);font-size:13px;padding:0 2px">✕</button>`;
         return `<li class="ed-t10-row"${m.selected ? '' : ' style="opacity:.62"'}>` +
           pick +
-          `<span class="ed-t10-rank">${m.rank || i + 1}</span>${thumb}` +
+          `<span class="ed-t10-rank">${i + 1}</span>${thumb}` +
           `<span class="ed-t10-main">` +
             `<a class="ed-t10-name" href="${escapeHtml(href)}" target="_blank" rel="noopener" title="${escapeHtml(openTitle)}">${title}${star}</a>` +
             `<span class="ed-t10-sub">${escapeHtml(host)}${grade}${corpus}${notSel}</span>` +
           `</span>` +
           `<span class="ed-t10-stats">` +
             `<span class="ed-t10-stat score"><span class="v">${rk}</span><span class="l">score</span></span>` +
-            `<span class="ed-t10-stat pct"><span class="v">${da}</span><span class="l">da</span></span>` +
-            `<span class="ed-t10-stat pct"><span class="v">${pa}</span><span class="l">pa</span></span>` +
+            `<span class="ed-t10-stat pct" style="width:40px" title="OU: page authority above (+) or below (−) what the system-wide fit predicts for this domain authority"><span class="v">${ou}</span><span class="l">ou</span></span>` +
+            `<span class="ed-t10-stat pct" style="width:56px" title="Estimated visits a month from search${typeof m.traffic_pct === 'number' ? ' · ' + m.traffic_pct + '% of the site’s search traffic' : ''}"><span class="v">${tr}</span><span class="l">traffic</span></span>` +
           `</span>` +
           rm +
           `</li>`;
       }).join('');
+      el.querySelectorAll('.ms-pick').forEach(c => { if (picked.has(c.dataset.url)) c.checked = true; });
+      el.querySelectorAll('[data-sortkey]').forEach(h => h.addEventListener('click', () => {
+        const k = h.getAttribute('data-sortkey');
+        if (sort.key === k) sort.dir = -sort.dir; else { sort.key = k; sort.dir = -1; }
+        renderDomainTop(list, cohort, elSel);
+      }));
       el.querySelectorAll('.ms-rm').forEach(b => b.addEventListener('click', async () => {
         if (!b.dataset.armed) {
           b.dataset.armed = '1'; b.textContent = 'sure?';

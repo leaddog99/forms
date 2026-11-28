@@ -364,10 +364,10 @@ def rescore_all_members(conn: sqlite3.Connection,
         members.sort(key=lambda m: (m.get("rank_score") is None,
                                     -(m.get("rank_score") or 0.0)))
         for i, m in enumerate(members, 1):
-            updates.append((m.get("adjusted_pa"), m.get("rank_score"), i, ct, ck, m["url"]))
+            updates.append((m.get("adjusted_pa"), m.get("rank_score"), m.get("ou"), i, ct, ck, m["url"]))
 
     conn.executemany(
-        "UPDATE collection_members SET adjusted_pa = ?, rank_score = ?, rank = ? "
+        "UPDATE collection_members SET adjusted_pa = ?, rank_score = ?, ou = ?, rank = ? "
         "WHERE collection_type = ? AND collection_key = ? AND url_normalized = ?",
         updates,
     )
