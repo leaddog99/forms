@@ -9100,6 +9100,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         if _mcheck:
             # value + method id + the four answers, on the row
             payload["_master"]["video"]["method_check"] = _mcheck
+        _inherit_dish_origin(payload)
         payload["_skip_auto_enrich"] = True
         try:
             await asyncio.to_thread(_save_recipe_core, payload)
@@ -9121,6 +9122,43 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
           f"from {out['admitted']} admitted ({out['below_floor']} below the floor); "
           f"{len(out['dropped'])} passed over")
     return out
+
+
+def _inherit_dish_origin(payload: dict) -> None:
+    """A dish-library recipe with no ethnicity / origin region of its own takes its
+    DISH's (curator 2026-11-28: 96% of library recipes carried neither, while nearly
+    every dish does). Only a BLANK field is filled; a value the page or the enrich
+    step gave stays. `_master.origin_from_dish` names the fields taken (value +
+    where it came from), so the dish's own signals (dish_signals) do not count
+    their echo as evidence. Reads the dish `_master` finally names, so a recipe
+    whose label stayed with another dish inherits from THAT dish."""
+    m = payload.get("_master")
+    dish = (m or {}).get("dish")
+    if not dish:
+        return
+    try:
+        with _db() as _c:
+            row = _c.execute("SELECT ethnicity, origin_region FROM dishes WHERE name = ?",
+                             (dish,)).fetchone()
+    except Exception as e:
+        print(f"[REFRESH-DISH] dish origin not inherited: {type(e).__name__}: {e}")
+        return
+    if not row:
+        return
+    from intake.cuisine_canon import canonicalize
+    prov = dict(payload.get("provenance") or {})
+    _own = str(prov.get("ethnicity") or "").strip()
+    if _own and _own.lower() != canonicalize(row[0] or "").lower():
+        return      # the recipe names another cuisine: the dish's region would contradict it
+    took = []
+    for key, val in (("ethnicity", canonicalize(row[0] or "")),
+                     ("originRegion", (row[1] or "").strip())):
+        if val and not str(prov.get(key) or "").strip():
+            prov[key] = val
+            took.append(key)
+    if took:
+        payload["provenance"] = prov
+        m["origin_from_dish"] = took
 
 
 async def _handle_dish_refresh_job(job: dict) -> dict:
@@ -9742,6 +9780,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             # (~$0.05 + ~10s per row) are a separate, batch-shaped step. The
             # per-dish opt-in that used to sit here was removed 2026-10-16 (3 of
             # 461 dishes had it on; everyone enriched later by hand).
+            _inherit_dish_origin(payload)
             payload["_skip_auto_enrich"] = True
             try:
                 await asyncio.to_thread(_save_recipe_core, payload)

@@ -13574,6 +13574,26 @@ a scheduled job is added, name folding changes.
   dishes; dish page loads with no script errors. Runtime check of the curator's Sauce Jean Vignard
   save (19:22Z): description, identity card, embedding text, vector and dishes_vec row all rebuilt
   and consistent. Tests 58. NEEDS A BCC RESTART.
+* **2026-11-28 (09:00) - GREEK QUEUE FINISHED; 12 MORE CHAPTER MOVES; LIBRARY RECIPES INHERIT
+  ETHNICITY + ORIGIN REGION FROM THEIR DISH.** After the Brave top-up and a BCC restart the whole
+  queue from the night ran clean; the last two dishes that had failed on HTTP 402 (Kleftiko, Moussaka,
+  jobs 3653/3654) were refreshed, 17 recipes each. Chapters: of the 24 taste-dependent moves the
+  curator said "you make the call"; 12 moved, following where comparable dishes already sit (meze to
+  Appetizers: Dolmades, Greek Fried Zucchini, Melitzanosalata, Taramosalata, Gavros Marinatos; braised
+  meats to Soups & Stews beside Stifado: Kokkinisto, Arni Fricassee, Hirino me Selino; Fasolia Piaz to
+  Salads; Garides Youvetsi and Toad in the Hole to Casseroles; Trahanas to Soups & Stews), 12 left.
+  Open: Tzatziki and Skordalia still sit in Sauces while the other dips are in Appetizers.
+  ETHNICITY: 18,146 of 18,837 library recipes had a blank `provenance.ethnicity` while 815 of 829
+  dishes carry one. DATA: 3,729 evidently Greek recipes filled (blank fields only): 3,380 from their
+  dish's own ethnicity/region, 327 because the page's cuisine field says Greek, 22 hand-picked from
+  60 title/.gr-only rows (a Greek site's tiramisu is not Greek). Five that name another cuisine were
+  left. CODE: `save_recipe_api._inherit_dish_origin(payload)` runs before both dish-refresh saves
+  (web winners and the video lane), so a refresh's delete-and-replace no longer wipes it; it fills
+  only blanks, skips a recipe that names another cuisine, and records the fields taken in
+  `_master.origin_from_dish` (declared on MasterMetadata). `dish_signals` does not count an inherited
+  field as evidence for the dish's own ethnicity, so the value cannot confirm itself. This applies
+  to EVERY dish, not only Greek ones; the other ~14,400 blank library recipes fill as their dishes
+  are next refreshed (a one-time backfill for them was not run). Tests 64. NEEDS A BCC RESTART.
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,

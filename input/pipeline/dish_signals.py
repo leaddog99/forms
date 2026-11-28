@@ -231,9 +231,12 @@ def compute_signals(conn: sqlite3.Connection, dish_name: str, *,
         try:
             d = json.loads(dj)
             p = d.get("provenance") or {}
-            if (p.get("ethnicity") or "").strip():
+            # A field the recipe INHERITED from this dish (save_recipe_api.
+            # _inherit_dish_origin) is the dish's own value coming back, not evidence.
+            _echo = (d.get("_master") or {}).get("origin_from_dish") or []
+            if (p.get("ethnicity") or "").strip() and "ethnicity" not in _echo:
                 prov_eth[p["ethnicity"].strip()] += 1
-            if (p.get("originRegion") or "").strip():
+            if (p.get("originRegion") or "").strip() and "originRegion" not in _echo:
                 prov_reg[p["originRegion"].strip()] += 1
         except Exception:
             pass
