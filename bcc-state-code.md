@@ -13689,6 +13689,23 @@ a scheduled job is added, name folding changes.
   no searches): the lists describe taverna menus. "greek salmon recipe" 1,300 is an American-style
   dish not in the catalog. Lakerda (320) and Bourdeto (70) not added. NOTHING DROPPED; whether to
   check the other chapters and cull low-demand Greek dishes is the curator's open decision.
+* **2026-11-28 (15:35) - FRIED HALLOUMI + TIROKROKETES REFRESHED; SESSION LOST AT 14:52; BACKUP TAKEN
+  BEFORE THE MEMORY ADDITION.** The background run of rematch #3687 + refreshes #3688/#3689 was
+  killed by Claude Code for low memory at 13:58 (rematch had finished; #3688 died mid-run and was
+  marked "interrupted" by the BCC restart at 14:48). Fried Halloumi was re-queued as #3694 and
+  succeeded at 14:56 (15 saved). The session itself then ended unnoticed at 14:52 while waiting on
+  it, and MARLEY rebooted at 15:17 (still 15.5 GB; the card was not in yet). New session: #3689
+  Tirokroketes run alone, success 15:27 (15 saved). Both dishes: one spoken-only video noted as
+  "not considered". No job is queued or running (last id 3694).
+  BACKUP 15:28 (`backup_db.py --verify`): recipes_2026-11-28_152826.db copied to Z:\Backups\recipes-db,
+  integrity ok; training db and .env copied. THE VERIFY STEP FAILED: "RESTORE FAILED: DataError:
+  query string is too large" - backup_db.py line 285 reads the whole unzipped dump into ONE
+  `executescript` string and the dump has outgrown SQLite's statement-length limit. Not diagnosed
+  further: it is not known whether the dump itself restores when fed statement by statement. The
+  .db copy is the backup that counts today; recipes.sql.gz (200.6 MB, not tracked in git) is
+  unproven. OPEN: make the verifier stream the dump, then re-verify.
+  The 424 error-message fix (379f90b) is live since the 14:48 restart; not yet checked with a dead
+  link in the form.
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,
@@ -13823,3 +13840,42 @@ a scheduled job is added, name folding changes.
   emptied. Direct UPDATE of recipes.data; originals were saved to a scratch file first.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
+
+## START HERE — 2026-11-28 (15:35) — SUPERSEDES every earlier START HERE
+
+Written before MARLEY is powered down for a 16 GB memory addition (15.5 GB today). Newest log
+entries are the `* **2026-11-28 (...)` bullets above, under the 2026-11-21 heading (search
+"2026-11-28 (15:35)"); they are NOT at the end of the file.
+
+**State.** Branch `split/enrichment-api`, clean and pushed. No job queued or running (last job id
+3694). BCC on MARLEY was restarted at 14:48 and came back by itself after the 15:17 reboot; every
+"NEEDS A BCC RESTART" note dated 11-28 or earlier is satisfied. Backup of 15:28 is on
+Z:\Backups\recipes-db (integrity ok).
+
+**First thing after the memory goes in.** Confirm Windows reports ~31.5 GB; confirm BCC answers on
+localhost:8009 and recipes.tbotb.com; then the parallel-job cap in the session runner
+(`run_parallel.ps1`, `-Max 2 -NeedGB 3.0`) and the memory note "max four parallel jobs" can be
+raised deliberately. Cap by COUNT from committed memory (~0.8 GB per refresh), not the free figure.
+
+**Open, waiting on the curator.**
+1. Greek set vs US demand: run the search-volume check on the remaining chapters (about 16,000
+   keyword-tool units) and build one keep/drop list? Appetizers held up, seafood did not. Nothing
+   has been dropped.
+2. Recipes 927, 928, 929 (Facebook reels) still carry another reel's picture; the repair waits for
+   a yes. The server-side fix for new captures is live but not tested with a real bookmarklet press.
+3. Tzatziki and Skordalia sit in Sauces while the other dips are in Appetizers; 12 other
+   taste-dependent chapter moves were left alone.
+4. Revithia and "Greek Chickpea Soup" look like one dish; Chicken Souvlaki is still held by the
+   duplicate gate against Chicken Kabobs.
+
+**Open, mine.**
+1. `backup_db.py --verify` fails with "query string is too large" (one executescript of the whole
+   dump). Make it stream, then find out whether recipes.sql.gz really restores.
+2. Check the 424 dead-link message in the form (server half live since 14:48).
+3. About ten other endpoints still answer 502, which the tunnel replaces with its own page
+   (translation, deep enrich, describe, video lookup).
+4. Video lane: human calibration of the method check (about 10 videos watched) is still owed.
+5. A batch cannot stop itself on an account-level search failure (16 alert emails on 11-27);
+   search_usage has no in-app page.
+6. Master 20370 (mizkan.co.jp) is still in Japanese; the page is gone.
+7. First line of this file reads "the # bcc-state-code" (stray word, there since May); left as is.
