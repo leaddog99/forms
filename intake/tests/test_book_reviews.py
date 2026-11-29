@@ -40,9 +40,9 @@ def test_leak_guard_leaves_ordinary_prose(text):
 
 def _conn():
     c = sqlite3.connect(":memory:")
-    c.execute("CREATE TABLE dishes (name TEXT PRIMARY KEY, display_name TEXT, description TEXT, story TEXT)")
+    c.execute("CREATE TABLE dishes (name TEXT PRIMARY KEY, display_name TEXT, description TEXT, story TEXT, cook_notes TEXT, identity_card TEXT, origin_region TEXT)")
     c.execute("CREATE TABLE master_recipes (id INTEGER PRIMARY KEY, url_normalized TEXT, data TEXT)")
-    c.execute("INSERT INTO dishes VALUES ('Fava', 'Greek Yellow Split Pea Dip (Fava)', 'Fava: a dip.', NULL)")
+    c.execute("INSERT INTO dishes VALUES ('Fava', 'Greek Yellow Split Pea Dip (Fava)', 'Fava: a dip.', NULL, '{\"tips\": [\"Skim the foam.\"]}', '{\"technique\": \"Peas simmered and mashed.\"}', 'Santorini')")
     for i, (title, author) in enumerate([("Fava A", "Cook A"), ("Fava B", ""), ("Fava C", "Cook C")], 1):
         c.execute("INSERT INTO master_recipes (url_normalized, data) VALUES (?, ?)", (f"https://s{i}.com/fava", json.dumps({
             "name": title, "author": {"name": author} if author else None, "totalTime": "55m",
@@ -67,7 +67,8 @@ def _fake(write_rounds, check_rounds, calls):
 
 
 def _entry(n, summary="Peas simmered soft and beaten smooth with olive oil."):
-    return {"number": n, "summary": summary, "sets_apart": "Finished with raw onion.",
+    return {"number": n, "summary": summary, "tradition": "Traditional throughout.", "why_changed": "",
+            "our_notes": "Follows our note on skimming.", "sets_apart": "Finished with raw onion.",
             "best_for": "A make-ahead meze.", "hint": "Skim the foam as the peas come up."}
 
 
@@ -143,12 +144,26 @@ def test_a_number_inside_the_cooks_or_sites_name_is_not_a_leak():
     assert br.leak("From 30 days of Greek food, with 2 carrots.", ("30 Days of Greek Food",)) is not None
 
 
-def test_style_guard_refuses_long_fields_and_only_claims():
+def test_style_guard_only_refuses_gross_length():
     e = _entry(1)
     assert br.style_fault(e) is None
-    assert "limit is 40" in br.style_fault(dict(e, summary=" ".join(["word"] * 41)))
-    assert "never claim" in br.style_fault(dict(e, sets_apart="The only version here with capers."))
-    assert "never claim" in br.style_fault(dict(e, hint="No other recipe says to skim."))
+    assert br.style_fault(dict(e, summary=" ".join(["word"] * 60))) is None
+    assert "summary" in br.style_fault(dict(e, summary=" ".join(["word"] * 80)))
+    assert br.style_fault(dict(e, sets_apart="The only version here with capers.")) is None   # the checker's call
+
+
+def test_the_writer_and_checker_are_given_the_dish_reference():
+    c = _conn()
+    ref = br.dish_reference(c, "Fava")
+    assert "TRADITIONAL TECHNIQUE: Peas simmered and mashed." in ref and "OUR NOTES, tips: Skim the foam." in ref
+    calls = []
+    create = _fake([{"entries": [_entry(1), _entry(2), _entry(3)]}], [{"checks": [_ok(1), _ok(2), _ok(3)]}], calls)
+    br.review_dish(c, "Fava", create=create, log=lambda *_: None)
+    assert all("OUR NOTES, tips: Skim the foam." in body for _, body in calls)
+    row = br.reviews_for_dish(c, "Fava")["https://s1.com/fava"]
+    assert row["tradition"] == "Traditional throughout." and row["our_notes"] == "Follows our note on skimming."
+    md = br.export_markdown(c, ["Fava"], "x")
+    assert "**Against tradition.** Traditional throughout." in md and "**Against our notes.**" in md
 
 
 def test_a_web_address_is_not_an_author():
@@ -162,3 +177,14 @@ def test_the_checker_is_shown_every_claim_for_the_dish():
     create = _fake([{"entries": [_entry(1), _entry(2), _entry(3)]}], [{"checks": [_ok(1), _ok(2), _ok(3)]}], calls)
     br.review_dish(c, "Fava", create=create, log=lambda *_: None)
     assert "ALL SETS-APART CLAIMS" in calls[1][1] and "- recipe 3: Finished with raw onion." in calls[1][1]
+
+
+def test_a_recipe_with_no_tip_of_its_own_gets_no_hint_and_the_dish_carries_our_notes():
+    c = _conn()
+    e2 = dict(_entry(2), hint="")
+    create = _fake([{"entries": [_entry(1), e2, _entry(3)]}], [{"checks": [_ok(1), _ok(2), _ok(3)]}], [])
+    out = br.review_dish(c, "Fava", create=create, log=lambda *_: None)
+    assert out["ok"] == 3
+    md = br.export_markdown(c, ["Fava"], "x")
+    assert "**Our cooking notes for this dish**" in md and "- **Tips.** Skim the foam." in md
+    assert md.count("**The cook's tip.**") == 2
