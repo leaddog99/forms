@@ -4462,8 +4462,37 @@ def _chef_fields(body: dict) -> dict:
         a = body.get("aliases")
         if isinstance(a, str):
             a = a.replace("\n", ",").split(",")
+        if a is not None and not isinstance(a, list):
+            raise ValueError("other spellings must be a list, or text separated by commas")
         out["aliases"] = list(dict.fromkeys(str(x).strip() for x in (a or []) if str(x).strip()))
     return out
+
+
+def _chef_guard(conn, f: dict, body: dict, chef: Optional[dict]) -> dict:
+    """Shared by create and update: no spelling may belong to another author; the
+    curator's own biography text is released by saving it (bio_status 'ok'), an
+    emptied one is no biography, and either way the old check's findings go."""
+    from input.pipeline import chefs as chefs_lib
+    index = chefs_lib.author_index(conn)
+    own = chefs_lib.credit_key(chef["name"]) if chef else None
+    for a in f.get("aliases", []):
+        owner = index.get(chefs_lib.credit_key(a))
+        if owner and chefs_lib.credit_key(owner) != own:
+            raise ValueError(f"{a!r} is already {owner!r}, or one of their spellings. Merge the two authors instead.")
+    bio = f.get("bio", (chef or {}).get("bio"))
+    short = f.get("bio_short", (chef or {}).get("bio_short"))
+    if "bio_status" in (body or {}):
+        status = str(body.get("bio_status") or "").strip()
+        if status == "ok" and not (bio or short):
+            raise ValueError("there is no biography to approve")
+        f["bio_status"] = status
+        if status == "ok":
+            f["bio_method"] = "curator"
+            f["bio_check"] = None
+    if ("bio" in f or "bio_short" in f) and not (bio or short):
+        f["bio_status"] = "none"
+        f["bio_check"] = None
+    return f
 
 
 @app.get("/chefs")
@@ -4476,19 +4505,20 @@ def list_chefs_endpoint():
         return {"chefs": chefs_lib.list_chefs(conn)}
 
 
-@app.get("/chefs/{name}")
+@app.get("/chefs/{name:path}")
 def get_chef_endpoint(name: str):
     """One author: every field, the recipes credited to them, and whether they can
     be deleted (not while recipes credit them)."""
     from input.pipeline import chefs as chefs_lib
     with _db() as conn:
         chef = _chef_or_404(conn, name)
+        counts = chefs_lib.credit_counts(conn)
         recipes = chefs_lib.recipes_for_chef(conn, chef["name"])
         try:
             chef["bio_check"] = json.loads(chef.get("bio_check") or "{}")
         except Exception:
             chef["bio_check"] = {}
-        return {"chef": chef, "recipes": recipes, "recipe_count": chefs_lib.count_recipes(conn, chef["name"])}
+        return {"chef": chef, "recipes": recipes, "recipe_count": chefs_lib.count_recipes(conn, chef["name"], counts)}
 
 
 @app.post("/chefs")
@@ -4508,15 +4538,16 @@ async def create_chef_endpoint(request: Request):
             name = str((body or {}).get("name") or "").strip()
             if not name:
                 raise ValueError("an author needs a name: the credit as it appears on their recipes")
-            taken = chefs_lib.author_index(conn).get(name.casefold())
+            taken = chefs_lib.author_index(conn).get(chefs_lib.credit_key(name))
             if taken:
                 raise ValueError(f"{name!r} is already an author, or another spelling of {taken!r}")
+            f = _chef_guard(conn, f, body, None)
             return chefs_lib.upsert_chef(conn, name, **f)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
 
 
-@app.patch("/chefs/{name}")
+@app.patch("/chefs/{name:path}")
 async def update_chef_endpoint(name: str, request: Request):
     """Change an author's fields. A biography edited here by the curator is the
     curator's own text: send bio_status 'ok' with it to release it."""
@@ -4529,24 +4560,13 @@ async def update_chef_endpoint(name: str, request: Request):
     with _db() as conn:
         chef = _chef_or_404(conn, name)
         try:
-            f = _chef_fields(body)
-            if "bio_status" in (body or {}):
-                f["bio_status"] = str(body.get("bio_status") or "").strip()
-                if f["bio_status"] == "ok" and not (f.get("bio", chef.get("bio")) or f.get("bio_short", chef.get("bio_short"))):
-                    raise ValueError("there is no biography to approve")
-                if f["bio_status"] == "ok":
-                    f["bio_method"] = "curator"
-            index = chefs_lib.author_index(conn)
-            for a in f.get("aliases", []):
-                owner = index.get(a.casefold())
-                if owner and owner.casefold() != chef["name"].casefold():
-                    raise ValueError(f"{a!r} is already {owner!r}, or one of their spellings. Merge the two authors instead.")
+            f = _chef_guard(conn, _chef_fields(body), body, chef)
             return chefs_lib.upsert_chef(conn, chef["name"], **f)
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
 
 
-@app.delete("/chefs/{name}")
+@app.delete("/chefs/{name:path}")
 def delete_chef_endpoint(name: str, request: Request):
     """Remove an author. 409 with the reason while recipes are credited to them."""
     _require_perm(request, "manage_dishes")
@@ -4560,7 +4580,7 @@ def delete_chef_endpoint(name: str, request: Request):
         return {"deleted": chef["name"]}
 
 
-@app.post("/chefs/{name}/merge")
+@app.post("/chefs/{name:path}/merge")
 async def merge_chef_endpoint(name: str, request: Request):
     """Fold this author into another. Body: {into}. This author's name and
     spellings become spellings of the other, which keeps its own biography."""
@@ -4578,7 +4598,7 @@ async def merge_chef_endpoint(name: str, request: Request):
             raise HTTPException(status_code=400, detail=str(e)) from e
 
 
-@app.post("/chefs/{name}/photo")
+@app.post("/chefs/{name:path}/photo")
 async def chef_photo_endpoint(name: str, request: Request):
     """The curator's look at a collected photo. Body: {confirm: true|false}, or
     {url, source?} to take a photo from an address (copied into our image store)."""
@@ -4593,22 +4613,23 @@ async def chef_photo_endpoint(name: str, request: Request):
         try:
             if isinstance(body, dict) and str(body.get("url") or "").strip():
                 url = str(body["url"]).strip()
-                if not url.lower().startswith(("http://", "https://")):
-                    raise ValueError("a photo address must start with http:// or https://")
-                if chef.get("photo_confirmed") == 1:
-                    chefs_lib.upsert_chef(conn, chef["name"], photo_confirmed=0)
-                got = chefs_lib.set_photo(conn, chef["name"], url, str(body.get("source") or url).strip())
+                if not chefs_lib.is_public_http_url(url):
+                    raise ValueError("a photo address must be a public http:// or https:// address")
+                got = chefs_lib.set_photo(conn, chef["name"], url, str(body.get("source") or url).strip(),
+                                          replace_confirmed=True)
                 if got is None:
                     raise ValueError("that picture could not be fetched and stored, or it is a generic avatar")
                 return got
             if not isinstance(body, dict) or "confirm" not in body:
                 raise ValueError("send {confirm: true|false} or {url}")
-            return chefs_lib.confirm_photo(conn, chef["name"], bool(body["confirm"]))
+            if not isinstance(body["confirm"], bool):
+                raise ValueError("confirm must be true or false")
+            return chefs_lib.confirm_photo(conn, chef["name"], body["confirm"])
         except ValueError as e:
             raise HTTPException(status_code=400, detail=str(e)) from e
 
 
-@app.post("/chefs/{name}/write-bio")
+@app.post("/chefs/{name:path}/write-bio")
 def chef_write_bio_endpoint(name: str, request: Request):
     """Write the biography again from the author's sources (their own pages,
     Wikipedia, our site record) and check it. Takes up to a minute."""
@@ -4617,10 +4638,10 @@ def chef_write_bio_endpoint(name: str, request: Request):
     with _db() as conn:
         chef = _chef_or_404(conn, name)
         try:
-            return chef_bios.write_bio(conn, chef["name"], force=True)
+            return chef_bios.write_bio(conn, chef["name"], force=True, strict=True)
         except Exception as e:
             print(f"[ERROR] write-bio({name!r}) failed: {e}")
-            raise HTTPException(status_code=500, detail=f"The biography could not be written: {e}") from e
+            raise HTTPException(status_code=502, detail=f"The biography could not be written: {e}") from e
 
 
 # ---- Places: the controlled list of where food comes from, and dish links to it

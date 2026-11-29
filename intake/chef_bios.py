@@ -38,6 +38,7 @@ _FOOD = re.compile(r"cook|chef|food|culinar|recipe|restaur|gastronom|baker|cuisi
 _WIKI_UA = "recipe-research-script/1.0"
 _AUTHOR = re.compile(r"/(author|authors|contributor|chef|profile|people|syntaktes|sef)/", re.I)
 _MAX_PAGE_CHARS = 9000
+_MAX_PAGE_BYTES = 3_000_000
 
 
 # ------------------------------------------------------------------- the authors
@@ -95,10 +96,10 @@ def seed(conn: sqlite3.Connection, ethnicity: Optional[str], top: int, log: Call
     index = _chefs.author_index(conn)
     made = []
     for a in credited_authors(conn, ethnicity)[:top]:
-        if a["name"].casefold() in index:
+        if _chefs.credit_key(a["name"]) in index:
             continue
         _chefs.upsert_chef(conn, a["name"], home_domain=a["home_domain"], recipe_count=a["count"],
-                           notes=f"sample recipe: {a['sample_url']}" if a["sample_url"] else None)
+                           sample_url=a["sample_url"] or None)
         made.append(a["name"])
         log(f"[CHEF] added {a['name']} ({a['count']} recipes, {a['home_domain']})")
     return made
@@ -109,11 +110,24 @@ def seed(conn: sqlite3.Connection, ethnicity: Optional[str], top: int, log: Call
 def _get(url: str) -> Optional[tuple[str, str]]:
     """(final url, html) by a plain free fetch, or None."""
     import requests
+    if not _chefs.is_public_http_url(url):          # a home site is typed by a person: never fetch a private address
+        return None
     try:
-        r = requests.get(url, headers={"User-Agent": _UA, "Accept-Language": "en,el;q=0.8"}, timeout=20)
-        if r.status_code == 200 and "html" in (r.headers.get("content-type") or "html"):
-            r.encoding = r.apparent_encoding if (r.encoding or "").lower() in ("iso-8859-1", "") else r.encoding
-            return r.url, r.text
+        with requests.get(url, headers={"User-Agent": _UA, "Accept-Language": "en,el;q=0.8"}, timeout=20, stream=True) as r:
+            if r.status_code != 200 or "html" not in (r.headers.get("content-type") or "html"):
+                return None
+            if not _chefs.is_public_http_url(r.url):  # nor follow a redirect onto one
+                return None
+            body = b""
+            for chunk in r.iter_content(65536):
+                body += chunk
+                if len(body) > _MAX_PAGE_BYTES:
+                    break
+            enc = r.encoding if (r.encoding or "").lower() not in ("iso-8859-1", "") else None
+            try:
+                return r.url, body.decode(enc or "utf-8", errors="replace")
+            except LookupError:
+                return r.url, body.decode("utf-8", errors="replace")
     except Exception:
         pass
     return None
@@ -232,7 +246,7 @@ def site_record_page(conn: sqlite3.Connection, home_domain: str) -> Optional[dic
 
 def gather_pages(conn: sqlite3.Connection, chef: dict) -> list[dict]:
     """Every source for one cook, best first: their own pages, Wikipedia, our site record."""
-    sample = (chef.get("notes") or "").removeprefix("sample recipe: ").strip() or None
+    sample = (chef.get("sample_url") or "").strip() or None
     pages = find_pages(chef.get("home_domain") or "", sample if sample and sample.startswith("http") else None, chef["name"])
     for nm in dict.fromkeys([chef.get("display_name") or "", chef["name"], *chef.get("aliases", [])]):
         wiki = wikipedia_page(nm) if nm else None
@@ -299,13 +313,17 @@ def _call(create, **kw):
 
 def write_bio(conn: sqlite3.Connection, name: str, *, create: Optional[Callable[..., Any]] = None,
               pages: Optional[list[dict]] = None, force: bool = False, log: Callable[[str], None] = print,
-              photo_store: Optional[Callable[[str], Optional[str]]] = None) -> dict:
-    """Find the pages, write, check and store one chef's biography. -> the chef row."""
+              photo_store: Optional[Callable[[str], Optional[str]]] = None, strict: bool = False) -> dict:
+    """Find the pages, write, check and store one chef's biography. -> the chef row,
+    with `_outcome`: 'passed' | 'held' | 'no_source' | 'kept' (a shown biography left
+    as it was because nothing better could be read) | 'unchanged'. `strict` raises
+    when the writing call itself fails, so a caller never reports it as written."""
     chef = _chefs.get_chef(conn, name)
     if not chef:
         raise ValueError(f"no chef named {name!r}")
     if chef["bio_status"] == "ok" and not force:
-        return chef
+        return dict(chef, _outcome="unchanged")
+    shown = chef["bio_status"] == "ok"            # a biography readers see is never thrown away for want of a source
     if create is None:
         import llm
         create = llm.create
@@ -313,7 +331,9 @@ def write_bio(conn: sqlite3.Connection, name: str, *, create: Optional[Callable[
         pages = gather_pages(conn, chef)
     if not pages:
         log(f"[CHEF] {name}: no page about them could be read; nothing written")
-        return _chefs.upsert_chef(conn, name, bio_status="no_source", bio_method=METHOD_ID)
+        if shown:
+            return dict(chef, _outcome="kept")
+        return dict(_chefs.upsert_chef(conn, name, bio_status="no_source", bio_method=METHOD_ID), _outcome="no_source")
     source_text = "\n\n".join(f"PAGE {i}, {p.get('how') or 'a page'} ({p['url']}):\n{p['text']}" for i, p in enumerate(pages, 1))
     user = f"CREDITED AS: {name}\nTHEIR RECIPES ARE MOSTLY ON: {chef.get('home_domain') or 'unknown'}\n\n{source_text}"
     try:
@@ -322,11 +342,15 @@ def write_bio(conn: sqlite3.Connection, name: str, *, create: Optional[Callable[
                   messages=[{"role": "user", "content": user}])
     except Exception as e:                        # noqa: BLE001
         log(f"[CHEF] {name}: write call failed: {type(e).__name__}: {str(e)[:120]}")
-        return chef
+        if strict:
+            raise RuntimeError(f"the writing call failed: {type(e).__name__}") from e
+        return dict(chef, _outcome="unchanged")
     if not w.get("about_this_cook") or not (str(w.get("bio") or "").strip() or str(w.get("bio_short") or "").strip()):
         log(f"[CHEF] {name}: the pages found say nothing usable about them")
-        return _chefs.upsert_chef(conn, name, bio_status="no_source", bio_method=METHOD_ID,
-                                  bio_sources=[p["url"] for p in pages])
+        if shown:
+            return dict(chef, _outcome="kept")
+        return dict(_chefs.upsert_chef(conn, name, bio_status="no_source", bio_method=METHOD_ID,
+                                       bio_sources=[p["url"] for p in pages]), _outcome="no_source")
     try:
         c = _call(create, operation="chef_bio_check", model=MODEL, max_tokens=1500, system=_CHECK_SYSTEM,
                   tools=[_CHECK_TOOL], tool_choice={"type": "tool", "name": "report_check"},
@@ -343,21 +367,25 @@ def write_bio(conn: sqlite3.Connection, name: str, *, create: Optional[Callable[
     best = next((p for p in pages if p.get("image") and p.get("free_image")), None) or \
         next((p for p in pages if p.get("image")), None)
     photo = best["image"] if best else ""
-    fields = dict(kind=kind, bio_short=str(w.get("bio_short") or "").strip(), bio=str(w.get("bio") or "").strip(),
+    fields = dict(bio_short=str(w.get("bio_short") or "").strip(), bio=str(w.get("bio") or "").strip(),
                   bio_status="ok" if ok else "needs_review", bio_sources=[p["url"] for p in pages],
                   bio_check=json.dumps({"checked": checked, "unsupported": bad, "wrong_person": bool(c.get("wrong_person"))},
                                        ensure_ascii=False),
                   bio_method=METHOD_ID, bio_model=MODEL, bio_written_at=_chefs._now(), about_url=pages[0]["url"])
+    # The printed name and the kind are the curator's once set: a rewrite fills them
+    # only where they are still blank or untouched.
     latin = str(w.get("name_latin") or "").strip()
-    if latin and (force or not chef.get("display_name")):
+    if latin and not chef.get("display_name"):
         fields["display_name"] = latin
+    if chef["bio_status"] in ("none", "no_source"):
+        fields["kind"] = kind
     photo_page = best["url"] if best else ""
     log(f"[CHEF] {name}: biography {'passed' if ok else 'HELD BACK'}" + (f" ({len(bad)} unsupported)" if bad else ""))
     out = _chefs.upsert_chef(conn, name, **fields)
     if photo:
         # taken into our own image store and used at once, flagged for a curator's look
         out = _chefs.set_photo(conn, name, photo, photo_page, store=photo_store) or out
-    return out
+    return dict(out, _outcome="passed" if ok else "held")
 
 
 def main(argv: Optional[list[str]] = None) -> int:

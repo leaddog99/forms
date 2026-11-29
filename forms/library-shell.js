@@ -380,7 +380,13 @@
     const field = (k) => host.querySelector('[data-k="' + k + '"]');
     const go = host.querySelector('.ed-search-go');
     const draft = () => { const d = {}; keys.forEach(k => { d[k] = (k === 'q') ? field(k).value.trim() : field(k).value; }); return d; };
-    const put = (v) => keys.forEach(k => { if (v[k] != null) field(k).value = v[k]; });
+    // A value a select does not offer (a stale deep link) is ignored, never shown as a blank control.
+    const put = (v) => keys.forEach(k => {
+      if (v[k] == null) return;
+      const el = field(k);
+      if (el.tagName === 'SELECT' && !Array.from(el.options).some(op => op.value === String(v[k]))) return;
+      el.value = v[k];
+    });
     let applied = null;
     const diff = (a, b) => keys.filter(k => a[k] !== b[k]);
     const arm = () => {
@@ -401,7 +407,8 @@
     host.querySelector('.ed-search-reset').addEventListener('click', () => { put(dflt); run(); });
     field('q').addEventListener('keydown', (e) => {
       if (e.key === 'Enter') { e.preventDefault(); run(); }
-      else if (e.key === 'Escape') { field('q').value = applied.q; arm(); }
+      // preventDefault: a search field's own Escape empties it AFTER this handler runs.
+      else if (e.key === 'Escape') { e.preventDefault(); field('q').value = applied.q; arm(); }
     });
     arm();
     return {

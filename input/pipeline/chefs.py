@@ -26,6 +26,31 @@ KINDS = ("person", "team", "site")      # team = two or more named cooks; site =
 BIO_STATUSES = ("none", "ok", "needs_review", "no_source")
 
 
+def credit_key(s) -> str:
+    """THE one rule for comparing a credit: surrounding space dropped, case folded
+    by Python (SQLite's NOCASE and lower() fold ASCII only, and many credits here
+    are Greek). Every count, list and lookup goes through this."""
+    return str(s or "").strip().casefold()
+
+
+def is_public_http_url(url: str) -> bool:
+    """True for an http(s) address whose host resolves only to public addresses.
+    Checked before we fetch an address a person typed (a photo, a home site), so the
+    server cannot be pointed at itself or at a private network."""
+    import ipaddress
+    import socket
+    from urllib.parse import urlparse
+    try:
+        u = urlparse((url or "").strip())
+        if u.scheme not in ("http", "https") or not u.hostname:
+            return False
+        infos = socket.getaddrinfo(u.hostname, u.port or (443 if u.scheme == "https" else 80), proto=socket.IPPROTO_TCP)
+        addrs = {ipaddress.ip_address(i[4][0]) for i in infos}
+    except Exception:
+        return False
+    return bool(addrs) and all(a.is_global for a in addrs)
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -53,14 +78,20 @@ def ensure_chefs_table(conn: sqlite3.Connection) -> None:
             photo_source    TEXT,                              -- the page it was found on (the credit)
             photo_confirmed INTEGER NOT NULL DEFAULT 0,        -- 0 collected, in use, awaiting a look; 1 confirmed; -1 rejected
             photo_original  TEXT,                              -- the address it was collected from
+            sample_url      TEXT,                              -- one of their recipes (its author link is a biography source)
             recipe_count    INTEGER,
             notes           TEXT,
             created_at      TEXT NOT NULL,
             updated_at      TEXT NOT NULL
         )
         """)
-    if "photo_original" not in {r[1] for r in conn.execute("PRAGMA table_info(chefs)")}:
+    have = {r[1] for r in conn.execute("PRAGMA table_info(chefs)")}
+    if "photo_original" not in have:
         conn.execute("ALTER TABLE chefs ADD COLUMN photo_original TEXT")
+    if "sample_url" not in have:
+        # it used to ride in the free-text notes, where an edit could silently remove it
+        conn.execute("ALTER TABLE chefs ADD COLUMN sample_url TEXT")
+        conn.execute("UPDATE chefs SET sample_url = substr(notes, 16), notes = NULL WHERE notes LIKE 'sample recipe: http%'")
 
 
 def _aliases(raw) -> list[str]:
@@ -118,15 +149,15 @@ def author_index(conn: sqlite3.Connection) -> dict:
     """{credited spelling, casefolded: chef name} over every name and alias."""
     out = {}
     for name, aliases in conn.execute("SELECT name, aliases FROM chefs"):
-        out[name.casefold()] = name
+        out[credit_key(name)] = name
         for a in _aliases(aliases):
-            out.setdefault(a.casefold(), name)
+            out.setdefault(credit_key(a), name)
     return out
 
 
 def chef_for_author(conn: sqlite3.Connection, author: str, index: Optional[dict] = None) -> Optional[dict]:
     """The chef a recipe's author string belongs to, or None."""
-    key = (author or "").strip().casefold()
+    key = credit_key(author)
     if not key:
         return None
     name = (index if index is not None else author_index(conn)).get(key)
@@ -154,7 +185,7 @@ _NOT_A_PORTRAIT = ("gravatar.com/avatar", "/avatar/", "placeholder", "default-us
 
 
 def set_photo(conn: sqlite3.Connection, name: str, original_url: str, source_page: str, *,
-              store=None, commit: bool = True) -> Optional[dict]:
+              store=None, commit: bool = True, replace_confirmed: bool = False) -> Optional[dict]:
     """Take a collected photo into OUR image store and put it to use, unconfirmed.
     Returns the chef, or None when nothing was stored: an address that is plainly a
     generic avatar, one this cook's curator already rejected, a confirmed photo
@@ -164,9 +195,9 @@ def set_photo(conn: sqlite3.Connection, name: str, original_url: str, source_pag
     url = (original_url or "").strip()
     if not chef or not url or any(s in url.lower() for s in _NOT_A_PORTRAIT):
         return None
-    if chef.get("photo_confirmed") == 1:
-        return None
-    if chef.get("photo_confirmed") == -1 and chef.get("photo_original") == url:
+    if chef.get("photo_confirmed") == 1 and chef.get("photo_url") and not replace_confirmed:
+        return None                 # an automatic find never displaces a photo the curator confirmed
+    if chef.get("photo_confirmed") == -1 and chef.get("photo_original") == url and not replace_confirmed:
         return None
     if store is None:
         from input.pipeline.image_pipeline import coopt_image
@@ -187,10 +218,12 @@ def confirm_photo(conn: sqlite3.Connection, name: str, ok: bool) -> dict:
     chef = get_chef(conn, name)
     if not chef:
         raise ValueError(f"no chef named {name!r}")
-    if not chef.get("photo_original") and not chef.get("photo_url"):
-        raise ValueError("this cook has no photo to confirm")
     if ok:
+        if not chef.get("photo_url"):
+            raise ValueError("this author has no photo in use to confirm")
         return upsert_chef(conn, name, photo_confirmed=1)
+    if not chef.get("photo_original") and not chef.get("photo_url"):
+        raise ValueError("this author has no photo to reject")
     return upsert_chef(conn, name, photo_confirmed=-1, photo_url=None)
 
 
@@ -200,29 +233,42 @@ def _credits(chef: dict) -> list[str]:
     return list(dict.fromkeys([chef["name"], *chef.get("aliases", [])]))
 
 
+_AUTHOR_SQL = "COALESCE(json_extract(data, '$.author.name'), json_extract(data, '$.author[0].name'))"
+
+
+def credit_counts(conn: sqlite3.Connection) -> dict:
+    """{credit_key: recipes} over the whole master library, in one pass. Spellings
+    that differ only in case or surrounding space are ADDED together."""
+    out: dict = {}
+    for a, n in conn.execute(f"SELECT {_AUTHOR_SQL}, COUNT(*) FROM master_recipes WHERE {_AUTHOR_SQL} IS NOT NULL GROUP BY 1"):
+        k = credit_key(a)
+        if k:
+            out[k] = out.get(k, 0) + n
+    return out
+
+
 def recipes_for_chef(conn: sqlite3.Connection, name: str, limit: int = 200) -> list[dict]:
     """The master recipes credited to this cook under any of their spellings."""
     chef = get_chef(conn, name)
     if not chef:
         return []
-    names = _credits(chef)
-    marks = ", ".join("?" * len(names))
-    author = "COALESCE(json_extract(data, '$.author.name'), json_extract(data, '$.author[0].name'))"
+    keys = {credit_key(s) for s in _credits(chef)}
     rows = conn.execute(
-        f"SELECT url_normalized, json_extract(data, '$.name'), json_extract(data, '$._master.dish'), "
+        f"SELECT {_AUTHOR_SQL}, url_normalized, json_extract(data, '$.name'), json_extract(data, '$._master.dish'), "
         f"json_extract(data, '$._master.rank'), json_extract(data, '$._source.originalUrl') FROM master_recipes "
-        f"WHERE {author} COLLATE NOCASE IN ({marks}) ORDER BY 3, 4 LIMIT ?", (*names, int(limit))).fetchall()
-    return [{"url": r[0], "title": r[1], "dish": r[2], "rank": r[3], "source_url": r[4] or r[0]} for r in rows]
+        f"WHERE {_AUTHOR_SQL} IS NOT NULL")
+    out = [{"url": r[1], "title": r[2], "dish": r[3], "rank": r[4], "source_url": r[5] or r[1]}
+           for r in rows if credit_key(r[0]) in keys]
+    out.sort(key=lambda d: (d["dish"] is None, str(d["dish"] or "").casefold(), d["rank"] if isinstance(d["rank"], int) else 9999))
+    return out[:int(limit)]
 
 
-def count_recipes(conn: sqlite3.Connection, name: str) -> int:
+def count_recipes(conn: sqlite3.Connection, name: str, counts: Optional[dict] = None) -> int:
     chef = get_chef(conn, name)
     if not chef:
         return 0
-    names = _credits(chef)
-    author = "COALESCE(json_extract(data, '$.author.name'), json_extract(data, '$.author[0].name'))"
-    return conn.execute(f"SELECT COUNT(*) FROM master_recipes WHERE {author} COLLATE NOCASE IN "
-                        f"({', '.join('?' * len(names))})", names).fetchone()[0]
+    counts = counts if counts is not None else credit_counts(conn)
+    return sum(counts.get(k, 0) for k in {credit_key(s) for s in _credits(chef)})
 
 
 def list_chefs(conn: sqlite3.Connection) -> list[dict]:
@@ -233,10 +279,8 @@ def list_chefs(conn: sqlite3.Connection) -> list[dict]:
         "photo_confirmed FROM chefs ORDER BY COALESCE(recipe_count, 0) DESC, name COLLATE NOCASE")
     # live counts, one pass over the library: the stored recipe_count is only what
     # was true when the author was added
-    author = "COALESCE(json_extract(data, '$.author.name'), json_extract(data, '$.author[0].name'))"
     try:
-        credited = {str(a).casefold(): n for a, n in conn.execute(
-            f"SELECT {author}, COUNT(*) FROM master_recipes WHERE {author} IS NOT NULL GROUP BY 1")}
+        credited = credit_counts(conn)
     except sqlite3.Error:
         credited = None
     out = []
@@ -244,7 +288,7 @@ def list_chefs(conn: sqlite3.Connection) -> list[dict]:
         d = dict(zip([c[0] for c in cur.description], r))
         d["aliases"] = _aliases(d["aliases"])
         if credited is not None:
-            d["recipe_count"] = sum(credited.get(s.casefold(), 0) for s in dict.fromkeys([d["name"], *d["aliases"]]))
+            d["recipe_count"] = sum(credited.get(k, 0) for k in {credit_key(s) for s in [d["name"], *d["aliases"]]})
         d["photo_to_confirm"] = bool(d["photo_url"]) and d["photo_confirmed"] == 0
         d["bio_held"] = d["bio_status"] == "needs_review"
         d["bio_missing"] = d["bio_status"] in ("none", "no_source")
@@ -274,18 +318,24 @@ def merge_chef(conn: sqlite3.Connection, name: str, into: str) -> dict:
     a, b = get_chef(conn, name), get_chef(conn, into)
     if not a or not b:
         raise ValueError("both cooks must exist")
-    if a["name"].casefold() == b["name"].casefold():
+    if credit_key(a["name"]) == credit_key(b["name"]):
         raise ValueError("a cook cannot be merged into themselves")
-    spellings = [s for s in dict.fromkeys([*b["aliases"], a["name"], *a["aliases"]]) if s.casefold() != b["name"].casefold()]
+    spellings, seen = [], {credit_key(b["name"])}
+    for s in [*b["aliases"], a["name"], *a["aliases"]]:
+        if credit_key(s) not in seen:
+            seen.add(credit_key(s))
+            spellings.append(s)
     fields = {"aliases": spellings, "recipe_count": (a.get("recipe_count") or 0) + (b.get("recipe_count") or 0)}
     if b["bio_status"] != "ok" and a["bio_status"] == "ok":
         fields.update({k: a[k] for k in ("bio_short", "bio", "bio_status", "bio_sources", "bio_check", "bio_method",
                                          "bio_model", "bio_written_at", "about_url")})
     if not b.get("photo_url") and a.get("photo_url"):
         fields.update({k: a[k] for k in ("photo_url", "photo_source", "photo_confirmed", "photo_original")})
-    for k in ("home_domain", "display_name"):
+    for k in ("home_domain", "display_name", "about_url", "sample_url"):
         if not b.get(k) and a.get(k):
             fields[k] = a[k]
+    if a.get("notes"):
+        fields["notes"] = "\n".join(x for x in (b.get("notes"), a["notes"]) if x)
     try:
         upsert_chef(conn, b["name"], commit=False, **fields)
         conn.execute("DELETE FROM chefs WHERE name = ?", (a["name"],))

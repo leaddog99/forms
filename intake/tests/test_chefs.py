@@ -102,3 +102,58 @@ def test_delete_is_refused_while_recipes_credit_the_cook_and_merge_keeps_every_s
     chefs.upsert_chef(c, "Nobody")
     chefs.delete_chef(c, "Nobody")
     assert chefs.get_chef(c, "Nobody") is None
+
+
+def test_credits_are_matched_by_one_rule_space_and_case_ignored_and_variants_added_together():
+    c = _conn()
+    for author in (" Argiro ", "ARGIRO", "Άκης", "ΆΚΗΣ"):
+        c.execute("INSERT INTO master_recipes (data) VALUES (?)", (json.dumps({"author": {"name": author}, "_master": {}}),))
+    chefs.upsert_chef(c, "Argiro")
+    chefs.upsert_chef(c, "Άκης")
+    by = {d["name"]: d["recipe_count"] for d in chefs.list_chefs(c)}
+    assert by == {"Argiro": 5, "Άκης": 2}
+    assert chefs.count_recipes(c, "Argiro") == 5 and len(chefs.recipes_for_chef(c, "Argiro")) == 5
+    assert chefs.count_recipes(c, "Άκης") == 2            # SQLite's own NOCASE would say 1
+    with pytest.raises(ValueError, match="2 recipes are credited"):
+        chefs.delete_chef(c, "Άκης")
+
+
+def test_a_shown_biography_survives_a_rewrite_that_finds_nothing_and_curator_fields_are_kept():
+    c = _conn()
+    cb.seed(c, "Greek", 1, log=lambda *_: None)
+    ok = {"reasoning": "", "unsupported": [], "wrong_person": False}
+    cb.write_bio(c, "Argiro", pages=PAGES, log=lambda *_: None, photo_store=lambda u: None, create=_fake(BIO, ok))
+    chefs.upsert_chef(c, "Argiro", display_name="Argiro B.", kind="team")
+    kept = cb.write_bio(c, "Argiro", pages=[], force=True, log=lambda *_: None, create=_fake())
+    assert kept["_outcome"] == "kept" and chefs.get_chef(c, "Argiro")["bio_status"] == "ok"
+    again = cb.write_bio(c, "Argiro", pages=PAGES, force=True, log=lambda *_: None, photo_store=lambda u: None,
+                         create=_fake(dict(BIO, name_latin="Someone Else", kind="site"), ok))
+    assert again["_outcome"] == "passed" and again["display_name"] == "Argiro B." and again["kind"] == "team"
+
+    def boom(**kw):
+        raise TimeoutError("slow")
+    with pytest.raises(RuntimeError):
+        cb.write_bio(c, "Argiro", pages=PAGES, force=True, strict=True, log=lambda *_: None, create=boom)
+
+
+def test_photo_states_confirm_needs_a_photo_and_a_failed_replacement_leaves_a_confirmed_one_alone():
+    c = _conn()
+    chefs.upsert_chef(c, "Argiro")
+    with pytest.raises(ValueError):
+        chefs.confirm_photo(c, "Argiro", True)
+    chefs.set_photo(c, "Argiro", "https://x.com/a.jpg", "p", store=lambda u: "https://ours/a.webp")
+    chefs.confirm_photo(c, "Argiro", True)
+    assert chefs.set_photo(c, "Argiro", "https://x.com/b.jpg", "p", store=lambda u: "https://ours/b.webp") is None
+    assert chefs.set_photo(c, "Argiro", "https://x.com/c.jpg", "p", store=lambda u: None, replace_confirmed=True) is None
+    assert chefs.get_chef(c, "Argiro")["photo_confirmed"] == 1 and chefs.get_chef(c, "Argiro")["photo_url"] == "https://ours/a.webp"
+    got = chefs.set_photo(c, "Argiro", "https://x.com/c.jpg", "p", store=lambda u: "https://ours/c.webp", replace_confirmed=True)
+    assert got["photo_url"] == "https://ours/c.webp" and got["photo_confirmed"] == 0
+    chefs.confirm_photo(c, "Argiro", False)
+    with pytest.raises(ValueError):
+        chefs.confirm_photo(c, "Argiro", True)
+
+
+def test_only_public_web_addresses_are_fetched():
+    assert not chefs.is_public_http_url("http://127.0.0.1:8009/x")
+    assert not chefs.is_public_http_url("http://169.254.169.254/latest")
+    assert not chefs.is_public_http_url("file:///etc/passwd") and not chefs.is_public_http_url("localhost:8009")

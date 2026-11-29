@@ -124,6 +124,8 @@
     let mode = 'view';            // 'view' | 'add' | 'edit'
     let detail = null;            // GET /chefs/{name} for the selected author
     let dirty = false, saving = false;
+    let writing = false;          // a biography rewrite is in flight: the edit form stays shut until it lands
+    let drawn = 0;                // render token: a slow load never draws over what the curator opened since
 
     const KIND_WORDS = { person: 'a person', team: 'a team of cooks', site: 'a site, no named cook' };
     const BIO_WORDS = { ok: 'biography shown', needs_review: 'biography held back', no_source: 'no source found', none: 'no biography yet' };
@@ -207,15 +209,18 @@
         $('#page').innerHTML = `<h1 class="ed-title">Authors</h1><p class="muted">No authors yet. Use the Add button above the list.</p>`;
         return;
       }
-      const name = selected;
-      try { detail = await api(`/chefs/${encodeURIComponent(name)}`); }
-      catch (e) { $('#page').innerHTML = `<p class="muted">This author could not be loaded: ${escapeHtml(e.message || e)}</p>`; return; }
-      if (selected !== name) return;                    // another row was opened meanwhile
+      const name = selected, token = ++drawn, wanted = mode;
+      let d;
+      try { d = await api(`/chefs/${encodeURIComponent(name)}`); }
+      catch (e) { if (token === drawn) $('#page').innerHTML = `<p class="muted">This author could not be loaded: ${escapeHtml(e.message || e)}</p>`; return; }
+      // Another row, another mode or a later draw happened while this one waited.
+      if (token !== drawn || selected !== name || mode !== wanted) return;
+      detail = d;
       if (mode === 'edit') return renderForm(detail.chef);
       if (mode !== 'view') return;
       const c = detail.chef, recipes = detail.recipes || [], n = detail.recipe_count || 0;
       const check = c.bio_check || {};
-      const objections = (check.unsupported || []);
+      const objections = c.bio_status === 'needs_review' ? (check.unsupported || []) : [];
       const hasBio = !!(c.bio || c.bio_short);
       const photoState = !c.photo_url ? (c.photo_confirmed === -1 ? 'The collected photo was rejected.' : 'No photo collected.')
         : (c.photo_confirmed === 1 ? '' : 'In use. Not yet confirmed.');
@@ -270,7 +275,7 @@
         <section class="ed-block">
           <div class="au-sec-head"><h3 class="ed-block-label">Recipes credited to this author <span class="ed-count">(${n})</span></h3></div>
           <ul class="au-list">${recipes.length ? recipes.map(r => `<li>
-              <a href="${escapeHtml(r.source_url)}" target="_blank" rel="noopener">${escapeHtml(r.title || r.url)}${LAUNCH}</a>
+              ${/^https?:\/\//i.test(r.source_url || '') ? `<a href="${escapeHtml(r.source_url)}" target="_blank" rel="noopener">${escapeHtml(r.title || r.url)}${LAUNCH}</a>` : escapeHtml(r.title || r.url || '')}
               <span class="sub">${r.dish ? escapeHtml(r.dish) + (r.rank ? ' · number ' + escapeHtml(String(r.rank)) : '') : 'not filed under a dish'}</span></li>`).join('')
             : '<li class="ed-empty">No recipe in the library is credited to this author.</li>'}</ul>
           ${n > recipes.length ? `<p class="au-help">Showing the first ${recipes.length} of ${n}.</p>` : ''}
@@ -295,7 +300,9 @@
 
       const again = async (msg) => { if (mode === 'view') await load(selected); flash && flash(msg); };
       const post = (path, body) => api(`/chefs/${encodeURIComponent(c.name)}${path}`, { method: 'POST', body: JSON.stringify(body || {}) });
-      $('#editBtn').addEventListener('click', () => { mode = 'edit'; renderDetail(); });
+      $('#editBtn').addEventListener('click', () => {
+        if (writing) { flash && flash('The biography is being written. Edit when it has finished.'); return; }
+        mode = 'edit'; renderDetail(); });
 
       // photo
       $('#photoYes')?.addEventListener('click', async (ev) => { ev.currentTarget.disabled = true;
@@ -322,10 +329,13 @@
       w.addEventListener('click', async () => {
         if (hasBio && w.dataset.armed !== '1') { w.dataset.armed = '1'; w.textContent = 'Replace this biography?';
           setTimeout(() => { if (w.isConnected) { w.dataset.armed = ''; w.textContent = 'Write again from sources'; } }, 4000); return; }
-        w.disabled = true; w.textContent = 'Reading the sources…';
-        try { const d = await post('/write-bio'); await again(d.bio_status === 'ok' ? 'Biography written and checked'
-              : (d.bio_status === 'needs_review' ? 'Written, but held back by the check' : 'No usable source was found')); }
-        catch (e) { w.disabled = false; w.textContent = 'Write again from sources'; flash && flash('Not written: ' + (e.message || e)); } });
+        w.disabled = true; w.textContent = 'Reading the sources…'; writing = true; $('#editBtn').disabled = true;
+        const said = { passed: 'Biography written and checked', held: 'Written, but held back by the check',
+                       no_source: 'No usable source was found', kept: 'No source could be read, so the biography was left as it is',
+                       unchanged: 'Nothing was changed' };
+        try { const d = await post('/write-bio'); writing = false; await again(said[d._outcome] || 'Done'); }
+        catch (e) { writing = false; if (w.isConnected) { w.disabled = false; w.textContent = 'Write again from sources'; $('#editBtn').disabled = false; }
+                    flash && flash('Not written: ' + (e.message || e)); } });
 
       // merge
       $('#mergeToggle').addEventListener('click', () => { const f = $('#mergeForm'); f.hidden = !f.hidden; if (!f.hidden) $('#mergeInto').focus(); });
@@ -353,6 +363,7 @@
     /* ---------------- add / edit ---------------- */
     function renderForm(c){
       const isEdit = !!c;
+      dirty = false;
       const v = c || { name: '', display_name: '', kind: 'person', aliases: [], home_domain: '', about_url: '', bio_short: '', bio: '', notes: '' };
       $('#page').innerHTML = `
         <h1 class="ed-title">${isEdit ? 'Edit author' : 'Add an author'}</h1>
@@ -421,9 +432,13 @@
         if (saving) return;
         saving = true; btn.disabled = true; st.textContent = 'Saving…';
         try {
-          const f = collect();
+          const all = collect();
+          // An edit sends ONLY what the curator changed, so a field rewritten on the
+          // server since the form opened (a fresh biography, say) is never put back.
+          const f = isEdit ? Object.fromEntries(Object.keys(all).filter(k => k !== 'name'
+                               && JSON.stringify(all[k]) !== JSON.stringify(base[k])).map(k => [k, all[k]])) : all;
           // The curator's own biography text is released by saving it.
-          if ((f.bio !== base.bio || f.bio_short !== base.bio_short) && (f.bio || f.bio_short)) f.bio_status = 'ok';
+          if (('bio' in f || 'bio_short' in f) && (all.bio || all.bio_short)) f.bio_status = 'ok';
           const d = isEdit
             ? await api(`/chefs/${encodeURIComponent(c.name)}`, { method: 'PATCH', body: JSON.stringify(f) })
             : await api('/chefs', { method: 'POST', body: JSON.stringify(f) });
