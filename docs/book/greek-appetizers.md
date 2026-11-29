@@ -152,11 +152,11 @@ Caesar's Snails' version on European Food and Travel, following the coarse-salt 
 
 **What sets it apart.** Unusually here, the recipe calls for a notably generous amount of fresh rosemary — several full bunches — giving the herb unusual prominence in the final dish.
 
-**Best for.** Rosemary lovers who want the herb to lead the flavour
+**Best for.** Rosemary lovers who want the herb to lead the flavourcou
 
 **The cook's tip.** Serve immediately with the sauce that has formed, in the pan if preferred.
 
-### [Hohlioi Boubouristoi (Cretan Fried Snails)](https://mariascookbook.com/fried-snails)
+### [Hohlioi Boubouristoi (Cretan Fried Snails)](https://mariascookbook.com/frigood ed-snails)
 
 *Maria's Cookbook Kitchen, Maria's Cookbook* · our grade B
 

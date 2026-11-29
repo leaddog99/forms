@@ -13862,6 +13862,101 @@ a scheduled job is added, name folding changes.
   1,000, diples 880, kalitsounia 320. Curator: "there's a bit of a bias toward recipes that greek
   americans might recognize.. not sure of snails". Recommendation given: drop the snails, fold
   Lychnarakia into Kalitsounia as an alias; the curator has not answered.
+* **2026-11-29 (16:00) - THE END PRODUCT NAMED (a Greek cookbook that reviews, never reprints);
+  RECIPE REVIEWS; AUTHORS TABLE + EDITOR; SHARED SEARCH BLOCK; THE NIGHTLY BACKUP WAS PRODUCING
+  DAMAGED COPIES (fixed); IN-APP ALERTS; PREPARATION TO MOVE BCC TO BAILEY.** Commits b3c2400
+  through 666ec4f. Every decision below is the curator's unless marked mine.
+  THE PRODUCT (memory `project_greek_cookbook_product`). A new style of cookbook, Greece first:
+  chapters, a section per dish, then the best published recipes of it, each with provenance, the
+  cook's biography, our critique and hints, and an image of their page that links to it; sold by
+  subscription with the search. Regional dishes are a feature, "interludes between chapters", not
+  chapter content, so they need not pass a US-demand test (my recommendation to drop the snails and
+  fold Lychnarakia is withdrawn). "We aren't reprinting": the corpus stores the whole recipe and
+  shows our own-words summary; saving makes a private, editable copy that is the user's; a copy whose
+  provenance is another site can never be shared. Roles in order: search engine, review site, and
+  later a note-taking way to save; later again: history/ethnicity, cooking assistance, and "food
+  discovery". None of the save/share checks is built ("that's where we are headed").
+  RECIPE REVIEWS (`intake/book_reviews.py`, table `recipe_reviews` keyed by dish + normalised
+  address so a refresh cannot lose them; `python -m intake.book_reviews --dish X [--ranks 1,3]
+  [--chapter .. --ethnicity ..] [--export file]`). One call writes every recipe of a dish
+  together, reading them against a reference built from the dish row (description, identity card,
+  story, cook notes, catalog); a second call checks each entry against its recipe; failures get up
+  to two rewrites; what still fails is stored `needs_review` and not shown. Code guards: no numbers
+  or amounts outside The Analytics, a length ceiling. Fields now (method `book_review_v6`): summary,
+  against tradition, our guess why it changed, against our notes, where it wobbles, the analytics,
+  what sets it apart, best for, the cook's tip, and "what you may need" (up to three, equipment OR
+  speciality ingredient, only a class in `product_classes` that the recipe calls for; our catalog
+  names the pick). Curator on form: "right-sized not tight-sized"; facts are the gate, form is
+  guidance; try a few recipes first, not a dish or chapter. STORED TODAY: 282 shown, 4 held; 267 of
+  them are the old two-field form (v2, the whole Greek appetizer chapter, `docs/book/`), 15 Fava at
+  v4, 4 Moussaka at v6. NOT DONE: the chapter in the new form; no page shows reviews; cost never
+  measured (no usage table found). KNOWN WEAK: "what you may need" picked colanders and whisks and
+  no ingredient, because the catalog is thin (79 gourmet classes, 27 with products; no kefalotyri).
+  The curator's answer is to bridge to DPI's taxonomy (below).
+  RATINGS. `sanitize_recipe_data` zeroed any rating published as text ("4.95", "358"), which is how
+  most recipe plugins publish it: RecipeTin Eats 0 of 216 captured, My Greek Dish 1 of 131, against
+  NYT 467 of 470. Fixed (91bf529); the count kept is the larger of ratingCount and reviewCount.
+  About 17,000 stored recipes still hold zero and fill in only when re-read. Histograms are captured
+  nowhere. Two faults seen on a real NYT capture: we store "Amanda Hesser" for "Recipe from David
+  Rosengarten, adapted by Amanda Hesser"; and NYT's rating is whole stars, so a "5.0" is rounded.
+  AUTHORS (`input/pipeline/chefs.py`, table `chefs`, shaped to docs/chef-collections.md; editor
+  `forms/chefs.html`, Admin > Corpus > Authors; endpoints `/chefs...`). A recipe belongs to a cook by
+  its author string, compared by ONE rule, `credit_key` (strip + Python casefold; SQLite's NOCASE
+  is ASCII-only and many credits are Greek). Biographies (`intake/chef_bios.py`): sources are the
+  cook's own about/author page, Wikipedia's summary (taken only when plainly about food), and our
+  `domains.story`; one call writes, a second checks every statement, one unsupported statement
+  holds it back. Photos go through the common image path (`coopt_image`, folder `chef-photos`),
+  are used at once and flagged to confirm (curator: "use the photo collected but flag it for
+  confirmation using a filter in the author form search"); generic avatars are refused. NINE cooks
+  seeded (Greek set, top by recipes): 6 biographies shown, Dimitra Khan held for one phrase, Nena
+  Ismyrnoglou and Christoforos Peskias have no source. Editor built, headless-tested at laptop and
+  phone size, then reviewed by an independent agent: 12 findings, all fixed (84d4104), the worst a
+  stale edit form that could release a held biography. SAVING WHILE SIGNED IN is untested in a
+  browser, here and on Places.
+  SEARCH BLOCK (memory `feedback_editor_search_block`). The recipe list's search subform lifted
+  into the shell as `LibraryShell.initSearchBlock` (fields are a draft, the list changes on Search,
+  the button is coloured while unsearched, Clear resets). On Authors and Places. Curator: use it
+  in every A/C/D/V editor by default; dishes, domains, users and the rest "if it works". The recipe
+  form still runs its own copy.
+  THE BOOK'S LAYOUT. Claude Design canvas https://claude.ai/artifact/GxfTAxg9EPXdG39kMCins1
+  (source in the session scratchpad, not in the repo): a dish page (the dish, then its recipes as
+  cards; a card opens in place) at laptop and phone size, with the real Moussaka photo, page
+  captures and site icons. Curator's rulings: rank at the left of the card, recipe title as the
+  heading, author then site beneath as links one size larger, no underlines, a small launch mark
+  on links that leave us, larger images. "Versions" needs a better name; I offered "Takes"; held.
+  BACKUP. The nightly copy to the network drive was a FILE COPY of the live database. On 11-28 and
+  11-29, with dish refreshes writing at 02:00, both copies were malformed, BAILEY was loaded from
+  them, and the morning check called them "ok" because it only opened the file and counted rows.
+  The nights of 11-23, 24, 25 and 27 "failed" on a row-count race and were sound; 11-26 passed.
+  Third fault, known since 11-28: the restore test read the whole dump as one string and the dump
+  passed SQLite's 1 GB limit. FIXED (456abf6): `backup_db.snapshot()` uses SQLite's online backup
+  and a full integrity check; the copy is proved identical by SHA-256 and gets `<file>.verified`;
+  the dump and the restore test use the same snapshot; the restore test reads a statement at a
+  time; training.db and media.db are snapshotted too; `backup_check.py` runs a structure check on
+  the newest copy and names the newest GOOD one in a plain subject line; `bcc_sync_standby.ps1`
+  loads only verified copies. PROVEN BY HAND at 14:25: verified copies of all three on
+  `\\Adam\tbotb\Backups\recipes-db`, "RESTORE OK, 19637 embedding BLOBs intact", 3.7 minutes. An
+  extra verified copy is at `C:\Users\john\bcc-verified-backups\`. NOT YET PROVEN: an unattended
+  02:00 run. UNEXPLAINED: the 11-29 run failed READING THE LIVE database ("malformed"), which
+  passes a full integrity check since.
+  ALERTS IN THE APP (curator: "why aren't you notifying me as soon as i log in"). Alerts were
+  mail-only. Now `input/pipeline/alerts.py` keeps a keyed list of open problems (`system_alerts`;
+  `raise_alert`, `clear_alert`), `GET /alerts/open` answers staff only, and
+  `LibraryShell.showSystemAlerts` puts a red marker over the header on every page; its panel opens
+  by itself once per browser session. Only the backup check raises one so far (key `backup`).
+  MOVE TO BAILEY (memory `project_bcc_move_to_bailey`; `docs/bcc-to-bailey-migration-plan.md` §11
+  has the 13-step sheet). Staying on SQLite. Decisions: prepare now and flip after one clean
+  unattended backup; MARLEY becomes the reverse standby; BCC's tasks on BAILEY run with nobody
+  logged in; one Google Drive login for BCC and DPI. Done: `searchkit` put on GitHub (private),
+  cloned and installed on BAILEY, BAILEY made its owner (MARLEY's push is locked); BAILEY's standby
+  mirrored at about 15:10 and now runs 456abf6 on databases that pass a full integrity check and
+  match MARLEY's counts. Found: the backup drive is not reachable from a logged-off session on
+  BAILEY (no stored password), so its nightly backup would fail as things stand.
+  DPI (memory `reference_bailey_dpi_access`). SSH works as `john@BAILEY`. DPI's own note of 11-17
+  already designs recipe > needs > leaf > products, and our review writer is the "needs" half. Two
+  things are missing on DPI's side: no call an app can use for products, and the service listens
+  on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
+  chosen between a brief for a DPI session and a read-only export run from here.
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,
@@ -13997,45 +14092,47 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-28 (18:45) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-29 (16:00) — SUPERSEDES every earlier START HERE
 
-Newest log entries are the `* **2026-11-28 (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-28 (18:45)", "(18:10)" and "(16:45)"); they are NOT at the end of the file.
+Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
+(search "2026-11-29 (16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
-**State.** Branch `split/enrichment-api`. MARLEY has 31.5 GB; parallel job cap is 6 by count
-(proven five times, lowest free 5.8 GB). No job queued or running (last job id 3782). BCC on MARLEY
-was restarted at 17:37 and runs today's code; localhost:8009 answers, recipes.tbotb.com not checked since. Backup of 15:28 is on
-Z:\Backups\recipes-db (integrity ok) and PREDATES today's catalog changes (4 dishes created, 1
-deleted, 209 display names, 11 chapter moves); take a new one.
+**State.** Branch `split/enrichment-api`, head 666ec4f plus this log. BCC on MARLEY was restarted
+about 15:30 on 11-29 and runs today's code (alerts, authors, places answer on localhost:8009;
+recipes.tbotb.com not checked). MARLEY is still the live machine. No job queued or running (last
+job id 3802). Parallel cap 6 on MARLEY; start BAILEY at 4. A verified backup of 14:25 on 11-29 is
+on the network drive and holds everything through the authors table.
 
-**RESTART OWED: BCC on MARLEY** (bcc_restart.bat) for the /places calls and forms/places.html.
+**First thing next session.** Read the 02:00 block of `backup.log` and the 06:00 block of
+`backup_check.log`: this is the first unattended run of the new backup. If it passed, no alert
+marker shows and the flip to BAILEY can be scheduled. If not, fix it before anything else.
 
-**Open, waiting on the curator.**
-000. REGIONAL DISHES vs US demand: drop the snails (Hohlioi Boubouristoi)? fold Lychnarakia into
-   Kalitsounia? keep adding regions at all, given every regional dish measured under 120 US searches
-   a month (18:45 entry)? 268 place links wait to be accepted in the new Places editor.
-00. EPIRUS: which of the researched dishes to create, and whether to re-tag Galatopita, Kontosouvli,
-   Hortopita, Kreatopita, Trahanas as Epirote (18:10 entry). Then whether to store regions at all.
-0. Greek-site scoring: whether to simulate a per-site page-authority calibration (see the 16:45
-   entry). And the rest of the outside review: five wrong aliases, the Toursi tag, Greek Baked
-   Omelet, the Gyros scope, the smaller merges. The 209 display names are my wording, unread.
-1. Greek set vs US demand: run the search-volume check on the remaining chapters (about 16,000
-   keyword-tool units) and build one keep/drop list? Appetizers held up, seafood did not. Nothing
-   has been dropped.
-2. Recipes 927, 928, 929 (Facebook reels) still carry another reel's picture; the repair waits for
-   a yes. The server-side fix for new captures is live but not tested with a real bookmarklet press.
-3. Tzatziki and Skordalia sit in Sauces while the other dips are in Appetizers; 12 other
-   taste-dependent chapter moves were left alone.
-4. (Done 11-28: Revithia merged; Chicken Souvlaki created.)
+**Waiting on the curator.**
+1. THE FLIP TO BAILEY: the hour. Five steps need the curator at the keyboard (backup-drive
+   password on BAILEY; stop BCC and Cloudflared on MARLEY; the `recipes` tunnel token onto BAILEY;
+   three scheduled tasks on BAILEY; later OpenSSH Server on MARLEY). And the Google Drive change
+   belongs in a DPI session first, or the first nights on BAILEY have no off-site copy.
+2. DPI BRIDGE: a brief for a DPI session, or a read-only export of DPI's leaves run from here.
+3. A name to replace "Versions" in the book ("Takes" offered and held).
+4. Does the shared search block work in use on Authors and Places? Then dishes, domains, users
+   and the other editors get it.
+5. Which Greek speciality ingredients the catalog should carry (or leave it to the DPI bridge).
+6. Authors: confirm or reject the six collected photos; Dimitra Khan's biography is held for one
+   phrase; two Gastronomos cooks have no source. Then run the top hundred cooks?
+7. Recipe reviews: redo the appetizer chapter in the new form? Which sections stay?
+8. From 11-28, still open: 268 place links to accept; Epirus re-tags; Greek-site scoring; the
+   rest of the outside review; the search-volume check on the remaining chapters; recipes 927-929
+   pictures; Tzatziki and Skordalia's chapter.
 
 **Open, mine.**
-1. `backup_db.py --verify` fails with "query string is too large" (one executescript of the whole
-   dump). Make it stream, then find out whether recipes.sql.gz really restores.
-2. Check the 424 dead-link message in the form (server half live since 14:48).
-3. About ten other endpoints still answer 502, which the tunnel replaces with its own page
-   (translation, deep enrich, describe, video lookup).
-4. Video lane: human calibration of the method check (about 10 videos watched) is still owed.
-5. A batch cannot stop itself on an account-level search failure (16 alert emails on 11-27);
-   search_usage has no in-app page.
-6. Master 20370 (mizkan.co.jp) is still in Japanese; the page is gone.
-7. First line of this file reads "the # bcc-state-code" (stray word, there since May); left as is.
+1. Why the 11-29 02:00 run could not read the live database, which is sound.
+2. Re-read ratings on the ~17,000 recipes stored as zero; find which sites show a histogram.
+3. The "adapted by" credit is lost at extraction (seen on NYT).
+4. Biographies get no rewrite after a failed check; alternate Wikipedia spellings are not tried.
+5. Site icons (`domains.logo_url`) are still remote addresses, not copies in our image store.
+6. Saving while signed in is untested in a browser on Authors and Places.
+7. The Postgres ETL does not know `places`, `dish_places`, `chefs`, `recipe_reviews` or
+   `system_alerts`.
+8. Carried from 11-28: the 424 dead-link message; about ten endpoints still answer 502; video
+   method-check calibration; a batch cannot stop itself on an account-level search failure;
+   master 20370 still in Japanese.
