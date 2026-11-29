@@ -70,7 +70,10 @@ def _fake(write_rounds, check_rounds, calls):
 def _entry(n, summary="Peas simmered soft and beaten smooth with olive oil."):
     return {"number": n, "summary": summary, "tradition": "Traditional throughout.", "why_changed": "",
             "our_notes": "Follows our note on skimming.", "wobbles": "", "analytics": "Rated 4.6 from 805.", "sets_apart": "Finished with raw onion.",
-            "key_tools": [{"name": "food mill", "why": "Gives the milled texture."}, {"name": "Laser", "why": "No."}],
+            "key_tools": [{"class_name": "food mills", "from_recipe": "Food Mill", "why": "Gives the milled texture."},
+                          {"class_name": "Dried Oregano", "from_recipe": "saffron", "why": "Not in this recipe."},
+                          {"class_name": "Laser Cutters", "from_recipe": "olive oil", "why": "Not in our catalog."},
+                          {"class_name": "Olive Oil", "from_recipe": "olive oil", "why": "A good one matters raw."}],
             "best_for": "A make-ahead meze.", "hint": "Skim the foam as the peas come up."}
 
 
@@ -195,13 +198,18 @@ def test_a_recipe_with_no_tip_of_its_own_gets_no_hint_and_the_dish_carries_our_n
 def test_only_tools_the_recipe_lists_are_kept_and_our_catalog_names_the_pick():
     c = _conn()
     c.execute("CREATE TABLE products (product_class TEXT, brand TEXT, name TEXT, rank_score REAL, realrank_score REAL)")
+    c.execute("CREATE TABLE product_classes (name TEXT, family TEXT)")
+    c.executemany("INSERT INTO product_classes VALUES (?,?)", [("Food Mills", "equipment"), ("Dried Oregano", "gourmet"),
+                                                               ("Olive Oil", "gourmet"), ("Greek Cookbooks", "books")])
     c.executemany("INSERT INTO products VALUES (?,?,?,?,?)", [("Food Mills", "Acme", "Mill 2", None, 40), ("Food Mills", "Oxo", "Good Mill", None, 90)])
     create = _fake([{"entries": [_entry(1), _entry(2), _entry(3)]}], [{"checks": [_ok(1), _ok(2), _ok(3)]}], [])
     br.review_dish(c, "Fava", create=create, log=lambda *_: None)
     row = br.reviews_for_dish(c, "Fava")["https://s1.com/fava"]
-    assert json.loads(row["key_tools"]) == [{"name": "Food Mill", "product_class": "Food Mills", "why": "Gives the milled texture."}]
+    # kept: in our catalog AND called for by the recipe (equipment or ingredient); the rest dropped
+    assert [(k["name"], k["family"], k["from_recipe"]) for k in json.loads(row["key_tools"])] == [
+        ("Food Mills", "equipment", "Food Mill"), ("Olive Oil", "gourmet", "olive oil")]
     md = br.export_markdown(c, ["Fava"], "x")
-    assert "**Tools worth having.** *Food Mill:* Gives the milled texture. Our pick: Oxo Good Mill." in md
+    assert "**What you may need.** *Food Mills:* Gives the milled texture. Our pick: Oxo Good Mill. *Olive Oil:* A good one matters raw." in md
 
 
 def test_the_numbers_are_given_in_plain_words_and_missing_is_not_zero():

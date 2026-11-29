@@ -50,14 +50,15 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
-METHOD_ID = "book_review_v5"
+METHOD_ID = "book_review_v6"
 WRITE_MODEL = "claude-sonnet-4-6"
 CHECK_MODEL = "claude-sonnet-4-6"
 FIELDS = ("summary", "tradition", "why_changed", "our_notes", "wobbles", "analytics", "sets_apart", "best_for", "hint")
 NUMBERS_OK = ("analytics",)        # the one field that quotes figures; the amount guard skips it
 OPTIONAL = ("why_changed", "our_notes", "wobbles", "analytics", "hint")   # may be empty: nothing changed / no notes / sound / no tip
-STORED = FIELDS + ("key_tools",)   # key_tools = JSON list of {name, product_class, why}; at most _MAX_TOOLS
-_MAX_TOOLS = 2
+STORED = FIELDS + ("key_tools",)   # key_tools = JSON list of {name, product_class, family, from_recipe, why}
+_MAX_TOOLS = 3                     # "what you may need": equipment AND gourmet, the things a cook likely lacks
+NEED_FAMILIES = ("equipment", "gourmet", "alcohol")   # catalog families a single recipe can call for
 _REWRITES = 2                      # rounds of rewrite-and-recheck for entries that fail
 _MAX_RECIPES = 20                 # per call; a dish keeps at most 20
 _MAX_STEP_CHARS = 500
@@ -250,7 +251,41 @@ def dish_reference(conn: sqlite3.Connection, dish: str) -> str:
         text = " ".join(str(x).strip() for x in (n.get(key) or []) if str(x).strip())
         if text:
             out.append(f"{label}: {text}")
+    picks = dish_picks(conn, dish)
+    if picks:
+        out.append("WHAT COOKS OF THIS DISH NEED, as our catalog has it: " + "; ".join(picks))
+    cat = catalog_classes(conn)
+    if cat:
+        by = {}
+        for name, family in cat.values():
+            by.setdefault(family, []).append(name)
+        out.append("OUR CATALOG (the only things 'key_tools' may name, by exact class name):\n" + "\n".join(
+            f"  {family}: {', '.join(sorted(names))}" for family, names in sorted(by.items())))
     return "\n".join(out)
+
+
+def catalog_classes(conn: sqlite3.Connection) -> dict:
+    """{class name, casefolded: (name, family)} for the product classes a recipe can
+    call for. The catalog is the grounding for "what you may need": only something
+    we rank and can point a reader to is ever suggested (docs/dish-product-matching.md:
+    classes are sellable things, and the money join is never free text)."""
+    try:
+        rows = conn.execute(f"SELECT name, family FROM product_classes WHERE family IN ({', '.join('?' * len(NEED_FAMILIES))})",
+                            NEED_FAMILIES).fetchall()
+    except sqlite3.Error:
+        return {}
+    return {str(n).casefold(): (n, f) for n, f in rows if n}
+
+
+def dish_picks(conn: sqlite3.Connection, dish: str) -> list[str]:
+    """The curator-reviewed product classes for this dish (dish_product_classes), as
+    hints: 'class (why)'. Approved ones first; rejected ones never."""
+    try:
+        rows = conn.execute("SELECT class_name, route, status, rationale FROM dish_product_classes WHERE dish_name = ? "
+                            "AND status IN ('approved', 'proposed') ORDER BY status = 'approved' DESC, tier, sort", (dish,)).fetchall()
+    except sqlite3.Error:
+        return []
+    return [f"{c} ({'approved' if s == 'approved' else 'proposed'}; {str(r or '').strip()[:160]})" for c, _, s, r in rows[:12]]
 
 
 def _recipe_block(n: int, r: dict) -> str:
@@ -324,11 +359,12 @@ _ENTRY = {"type": "object", "properties": {
     "our_notes": {"type": "string", "description": "One or two sentences: which of OUR NOTES for this dish (tips, what it turns on, where it goes wrong) this recipe follows, and which it skips or risks. Empty string if the reference holds no notes."},
     "wobbles": {"type": "string", "description": "WHERE IT WOBBLES. One or two sentences: the weak point or risk in this version as written, judged from the recipe and from where our notes say the dish goes wrong. Empty string if it is sound."},
     "analytics": {"type": "string", "description": "THE ANALYTICS. Two or three sentences reading THE NUMBERS WE HOLD for this recipe: what they say, what they do not, and anything odd. Quote figures exactly as given."},
-    "key_tools": {"type": "array", "maxItems": 2, "description": "At most two pieces of equipment that make a real difference to THIS recipe. Usually one or none. Empty list if nothing qualifies.", "items": {
+    "key_tools": {"type": "array", "maxItems": 3, "description": "WHAT YOU MAY NEED. Up to three things this recipe calls for that a home cook most likely does NOT already have: equipment or a speciality ingredient. Fewer is fine; empty if nothing qualifies.", "items": {
         "type": "object", "properties": {
-            "name": {"type": "string", "description": "Copied exactly from this recipe's EQUIPMENT IT USES list."},
-            "why": {"type": "string", "description": "One short sentence: what this tool does for this recipe."}},
-        "required": ["name", "why"]}},
+            "class_name": {"type": "string", "description": "Copied exactly from OUR CATALOG in the reference."},
+            "from_recipe": {"type": "string", "description": "The ingredient or equipment item in THIS recipe that calls for it, copied from the recipe."},
+            "why": {"type": "string", "description": "One short sentence: what it does for this recipe, and why a cook may not have it."}},
+        "required": ["class_name", "from_recipe", "why"]}},
     "sets_apart": {"type": "string", "description": "One sentence: one thing this version does that most of the others given do not."},
     "best_for": {"type": "string", "description": "A short phrase: the cook or the occasion it suits."},
     "hint": {"type": "string", "description": "The cook's own tip: one sentence passing on advice the recipe itself gives. Empty string if it gives none."}},
@@ -385,11 +421,16 @@ _WRITE_SYSTEM = (
     "page on a giant site is being carried by the masthead. Compare with the other recipes' numbers where it "
     "tells the reader something. Say plainly when there is no readers' rating; do not treat missing as bad. Do "
     "not name any data supplier. Empty only if no numbers are held at all.\n"
-    "- key_tools: the equipment that is genuinely worth having for THIS recipe: the tool the result depends on "
-    "(a food mill for a milled purée, a heavy pan for frying cheese, a thermometer for deep frying). Choose ONLY "
-    "from the recipe's EQUIPMENT IT USES list and copy the name exactly. Bowls, spoons, knives, paper towels, "
-    "ordinary pots and the like do NOT qualify unless the recipe truly turns on them. Most recipes have one such "
-    "tool or none; an empty list is the right answer when nothing stands out. Never name a brand.\n"
+    "- key_tools: WHAT YOU MAY NEED. The up to three things this recipe calls for that a home cook is most likely "
+    "NOT to have in the kitchen already, most-likely-missing first. It may be equipment (a food mill, a "
+    "mandoline, a deep casserole of the right size) or a speciality ingredient (a particular spice, cheese, "
+    "vinegar, paste or spirit). Rules: (a) name ONLY a class from OUR CATALOG in the reference, by its exact "
+    "name; if the thing the recipe needs is not in the catalog, leave it out. (b) It must be called for by "
+    "THIS recipe: give the ingredient or equipment line it comes from. (c) Skip what every kitchen has: salt, "
+    "pepper, everyday oil, flour, sugar, bowls, spoons, knives, ordinary pots and pans, paper towels. (d) The "
+    "catalog's own notes on what cooks of this dish need are a guide, not a list to copy: a recipe that does "
+    "not use the item does not get it. (e) Never name a brand. An empty list is right when the recipe needs "
+    "nothing unusual.\n"
     "- sets_apart: look through ALL the other recipes first. It must be true of this recipe and of few of the "
     "others, and no two recipes should get the same point. Avoid 'the only' unless you have checked every other "
     "recipe; 'unusually here' is safer. If nothing sets it apart, say it is a straightforward, dependable version.\n"
@@ -406,19 +447,32 @@ def _call(create, **kw):
     return next((b.input for b in resp.content if getattr(b, "type", None) == "tool_use"), None) or {}
 
 
-def _own_tools(recipe: dict, picked) -> list[dict]:
-    """The picked tools that are really on this recipe's equipment list, with the
-    product class extraction stamped on them. A tool the recipe does not list is
-    dropped: the book recommends only what the cook actually used."""
-    listed = {q["name"].casefold(): q for q in recipe.get("equipment") or []}
+def _own_tools(recipe: dict, picked, catalog: Optional[dict] = None) -> list[dict]:
+    """The picks that stand up: the class is in OUR catalog, and the recipe line it
+    is said to come from is really in this recipe (an equipment item or an
+    ingredient). Anything else is dropped: the book suggests only what we rank and
+    only what this cook actually used. With no catalog given (older callers), a pick
+    must be one of the recipe's own equipment items."""
+    equipment = {q["name"].casefold(): q for q in recipe.get("equipment") or []}
+    lines = [s.casefold() for s in (recipe.get("ingredients") or [])] + list(equipment)
     out = []
     for k in picked if isinstance(picked, list) else []:
         if not isinstance(k, dict):
             continue
-        q = listed.get(str(k.get("name") or "").strip().casefold())
         why = str(k.get("why") or "").strip()
-        if q and why and all(q["name"] != o["name"] for o in out):
-            out.append({"name": q["name"], "product_class": q["product_class"], "why": why})
+        src = str(k.get("from_recipe") or k.get("name") or "").strip()
+        if not why or not src:
+            continue
+        if catalog is None:
+            q = equipment.get(src.casefold())
+            row = {"name": q["name"], "product_class": q["product_class"], "family": "equipment"} if q else None
+        else:
+            hit = catalog.get(str(k.get("class_name") or "").strip().casefold())
+            s = src.casefold()
+            in_recipe = any(s in line or line in s for line in lines if len(line) > 2)
+            row = {"name": hit[0], "product_class": hit[0], "family": hit[1]} if hit and in_recipe else None
+        if row and all(row["name"] != o["name"] for o in out):
+            out.append(dict(row, from_recipe=src, why=why))
     return out[:_MAX_TOOLS]
 
 
@@ -430,7 +484,8 @@ def _tools(entry: dict) -> list[dict]:
 
 
 def write_entries(dish_label: str, about: str, recipes: list[dict], *, create: Callable[..., Any],
-                  redo: Optional[dict] = None, log: Callable[[str], None] = print) -> dict:
+                  redo: Optional[dict] = None, log: Callable[[str], None] = print,
+                  catalog: Optional[dict] = None) -> dict:
     """-> {number: {summary, sets_apart, best_for, hint}}. `redo` = {number: note}
     asks for only those entries again, with why each failed."""
     user = (f"DISH: {dish_label}\n\nREFERENCE FOR THE DISH\n{about or '(nothing held)'}\n\nTHE RECIPES\n\n"
@@ -456,7 +511,7 @@ def write_entries(dish_label: str, about: str, recipes: list[dict], *, create: C
             continue
         if 1 <= n <= len(recipes) and all(str(e.get(f) or "").strip() for f in FIELDS if f not in OPTIONAL):
             out[n] = {f: str(e.get(f) or "").strip() for f in FIELDS}
-            out[n]["key_tools"] = json.dumps(_own_tools(recipes[n - 1], e.get("key_tools")), ensure_ascii=False)
+            out[n]["key_tools"] = json.dumps(_own_tools(recipes[n - 1], e.get("key_tools"), catalog), ensure_ascii=False)
     return out
 
 
@@ -474,7 +529,7 @@ _CHECK_TOOL = {"name": "report_checks", "description": "The check of each review
                        "notes_wrong": {"type": "boolean", "description": "FAULT: the our-notes sentence says the recipe follows or skips one of our notes when the recipe shows the opposite, or cites a note the reference does not hold."},
                        "wobble_wrong": {"type": "boolean", "description": "FAULT: where-it-wobbles rests on something the recipe does not do or say, or blames it for a step it actually takes."},
                        "analytics_wrong": {"type": "boolean", "description": "FAULT: the analytics misquotes a figure, uses one not in THE NUMBERS WE HOLD, or draws a conclusion the figures contradict."},
-                       "tool_wrong": {"type": "boolean", "description": "FAULT: a key tool is not used by this recipe as the reason claims."},
+                       "tool_wrong": {"type": "boolean", "description": "FAULT: something under what-you-may-need is not called for by this recipe, or its reason describes a use the recipe does not make of it."},
                        "apart_claim_false": {"type": "boolean", "description": "FAULT: the sets-apart claim is untrue of this recipe, is shared by several other recipes, or repeats another entry's claim."},
                        "best_for_wrong": {"type": "boolean", "description": "FAULT: the best-for phrase contradicts the recipe as written."},
                        "hint_wrong": {"type": "boolean", "description": "FAULT: the hint's advice is not in this recipe, contradicts it, or carries a reason that is wrong."},
@@ -516,8 +571,9 @@ _CHECK_SYSTEM = (
     "there at all; or the captured comment sample is presented as the site's full ratings; or a conclusion is "
     "contradicted by the figures (calls a rating well supported on a handful of votes, says it out-performs its "
     "site when the figure is below). Interpretation that fits the figures is not a fault.\n"
-    "- tool_wrong: a key tool's reason describes a use the recipe does not make of it. Do not fault the choice "
-    "of tool itself.\n"
+    "- tool_wrong: an item under what-you-may-need is not called for by this recipe at all, or its reason "
+    "describes a use the recipe does not make of it. Do not fault the choice among things the recipe does use, "
+    "nor the judgement that a cook may lack it.\n"
     "- apart_claim_false: the sets-apart sentence is untrue of this recipe; or three or more of the other "
     "recipes do the same; or another entry in ALL SETS-APART CLAIMS makes essentially the same claim; or it says "
     "'only' and another recipe does it too.\n"
@@ -563,7 +619,7 @@ def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create
                 f"our notes: {entries[n]['our_notes'] or '(none)'}\n"
                 f"where it wobbles: {entries[n]['wobbles'] or '(nothing)'}\n"
                 f"the analytics: {entries[n]['analytics'] or '(none)'}\n"
-                f"key tools: {'; '.join(k['name'] + ': ' + k['why'] for k in _tools(entries[n])) or '(none)'}\n"
+                f"what you may need: {'; '.join(k['name'] + ' (for: ' + str(k.get('from_recipe') or '') + '): ' + k['why'] for k in _tools(entries[n])) or '(none)'}\n"
                 f"sets apart: {entries[n]['sets_apart']}\n"
                 f"best for: {entries[n]['best_for']}\nhint: {entries[n]['hint'] or '(none)'}" for n in sorted(ask)))
     try:
@@ -639,11 +695,12 @@ def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False, onl
     # Every recipe is always SHOWN to both calls (the comparison needs them); only
     # the entries in `todo` are written.
     about = dish_reference(conn, dish) or (about or "")
+    catalog = catalog_classes(conn) or None
     def _write(nums, notes=None):
         if len(nums) == len(recipes) and not notes:
-            got = write_entries(label, about, recipes, create=create, log=log)
+            got = write_entries(label, about, recipes, create=create, log=log, catalog=catalog)
         else:
-            got = write_entries(label, about, recipes, create=create, log=log,
+            got = write_entries(label, about, recipes, create=create, log=log, catalog=catalog,
                                 redo={n: (notes or {}).get(n, "to be written") for n in nums})
         return {n: e for n, e in got.items() if n in nums}
 
@@ -801,7 +858,7 @@ def export_markdown(conn: sqlite3.Connection, names: list[str], title: str) -> s
                 out += [f"**The analytics.** {v['analytics']}", ""]
             tools = _tools(v)
             if tools:
-                out += ["**Tools worth having.** " + " ".join(
+                out += ["**What you may need.** " + " ".join(
                     f"*{k['name']}:* {k['why']}" + _our_pick(conn, k.get("product_class")) for k in tools), ""]
             out += [f"**What sets it apart.** {v['sets_apart']}", "",
                     f"**Best for.** {v['best_for']}", ""]
