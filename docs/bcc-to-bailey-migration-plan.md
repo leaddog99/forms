@@ -459,3 +459,70 @@ is either a nightly `pg_restore` on the standby host or streaming replication
    port branch (§6.4) → backup chain (§8) → engine cut-over (§6.6).
 6. Re-embed to 3-large in `bcc_test`, re-calibrate (d), then `bcc` (§7).
 7. Paper: DR doc §7, playbook, memory rule, state log (n).
+
+---
+
+## 11. Update 2026-11-29: decisions taken, what changed since the draft, and the sheet for the day
+
+The curator asked on 2026-11-29 to proceed with the move, staying on SQLite ("we'd leave
+the dbms as sqlite for now"). Sections 6 and 7 (PostgreSQL, the larger embeddings) are
+not part of this move.
+
+### Decisions (curator, 2026-11-29)
+
+| Item | Decision |
+|---|---|
+| When | **Prepare now, flip later.** The flip waits until the new nightly backup has run cleanly on its own at least once. |
+| e. MARLEY after the week | **Reverse standby.** Needs OpenSSH Server on MARLEY (the curator installs it) and a `marley:` remote on BAILEY. |
+| f. Scheduled jobs on BAILEY | **Run without anyone logged in.** No auto-login. Captures needing a visible browser need the curator logged in at BAILEY. |
+| o. Google Drive login | **One login for both apps**: DPI moves onto BCC's own Google sign-in under the one `[gdrive]`. This touches DPI's backup, so it is done in a DPI session on BAILEY, not from here. |
+| r. Backup time | 01:30, clear of DPI's 02:30 (the plan's recommendation; not separately confirmed). |
+
+### What changed since the 11-10 draft
+
+- **Never start from the nightly file.** Step 4.2 and 4.3 assumed the newest file on the
+  network drive was good. On 11-28 and 11-29 it was a torn copy of the live database, and
+  BAILEY was loaded from it. Since commit 456abf6 the backup snapshots with SQLite's online
+  backup, proves each copy identical by checksum and writes `<file>.verified`; the mirror
+  loads only a verified copy and stops if there is none. Step 4.4 gains a line: run
+  `PRAGMA integrity_check` on BAILEY's `recipes.db` before the tunnel is flipped.
+- **The search kit** (`searchkit`, created 11-21) is now on GitHub (private), cloned on
+  BAILEY, installed into BCC's Python there, and owned by BAILEY like the other kits.
+- **The backup-drive password is not stored on BAILEY.** Checked over SSH: `\Adam\tbotb`
+  is not reachable from a non-interactive session there and `cmdkey /list` has no entry.
+  Item q is therefore required, not optional: without it the nightly backup on BAILEY fails.
+- **Parallel dish refreshes:** start at four at once on BAILEY (13.6 GB free of 32 GB with
+  f2n, mbg, DPI and PostgreSQL running), not MARLEY's six, and measure.
+- **The page cache** (`page_cache.db`, 491 MB) is not on BAILEY; carry it on the day.
+- **In-app alerts:** a failed backup now shows as a red marker on every admin page. After
+  the flip the 06:00 check runs on BAILEY and writes to BAILEY's database, so the marker
+  follows the live machine with no change.
+- **"Restart BCC"** means `bcc_restart.bat` on BAILEY from the flip onward (item n).
+
+### The sheet for the day
+
+Who does each step: **C** = the curator at the keyboard (needs an admin prompt, a password
+or a token), **A** = the assistant over SSH.
+
+| # | Step | Who |
+|---|---|---|
+| 1 | Confirm nothing is running: no jobs on MARLEY, last night's backup verified, no alert marker showing. | A |
+| 2 | Store the backup-drive password on BAILEY, logged in as john: `cmdkey /add:Adam /user:<user> /pass:<password>`. | C |
+| 3 | Freeze MARLEY: disable its three BCC tasks, stop the BCC service and set it Disabled (elevated). | C |
+| 4 | Final verified backup on MARLEY: `python backup_db.py --verify --dest \Adam\tbotb\Backups\recipes-db`; wait for RESTORE OK. | A |
+| 5 | Final mirror to BAILEY with databases: `.\bcc_sync_standby.ps1 -Standby BAILEY -WithDbs`; then copy `page_cache.db`, `generated\` and `input\` once more. | A |
+| 6 | Compare: integrity check on BAILEY's `recipes.db`; row counts equal on both machines; the §4.4 proof list on BAILEY. | A |
+| 7 | Edit `bcc_backup_scheduled.bat` on BAILEY so it no longer mirrors to `bailey:` (itself). | A |
+| 8 | Flip the tunnel: stop and disable Cloudflared on MARLEY; on BAILEY reinstall it with the `recipes` tunnel token from Cloudflare (Zero Trust, Networks, Tunnels, recipes, Configure). Elevated on both. | C |
+| 9 | Confirm `https://recipes.tbotb.com` is served by BAILEY, by content and process id, not by a 200 alone. | A |
+| 10 | Create the three BCC tasks on BAILEY to run whether or not john is logged in (needs john's password once): backup 01:30, check 06:00, dish schedule hourly. Delete `BCC-Drill`. | C |
+| 11 | Run the backup task once by hand with john logged off; read `backup.log` for RESTORE OK, the network-drive copies and the cloud step. | C then A |
+| 12 | Set the parallel cap to four; run one dish refresh by name. | A |
+| 13 | Next morning: no alert marker, the hourly schedule ran. Then the paperwork: disaster-recovery notes, memory rule, state log. | A |
+
+Rollback during the first day or two: stop Cloudflared on BAILEY, start it and BCC on MARLEY,
+re-enable MARLEY's tasks, and copy back by hand anything saved on BAILEY in between.
+
+Separate from the day, in a DPI session on BAILEY: move DPI's backup onto the shared Google
+sign-in. Until then BCC's off-site copy from BAILEY has no working remote of its own, so
+step 11's cloud line will fail unless this is done first.
