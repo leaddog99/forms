@@ -655,8 +655,8 @@ def _our_pick(conn: sqlite3.Connection, product_class: Optional[str]) -> str:
     if not product_class:
         return ""
     try:
-        row = conn.execute("SELECT brand, name FROM products WHERE product_class = ? AND rank_score IS NOT NULL "
-                           "ORDER BY rank_score DESC LIMIT 1", (product_class,)).fetchone()
+        row = conn.execute("SELECT brand, name FROM products WHERE product_class = ? AND COALESCE(rank_score, realrank_score) IS NOT NULL "
+                           "ORDER BY COALESCE(rank_score, realrank_score) DESC LIMIT 1", (product_class,)).fetchone()
     except Exception:
         row = None
     if not row:

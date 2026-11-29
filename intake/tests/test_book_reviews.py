@@ -194,8 +194,8 @@ def test_a_recipe_with_no_tip_of_its_own_gets_no_hint_and_the_dish_carries_our_n
 
 def test_only_tools_the_recipe_lists_are_kept_and_our_catalog_names_the_pick():
     c = _conn()
-    c.execute("CREATE TABLE products (product_class TEXT, brand TEXT, name TEXT, rank_score REAL)")
-    c.executemany("INSERT INTO products VALUES (?,?,?,?)", [("Food Mills", "Acme", "Mill 2", 0.4), ("Food Mills", "Oxo", "Good Mill", 0.9)])
+    c.execute("CREATE TABLE products (product_class TEXT, brand TEXT, name TEXT, rank_score REAL, realrank_score REAL)")
+    c.executemany("INSERT INTO products VALUES (?,?,?,?,?)", [("Food Mills", "Acme", "Mill 2", None, 40), ("Food Mills", "Oxo", "Good Mill", None, 90)])
     create = _fake([{"entries": [_entry(1), _entry(2), _entry(3)]}], [{"checks": [_ok(1), _ok(2), _ok(3)]}], [])
     br.review_dish(c, "Fava", create=create, log=lambda *_: None)
     row = br.reviews_for_dish(c, "Fava")["https://s1.com/fava"]

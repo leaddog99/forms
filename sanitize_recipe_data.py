@@ -194,8 +194,31 @@ def sanitize_recipe_data(data: dict) -> dict:
     # NYT and others ship `ratingCount` instead of `reviewCount`. Map it over
     # before the validity check so we keep the real number instead of zeroing.
     raw_rating = sanitized.get("aggregateRating")
-    if isinstance(raw_rating, dict) and "reviewCount" not in raw_rating and "ratingCount" in raw_rating:
-        raw_rating["reviewCount"] = raw_rating["ratingCount"]
+    if isinstance(raw_rating, dict):
+        # Most recipe plugins publish the rating as STRINGS ("4.95", "358"). The
+        # validity check below wants numbers, so an unconverted string rating was
+        # zeroed: RecipeTin Eats 0 of 216, My Greek Dish 1 of 131 (found 2026-11-29).
+        def _num(v, kind):
+            if isinstance(v, bool):
+                return None
+            if isinstance(v, (int, float)):
+                return kind(v)
+            try:
+                return kind(float(str(v).strip().replace(",", "")))
+            except (TypeError, ValueError):
+                return None
+        value = _num(raw_rating.get("ratingValue"), float)
+        # ratingCount = people who gave stars; reviewCount = written reviews. A page
+        # may carry both (358 and 15). The count that belongs beside the star value
+        # is how many rated, so keep the larger.
+        counts = [c for c in (_num(raw_rating.get("ratingCount"), int), _num(raw_rating.get("reviewCount"), int))
+                  if c is not None]
+        if value is not None:
+            raw_rating["ratingValue"] = value
+        if counts:
+            raw_rating["reviewCount"] = max(counts)
+        if not raw_rating.get("@type"):
+            raw_rating["@type"] = "AggregateRating"
     if not is_valid_aggregate_rating(sanitized.get("aggregateRating")):
         sanitized["aggregateRating"] = {"@type": "AggregateRating", "ratingValue": 0, "reviewCount": 0}
 
