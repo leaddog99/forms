@@ -13,12 +13,14 @@ How one dish is reviewed:
      can say what that version does that the others do not. Rules in the prompt: own
      words; no quantities, temperatures or times; no order of work; nothing the
      recipe text does not support.
-  2. LEAK GUARD (code). An entry containing a number, or a counted amount ("two
-     eggs", "a cup of"), fails without asking a model.
+  2. GUARDS (code). An entry containing a number or a counted amount ("two eggs",
+     "a cup of"), one over its word limit, or one claiming to be "the only" version
+     fails without asking a model.
   3. CHECK. A SEPARATE model call reads each entry against its recipe and looks for
-     four faults: a statement the recipe does not support; an entry that reads as
-     the method; a "sets it apart" claim that is untrue or widely shared; a "best
-     for" that contradicts the recipe. A second opinion, like the video method check.
+     five faults: a statement the recipe does not support; a summary that follows
+     the method in order; a "sets it apart" claim that is untrue, widely shared or
+     repeated by another entry; a "best for" that contradicts the recipe; a hint
+     whose advice or reasoning the recipe does not itself give. A second opinion, like the video method check.
   4. One REWRITE of the entries that failed, with the checker's notes; then checked
      again. An entry that still fails is stored as `needs_review` and is not shown.
 
@@ -40,7 +42,7 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
-METHOD_ID = "book_review_v1"
+METHOD_ID = "book_review_v2"
 WRITE_MODEL = "claude-sonnet-4-6"
 CHECK_MODEL = "claude-sonnet-4-6"
 FIELDS = ("summary", "sets_apart", "best_for", "hint")
@@ -88,6 +90,8 @@ def _author(d: dict) -> str:
     name = str(name or "").strip()
     if not name:
         name = str(((d.get("_source") or {}).get("author")) or "").strip()
+    if name.lower().startswith(("http://", "https://", "www.")):
+        return ""                                  # some sites store a Facebook link here
     return name
 
 
@@ -167,7 +171,7 @@ _LEAKS = (
     (re.compile(rf"\b{_NUM_WORDS}(?:\s+(?:whole|large|small|medium|extra))?\s+{_COUNTED}\b", re.I), "a count"),
 )
 # "a pinch of", "a day ahead" and the like are ways of speaking, not amounts to cook from.
-_LEAK_OK = re.compile(r"\b(?:a|an)\s+(?:pinch|day|couple|can|second)\b|\bday(?:s)?\s+(?:ahead|before)\b|\btwo\s+(?:halves|layers?)\b|\bone\s+(?:layer|piece)\b", re.I)
+_LEAK_OK = re.compile(r"\b(?:a|an)\s+(?:pinch|day|couple|can|second|jar|tin|sheet)\b|\bday(?:s)?\s+(?:ahead|before)\b|\btwo\s+(?:halves|layers?)\b|\bone\s+(?:layer|piece|slice)\b", re.I)
 
 
 def leak(text: str, names: tuple = ()) -> Optional[str]:
@@ -186,14 +190,36 @@ def leak(text: str, names: tuple = ()) -> Optional[str]:
     return None
 
 
+# ----------------------------------------------------------------- style guard
+
+WORD_LIMITS = {"summary": 40, "sets_apart": 32, "best_for": 14, "hint": 30}
+_ABSOLUTE = re.compile(r"\b(?:the only|only (?:version|recipe|one)|no other|none of the other|unique|uniquely|"
+                       r"unlike any|alone among|nowhere else)\b", re.I)
+
+
+def style_fault(entry: dict) -> Optional[str]:
+    """Why an entry breaks the house form, or None: too long, or an absolute claim
+    ("the only version") that one overlooked recipe would make false."""
+    for f, limit in WORD_LIMITS.items():
+        n = len((entry.get(f) or "").split())
+        if n > limit:
+            return f"'{f.replace('_', ' ')}' is {n} words; the limit is {limit}. Cut it, do not cram"
+    for f in FIELDS:
+        m = _ABSOLUTE.search(entry.get(f) or "")
+        if m:
+            return (f"it says {m.group(0)!r}; never claim a version is the only one. "
+                    "Say 'unusually here' or 'unlike most versions here'")
+    return None
+
+
 # --------------------------------------------------------------------- writing
 
 _ENTRY = {"type": "object", "properties": {
     "number": {"type": "integer"},
-    "summary": {"type": "string", "description": "Two sentences in our own words: what this version is, and the choices that characterise it."},
-    "sets_apart": {"type": "string", "description": "One sentence: something this version does that most of the others given do not."},
-    "best_for": {"type": "string", "description": "A short phrase: the cook or the occasion it suits."},
-    "hint": {"type": "string", "description": "One sentence of practical advice for someone about to cook it, drawn from the recipe."}},
+    "summary": {"type": "string", "description": "ONE sentence, at most 35 words: what kind of version this is and the two or three choices that define it. Not the method."},
+    "sets_apart": {"type": "string", "description": "ONE sentence, at most 28 words: one thing this version does that most of the others given do not."},
+    "best_for": {"type": "string", "description": "A phrase of at most 12 words: the cook or the occasion it suits."},
+    "hint": {"type": "string", "description": "ONE sentence, at most 25 words: a piece of advice the recipe itself gives, in our words."}},
     "required": ["number", "summary", "sets_apart", "best_for", "hint"]}
 _WRITE_TOOL = {"name": "report_entries", "description": "The review entries for these recipes.",
                "input_schema": {"type": "object", "properties": {"entries": {"type": "array", "items": _ENTRY}},
@@ -203,26 +229,32 @@ _WRITE_SYSTEM = (
     "You write review entries for a cookbook that NEVER reprints a recipe. It describes and compares the best "
     "published versions of a dish and sends the reader to the cook's own page for the recipe. You are given "
     "several recipes for ONE dish and write one entry for each, in your own words.\n\n"
-    "WHAT AN ENTRY IS FOR. A reader choosing between these versions should learn what each cook CHOSE to do and "
-    "why it matters to the result. An entry is a review, not instructions.\n\n"
+    "WHAT AN ENTRY IS FOR. A reader choosing between these versions should learn, at a glance, what kind of "
+    "version each is and the choice that makes it different. An entry is a short review, not instructions and "
+    "not a précis of the method. Short is the point: a reader will scan several of these under one dish.\n\n"
     "HARD RULES.\n"
     "1. Our own words. Never lift a phrase from the recipe.\n"
-    "2. No numbers of any kind and no amounts: no quantities, counts of ingredients, temperatures, times or "
-    "durations (not even the total time), no pan sizes, no yields. Write 'a little', 'generous', 'long', "
-    "'briefly' if size matters.\n"
-    "3. No order of work. Do not narrate the method (first... then... once...). Name choices, not steps: "
-    "'the eggplant is roasted rather than fried' is a choice; 'roast the eggplant, then layer it' is a method.\n"
-    "4. Only what the recipe text supports. Nothing about the cook's life, the dish's history, or how it tastes "
-    "unless the recipe says so.\n"
-    "5. 'sets_apart' must be true of THIS recipe and NOT of most of the others you were given. Before you write "
-    "it, look through the other recipes for the same thing. Never write 'the only version', 'unique' or 'no other "
-    "version': say 'unusually here' or 'unlike most versions here'. Get the detail exactly right: which "
-    "ingredient goes into which component, and whether something is in the dish or served beside it. If nothing "
-    "sets a version apart, say plainly that it is a straightforward version and what makes it dependable.\n"
-    "6. 'best_for' must fit the recipe as written: do not call a long or involved recipe quick or weeknight.\n"
-    "7. Plain, specific, confident prose. No hype (best, ultimate, perfect, delicious, amazing, authentic as "
-    "praise). Name the cook when one is stated; otherwise the site. No exclamation marks.\n"
-    "8. 'hint' is advice the recipe itself supports, phrased without amounts or times.")
+    "2. No numbers and no amounts of any kind: no quantities, counts, temperatures, times or durations, pan "
+    "sizes or yields.\n"
+    "3. No order of work. The summary must NOT follow the cooking from one stage to the next. Do not use "
+    "'before', 'then', 'after', 'once', 'until', 'finally' to chain stages. State the kind of version and its "
+    "defining choices as facts about the dish: 'A spare version with no garlic or lemon in the purée, rich in "
+    "olive oil' is right; 'oil goes in during cooking, then more at blending, and the peas are simmered until "
+    "thick before being processed' is a method and is wrong.\n"
+    "4. Only what the recipe text supports. Get each detail exactly right: which ingredient goes into which "
+    "component, whether something is in the dish or served beside it, whether it is optional. If you are not "
+    "sure of a detail, leave it out.\n"
+    "5. 'sets_apart': first look through ALL the other recipes for the same thing. It must be true of this "
+    "recipe and of few of the others. Never write 'the only', 'no other', 'unique' or the like; write 'unusually "
+    "here' or 'unlike most versions here'. Do not give two recipes the same sets-apart point. If nothing sets a "
+    "version apart, say it is a straightforward version and what makes it dependable.\n"
+    "6. 'best_for' must fit the recipe as written: never call a long or involved recipe quick or weeknight.\n"
+    "7. 'hint' passes on advice THE RECIPE ITSELF GIVES (a warning, a tip, a note), in our words. Do not add "
+    "advice of your own, and do not add a reason or explanation the recipe does not state. If the recipe gives "
+    "no advice, point to the choice in it that most needs care, without inventing why.\n"
+    "8. Plain, specific, confident prose. No hype (best, ultimate, perfect, delicious, amazing). Name the cook "
+    "when one is stated, otherwise the site, once, in the summary. No exclamation marks.\n"
+    "9. Keep to the length given for each field. One sentence each.")
 
 
 def _call(create, **kw):
@@ -266,12 +298,14 @@ _CHECK_TOOL = {"name": "report_checks", "description": "The check of each review
                    "type": "object", "properties": {
                        "number": {"type": "integer"},
                        "reasoning": {"type": "string", "description": "Work through the entry's statements against the recipe, briefly, BEFORE answering."},
-                       "wrong_statement": {"type": "boolean", "description": "FAULT: the entry states something this recipe's text contradicts or does not support."},
-                       "reads_as_method": {"type": "boolean", "description": "FAULT: the entry walks through the method in order, so that someone could cook from it."},
-                       "apart_claim_false": {"type": "boolean", "description": "FAULT: the sets-apart claim is untrue of this recipe, or is shared by many of the other recipes."},
+                       "wrong_statement": {"type": "boolean", "description": "FAULT: the summary or sets-apart states something this recipe's text contradicts or does not support."},
+                       "reads_as_method": {"type": "boolean", "description": "FAULT: the summary follows the cooking through two or more stages in order."},
+                       "apart_claim_false": {"type": "boolean", "description": "FAULT: the sets-apart claim is untrue of this recipe, is shared by several other recipes, or repeats another entry's claim."},
                        "best_for_wrong": {"type": "boolean", "description": "FAULT: the best-for phrase contradicts the recipe as written."},
+                       "hint_not_from_recipe": {"type": "boolean", "description": "FAULT: the hint gives advice, or a reason for it, that this recipe does not itself state."},
                        "note": {"type": "string", "description": "When any fault is true: quote the statement at fault and say what the recipe actually does, in one or two sentences. Empty when there is no fault."}},
-                   "required": ["number", "reasoning", "wrong_statement", "reads_as_method", "apart_claim_false", "best_for_wrong", "note"]}}},
+                   "required": ["number", "reasoning", "wrong_statement", "reads_as_method", "apart_claim_false",
+                                "best_for_wrong", "hint_not_from_recipe", "note"]}}},
                    "required": ["checks"]}}
 
 _CHECK_SYSTEM = (
@@ -281,22 +315,27 @@ _CHECK_SYSTEM = (
     "about a named cook's recipe is worse than a dull entry. But do not invent faults: an entry that is accurate "
     "and reads as a review has NO fault, and every flag is then false.\n\n"
     "Each flag is a FAULT; true means something is wrong. Reason first, then answer.\n"
-    "- wrong_statement: true if any statement of fact in the entry (an ingredient named, a technique, which "
-    "component something goes into, what is or is not included) is contradicted by or absent from that recipe. "
-    "A fair paraphrase is not a fault.\n"
-    "- reads_as_method: true ONLY if the entry narrates the steps in order or gives enough to cook the dish "
-    "without the recipe. Naming the cook's choices, ingredients and techniques is what a review does and is NOT "
-    "a fault. Most entries should be false here.\n"
-    "- apart_claim_false: true if the sets-apart sentence is untrue of this recipe, or if about a third or more "
-    "of the other recipes shown do the same thing, or if it says 'only'/'unique' and any other recipe does it.\n"
+    "- wrong_statement: true if any statement of fact in the summary or sets-apart (an ingredient named, a "
+    "technique, which component something goes into, what is or is not included, what is optional) is "
+    "contradicted by or absent from that recipe. A fair paraphrase is not a fault.\n"
+    "- reads_as_method: true if the summary walks through the cooking in order across two or more stages (this "
+    "is cooked, then that is added, then it is blended), so that it works as a condensed method. Naming the "
+    "cook's choices, ingredients and techniques as facts about the version is what a review does and is NOT a "
+    "fault.\n"
+    "- apart_claim_false: true if the sets-apart sentence is untrue of this recipe; or if three or more of the "
+    "other recipes shown do the same thing; or if another entry in the list of ALL SETS-APART CLAIMS makes "
+    "essentially the same claim (then neither is distinctive: fault both).\n"
     "- best_for_wrong: true if it calls a long or involved recipe quick, or otherwise contradicts the recipe.\n"
+    "- hint_not_from_recipe: true if the hint's advice is not something this recipe says (in its method, notes "
+    "or ingredient remarks), or if it attaches a reason or explanation the recipe does not give. Advice that "
+    "restates the recipe's own instruction or warning is fine.\n"
     "In 'note', quote the statement at fault and state the fact.")
 
-CHECKS = ("wrong_statement", "reads_as_method", "apart_claim_false", "best_for_wrong")
+CHECKS = ("wrong_statement", "reads_as_method", "apart_claim_false", "best_for_wrong", "hint_not_from_recipe")
 
 
 def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create: Callable[..., Any],
-                  log: Callable[[str], None] = print) -> dict:
+                  log: Callable[[str], None] = print, all_claims: Optional[dict] = None) -> dict:
     """-> {number: {ok, failed: [...], note}} for each entry given. The leak guard
     runs first, in code; an entry that leaks is failed without asking the model.
     A check that could not be run fails the entry: an unchecked review is not shown."""
@@ -307,11 +346,17 @@ def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create
         why = next((w for w in (leak(e[f], names) for f in FIELDS) if w), None)
         if why:
             out[n] = {"ok": False, "failed": ["leak"], "note": f"it states {why}; entries carry no numbers or amounts"}
+            continue
+        why = style_fault(e)
+        if why:
+            out[n] = {"ok": False, "failed": ["style"], "note": why}
     ask = [n for n in entries if n not in out]
     if not ask:
         return out
     user = (f"DISH: {dish_label}\n\nTHE RECIPES:\n\n"
             + "\n\n".join(_recipe_block(i, r) for i, r in enumerate(recipes, 1))
+            + "\n\nALL SETS-APART CLAIMS (every entry for this dish, for spotting repeats):\n"
+            + "\n".join(f"- recipe {n}: {c}" for n, c in sorted((all_claims or {k: v["sets_apart"] for k, v in entries.items()}).items()))
             + "\n\nTHE ENTRIES TO CHECK:\n\n"
             + "\n\n".join(f"ENTRY FOR RECIPE {n}\nsummary: {entries[n]['summary']}\nsets apart: {entries[n]['sets_apart']}\n"
                           f"best for: {entries[n]['best_for']}\nhint: {entries[n]['hint']}" for n in sorted(ask)))
@@ -372,13 +417,19 @@ def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False,
     first = None if len(todo) == len(recipes) else {n: "not yet written, or its recipe changed" for n in todo}
     entries = write_entries(label, about or "", recipes, create=create, redo=first, log=log)
     entries = {n: e for n, e in entries.items() if n in todo}
-    checks = check_entries(label, recipes, entries, create=create, log=log) if entries else {}
+    by_url = {r["url"]: i for i, r in enumerate(recipes, 1)}
+    claims = {by_url[u]: a for u, a in conn.execute(
+        "SELECT url_normalized, sets_apart FROM recipe_reviews WHERE dish_name = ? AND method = ? AND status = 'ok'",
+        (dish, METHOD_ID)) if u in by_url}
+    claims.update({n: e["sets_apart"] for n, e in entries.items()})
+    checks = check_entries(label, recipes, entries, create=create, log=log, all_claims=claims) if entries else {}
     bad = {n: (c["note"] or ", ".join(c["failed"])) for n, c in checks.items() if not c["ok"]}
     if bad:
         again = write_entries(label, about or "", recipes, create=create, redo=bad, log=log)
         again = {n: e for n, e in again.items() if n in bad}
         if again:
-            rechecks = check_entries(label, recipes, again, create=create, log=log)
+            claims.update({n: e["sets_apart"] for n, e in again.items()})
+            rechecks = check_entries(label, recipes, again, create=create, log=log, all_claims=claims)
             for n, e in again.items():
                 entries[n] = e
                 checks[n] = dict(rechecks.get(n) or {"ok": False, "failed": ["unchecked"], "note": ""}, rewritten=True)
@@ -423,9 +474,10 @@ def _dishes(conn, chapter: Optional[str], ethnicity: Optional[str], dish: Option
     if chapter:
         q += " AND chapter = ?"
         p.append(chapter)
-    if ethnicity:
-        q += " AND lower(ethnicity) LIKE ?"
-        p.append(f"%{ethnicity.lower()}%")
+    eths = [e.strip().lower() for e in (ethnicity or "").split(",") if e.strip()]
+    if eths:
+        q += " AND (" + " OR ".join("lower(ethnicity) LIKE ?" for _ in eths) + ")"
+        p += [f"%{e}%" for e in eths]
     return [r[0] for r in conn.execute(q + " ORDER BY COALESCE(display_name, name) COLLATE NOCASE", p)]
 
 

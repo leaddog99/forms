@@ -72,7 +72,7 @@ def _entry(n, summary="Peas simmered soft and beaten smooth with olive oil."):
 
 
 def _ok(n):
-    return {"number": n, "reasoning": "", "wrong_statement": False, "reads_as_method": False, "apart_claim_false": False, "best_for_wrong": False, "note": ""}
+    return {"number": n, "reasoning": "", "wrong_statement": False, "reads_as_method": False, "apart_claim_false": False, "best_for_wrong": False, "hint_not_from_recipe": False, "note": ""}
 
 
 def test_only_web_recipes_with_a_method_are_reviewed():
@@ -141,3 +141,24 @@ def test_export_shows_passed_reviews_with_a_link_and_counts_the_rest():
 def test_a_number_inside_the_cooks_or_sites_name_is_not_a_leak():
     assert br.leak("Sylia's version from 30 days of Greek food adds carrot.", ("Sylia", "30 Days of Greek Food")) is None
     assert br.leak("From 30 days of Greek food, with 2 carrots.", ("30 Days of Greek Food",)) is not None
+
+
+def test_style_guard_refuses_long_fields_and_only_claims():
+    e = _entry(1)
+    assert br.style_fault(e) is None
+    assert "limit is 40" in br.style_fault(dict(e, summary=" ".join(["word"] * 41)))
+    assert "never claim" in br.style_fault(dict(e, sets_apart="The only version here with capers."))
+    assert "never claim" in br.style_fault(dict(e, hint="No other recipe says to skim."))
+
+
+def test_a_web_address_is_not_an_author():
+    assert br._author({"author": {"name": "https://www.facebook.com/LarderLove"}}) == ""
+    assert br._author({"author": [{"name": "Eli K."}]}) == "Eli K."
+
+
+def test_the_checker_is_shown_every_claim_for_the_dish():
+    c = _conn()
+    calls = []
+    create = _fake([{"entries": [_entry(1), _entry(2), _entry(3)]}], [{"checks": [_ok(1), _ok(2), _ok(3)]}], calls)
+    br.review_dish(c, "Fava", create=create, log=lambda *_: None)
+    assert "ALL SETS-APART CLAIMS" in calls[1][1] and "- recipe 3: Finished with raw onion." in calls[1][1]
