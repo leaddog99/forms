@@ -1635,9 +1635,79 @@
   }
 
   let _lastNavOpts = null;
+  // OPEN PROBLEMS, shown on every page (curator, 2026-11-29: "why aren't you notifying
+  // me as soon as i log in"). The server answers only for staff; an empty list draws
+  // nothing. A red marker sits over the middle of the header and opens a panel with the
+  // problem in plain words; the panel opens BY ITSELF the first time a problem is seen
+  // in a browser session. Both are fixed overlays, so no page's layout (sticky headers,
+  // drawers, action bars keyed to the header's height) is disturbed. A problem stays
+  // until a check clears it or a person hides it.
+  function showSystemAlerts() {
+    if (document.getElementById('lsAlertPill')) return;
+    fetch('/alerts/open', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : { alerts: [] }).then(d => {
+      const alerts = (d && d.alerts) || [];
+      if (!alerts.length || document.getElementById('lsAlertPill')) return;
+      const RED = '#7a1f12';
+      const since = (iso) => { const t = new Date(iso); return isNaN(t) ? '' : t.toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); };
+      const short = (s) => { const h = String(s || '').split(/[:.]/)[0].trim(); return h.length > 26 ? h.slice(0, 25) + '…' : h; };
+      const pill = document.createElement('button');
+      pill.id = 'lsAlertPill'; pill.type = 'button';
+      pill.setAttribute('aria-expanded', 'false'); pill.setAttribute('aria-controls', 'lsAlertBar');
+      pill.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:10001;min-height:40px;max-width:70vw;'
+        + 'padding:0 16px;border:2px solid #fff;border-radius:999px;background:' + RED + ';color:#fff;'
+        + 'font:600 15px/1.2 system-ui,sans-serif;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.35);white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+      const bar = document.createElement('div');
+      bar.id = 'lsAlertBar';
+      bar.setAttribute('role', 'alert');
+      bar.style.cssText = 'position:fixed;top:56px;left:50%;transform:translateX(-50%);z-index:10000;width:min(720px,calc(100vw - 16px));'
+        + 'max-height:calc(100vh - 72px);overflow:auto;border-radius:16px;background:' + RED + ';color:#fff;'
+        + 'font:600 15px/1.45 system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.4)';
+      const BTN = 'min-height:40px;padding:0 14px;border-radius:10px;font:inherit;cursor:pointer;';
+      bar.innerHTML = alerts.map(a =>
+        '<div data-key="' + escapeHtml(a.key) + '" data-title="' + escapeHtml(a.title) + '" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:14px 16px;border-top:1px solid rgba(255,255,255,.25)'
+        + (a.level === 'warning' ? ';background:#8a5a00' : '') + '">'
+        + '<span style="flex:1 1 100%;min-width:0;overflow-wrap:anywhere">' + escapeHtml(a.title)
+        + ' <span style="font-weight:400;opacity:.85">Since ' + escapeHtml(since(a.raised_at))
+        + (a.seen_count > 1 ? ', found again ' + (a.seen_count - 1) + ' time' + (a.seen_count > 2 ? 's' : '') : '') + '.</span></span>'
+        + (a.body ? '<button type="button" class="ls-alert-more" style="' + BTN + 'border:1px solid #fff;background:transparent;color:#fff">Details</button>' : '')
+        + '<button type="button" class="ls-alert-close" style="' + BTN + 'border:1px solid #fff;background:#fff;color:' + RED + '">Close</button>'
+        + '<button type="button" class="ls-alert-hide" title="Stop showing this problem until it changes" style="' + BTN + 'border:1px solid rgba(255,255,255,.6);background:transparent;color:#fff;font-weight:400;margin-left:auto">Stop showing</button>'
+        + (a.body ? '<pre hidden style="flex:1 1 100%;margin:0;padding:12px;border-radius:10px;background:rgba(0,0,0,.25);font:13px/1.5 ui-monospace,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:45vh;overflow:auto">' + escapeHtml(a.body) + '</pre>' : '')
+        + '</div>').join('');
+      const label = () => { const rows = bar.querySelectorAll('[data-key]');
+        pill.textContent = rows.length === 1 ? short(rows[0].dataset.title) : rows.length + ' problems need a look'; };
+      const open = (yes) => { bar.hidden = !yes; pill.setAttribute('aria-expanded', yes ? 'true' : 'false'); };
+      document.body.appendChild(pill); document.body.appendChild(bar);
+      label();
+      // Open by itself once per browser session for each wording of a problem.
+      const seenKey = 'lsAlertSeen:' + alerts.map(a => a.key + '|' + a.title).join('~');
+      let seen = false;
+      try { seen = sessionStorage.getItem(seenKey) === '1'; sessionStorage.setItem(seenKey, '1'); } catch (_) {}
+      open(!seen);
+      pill.addEventListener('click', () => open(bar.hidden));
+      bar.addEventListener('click', (e) => {
+        const row = e.target.closest('[data-key]');
+        if (!row) return;
+        if (e.target.closest('.ls-alert-more')) { const pre = row.querySelector('pre'); pre.hidden = !pre.hidden; return; }
+        if (e.target.closest('.ls-alert-close')) { open(false); return; }
+        const hide = e.target.closest('.ls-alert-hide');
+        if (!hide) return;
+        // Armed two-click: a failed backup should not vanish on a stray tap.
+        if (hide.dataset.armed !== '1') { hide.dataset.armed = '1'; hide.textContent = 'Stop showing it?';
+          setTimeout(() => { if (hide.isConnected) { hide.dataset.armed = ''; hide.textContent = 'Stop showing'; } }, 3000); return; }
+        hide.disabled = true;
+        fetch('/alerts/' + encodeURIComponent(row.dataset.key) + '/dismiss', { method: 'POST', credentials: 'same-origin' })
+          .then(r => { if (r.ok) { row.remove(); if (!bar.querySelector('[data-key]')) { bar.remove(); pill.remove(); } else label(); }
+                       else { hide.disabled = false; hide.textContent = 'Not hidden'; } })
+          .catch(() => { hide.disabled = false; });
+      });
+    }).catch(() => {});
+  }
+
   function initNav(opts) {
     opts = opts || {};
     _lastNavOpts = opts;
+    showSystemAlerts();
     const currentPage = opts.currentPage || '';
     const allItems = opts.items || NAV_ITEMS;
     const userItems = allItems.filter(it => (it.group || 'admin') === 'user');
@@ -2085,6 +2155,7 @@
     escapeHtml,
     linkifyLog,
     initSearchBlock,
+    showSystemAlerts,
     fmtDate,
     renderExcBadge,
     gradeToTier,

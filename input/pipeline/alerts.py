@@ -63,6 +63,94 @@ def html_page(title: str, intro: str, sections: list, footer: str = "") -> str:
     return "".join(out)
 
 
+# ---- open problems, shown in the app -----------------------------------------
+# Curator, 2026-11-29: "why aren't you notifying me as soon as i log in to bcc".
+# Mail alone was not enough: the nightly backup produced damaged copies two nights
+# running, the check mailed "exited 1: see backup.log", and nothing on any page
+# said so. A CONDITION that stays true (the backup is not good) is kept here under
+# a key until it is cleared, and every admin page shows it in a bar across the top.
+# One-off events (a search page lost, a digest) stay mail-only.
+
+def _alerts_conn():
+    from input.pipeline import acquisition
+    from input.pipeline.db import connect
+    conn = connect(acquisition.DB_PATH)
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS system_alerts (
+            key          TEXT PRIMARY KEY,
+            level        TEXT NOT NULL DEFAULT 'problem',   -- problem | warning
+            title        TEXT NOT NULL,                     -- one plain sentence
+            body         TEXT,                              -- the detail, plain text
+            raised_at    TEXT NOT NULL,                     -- when it first became true
+            updated_at   TEXT NOT NULL,                     -- the last time it was found still true
+            seen_count   INTEGER NOT NULL DEFAULT 1,
+            cleared_at   TEXT,                              -- when it stopped being true
+            dismissed_at TEXT, dismissed_by TEXT            -- hidden by a person; a CHANGED title shows it again
+        )
+        """)
+    return conn
+
+
+def _now() -> str:
+    import datetime
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+
+
+def raise_alert(key: str, title: str, body: str = "", level: str = "problem") -> None:
+    """Record that a problem is true now. Raising it again keeps its first date and
+    counts the sighting; a different title un-hides a dismissed one. Never raises."""
+    try:
+        conn = _alerts_conn()
+        now = _now()
+        row = conn.execute("SELECT title, cleared_at FROM system_alerts WHERE key = ?", (key,)).fetchone()
+        if row and row[1] is None:
+            changed = row[0] != title
+            conn.execute("UPDATE system_alerts SET level = ?, title = ?, body = ?, updated_at = ?, seen_count = seen_count + 1"
+                         + (", dismissed_at = NULL, dismissed_by = NULL" if changed else "") + " WHERE key = ?",
+                         (level, title, body, now, key))
+        else:
+            conn.execute("INSERT OR REPLACE INTO system_alerts (key, level, title, body, raised_at, updated_at, seen_count) "
+                         "VALUES (?,?,?,?,?,?,1)", (key, level, title, body, now, now))
+        conn.commit()
+        conn.close()
+    except Exception as e:  # noqa: BLE001 — alerting must never break the run
+        print(f"!! could not record the alert {key!r} ({type(e).__name__}: {e})")
+
+
+def clear_alert(key: str) -> None:
+    """The problem is no longer true. Never raises."""
+    try:
+        conn = _alerts_conn()
+        conn.execute("UPDATE system_alerts SET cleared_at = ? WHERE key = ? AND cleared_at IS NULL", (_now(), key))
+        conn.commit()
+        conn.close()
+    except Exception as e:  # noqa: BLE001
+        print(f"!! could not clear the alert {key!r} ({type(e).__name__}: {e})")
+
+
+def open_alerts(include_dismissed: bool = False) -> list[dict]:
+    try:
+        conn = _alerts_conn()
+        cur = conn.execute("SELECT key, level, title, body, raised_at, updated_at, seen_count, dismissed_at FROM system_alerts "
+                           "WHERE cleared_at IS NULL" + ("" if include_dismissed else " AND dismissed_at IS NULL")
+                           + " ORDER BY level = 'problem' DESC, raised_at")
+        out = [dict(zip([c[0] for c in cur.description], r)) for r in cur.fetchall()]
+        conn.close()
+        return out
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def dismiss_alert(key: str, who: str = "") -> bool:
+    conn = _alerts_conn()
+    n = conn.execute("UPDATE system_alerts SET dismissed_at = ?, dismissed_by = ? WHERE key = ? AND cleared_at IS NULL",
+                     (_now(), who, key)).rowcount
+    conn.commit()
+    conn.close()
+    return bool(n)
+
+
 def alert_curator(subject: str, body: str, html: str | None = None) -> None:
     banner = "!" * 74
     print(f"\n{banner}\n!! ALERT: {subject}\n" +

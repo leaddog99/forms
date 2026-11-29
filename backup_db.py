@@ -19,9 +19,20 @@ What it does, in order:
          on every extract / Moz lookup and dominated the diff; they're not
          source-of-truth and stay in the full ADAM .db copy below.
      The dump is the diffable, binary-independent fallback committed to git.
-  2. Copies recipes.db AND recipes.sql to ADAM (\\Adam\tbotb, mapped Z:)
-     under Backups\recipes-db\ with a timestamp in the filename.
-  3. Verifies the copied .db with PRAGMA integrity_check before trusting it.
+  2. Copies the SNAPSHOT of recipes.db, and recipes.sql, to ADAM (\\Adam\tbotb,
+     mapped Z:) under Backups\recipes-db\ with a timestamp in the filename.
+  3. Trusts the copy only when it is byte-identical (SHA-256) to the snapshot that
+     passed PRAGMA integrity_check, and writes a `.verified` note beside it.
+
+EVERY DATABASE IS SNAPSHOTTED, NEVER FILE-COPIED (2026-11-29). Until then the
+copy to ADAM was shutil.copy2 of the LIVE file. A file copied while another
+process is writing comes out torn: on 2026-11-28 and 11-29, with dish refreshes
+running in parallel at 02:00, both nightly copies were malformed, and BAILEY was
+loaded from them. `snapshot()` uses SQLite's online-backup API, which reads a
+consistent image through the database's own locking, into a LOCAL file; that
+file is checked, the dump is written FROM it, and the same file is what goes to
+ADAM. So the .db, the .sql.gz and the verifier all describe one instant, which
+also ends the dump verifier's row-count false alarms.
   4. Copies .env (every API key; git-ignored, so this is its only backup).
   5. Also copies the git-ignored training.db (the is-recipe corpus / gold human
      labels) to ADAM — best-effort, its only off-machine backup.
@@ -36,7 +47,10 @@ copy entirely (just refresh recipes.sql) with --no-adam.
 """
 import argparse
 import datetime
+import hashlib
 import shutil
+import tempfile
+import time
 import gzip
 import sqlite3
 import sys
@@ -99,6 +113,68 @@ def _order_by(mem: sqlite3.Connection, table: str) -> str | None:
     pk.sort(key=lambda name: next(c[5] for c in mem.execute(
         f'PRAGMA table_info("{table}")') if c[1] == name))  # by pk seq
     return ", ".join(f'"{c}"' for c in pk) if pk else None
+
+
+SNAP_DIR = Path(tempfile.gettempdir()) / "bcc_backup_snapshots"
+
+
+def sha256_of(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(8 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def snapshot(db_path: Path, name: str, *, tries: int = 3) -> Path:
+    """A consistent, CHECKED copy of a live database in a local scratch folder.
+    SQLite's online-backup API, then a full integrity_check on the result. Raises
+    RuntimeError when no sound snapshot could be made: a backup that might be
+    damaged is never handed on. Retried, because a writer can interrupt it."""
+    SNAP_DIR.mkdir(parents=True, exist_ok=True)
+    out = SNAP_DIR / name
+    last = "not attempted"
+    for attempt in range(1, tries + 1):
+        try:
+            if out.exists():
+                out.unlink()
+            src = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=60)
+            dst = sqlite3.connect(out)
+            try:
+                src.backup(dst, pages=20000, sleep=0.05)
+            finally:
+                dst.close()
+                src.close()
+            # The live file is in WAL mode and the snapshot inherits that, so merely
+            # opening it would leave -wal/-shm files beside it. ONE self-contained
+            # file is what gets hashed and copied.
+            one = sqlite3.connect(out)
+            one.execute("PRAGMA journal_mode=DELETE")
+            one.close()
+            if integrity_ok(out):
+                return out
+            last = "the snapshot failed integrity_check"
+        except Exception as e:  # noqa: BLE001
+            last = f"{type(e).__name__}: {e}"
+        print(f"  snapshot of {db_path.name}: attempt {attempt} failed ({last})", file=sys.stderr)
+        time.sleep(20 * attempt)
+    raise RuntimeError(f"no sound snapshot of {db_path.name} after {tries} tries: {last}")
+
+
+def copy_verified(snap: Path, dst: Path) -> str:
+    """Copy a checked snapshot to `dst` and prove the copy is the same bytes.
+    Writes `<dst>.verified` (the checksum and what was checked) so the morning
+    check, and a person, can tell a verified copy from a file that merely exists.
+    -> the SHA-256. Raises RuntimeError on a mismatch."""
+    want = sha256_of(snap)
+    shutil.copy2(snap, dst)
+    got = sha256_of(dst)
+    if got != want:
+        raise RuntimeError(f"the copy {dst} is NOT identical to its verified snapshot ({got[:12]} vs {want[:12]})")
+    Path(str(dst) + ".verified").write_text(
+        f"{want}  {dst.name}\nverified {datetime.datetime.now().isoformat(timespec='seconds')}: online-backup snapshot, "
+        "integrity_check ok, copy byte-identical\n", encoding="utf-8")
+    return want
 
 
 def write_sql_dump(db_path: Path, out_path: Path) -> list[str]:
@@ -195,15 +271,18 @@ def integrity_ok(db_path: Path) -> bool:
 
 
 def run_backup(dest: Path = DEFAULT_ADAM, no_adam: bool = False) -> dict:
-    """Refresh ./recipes.sql and (unless no_adam) copy recipes.db + .sql to `dest`
-    with a PRAGMA integrity_check on the copy. Returns a result dict; RAISES on a
-    hard failure (missing DB, ADAM unreachable, integrity fail) so a scheduled-job
-    handler records the error. The recipes.sql refresh happens BEFORE the ADAM copy,
-    so the git-side dump is current even if ADAM is down."""
+    """Snapshot recipes.db, refresh ./recipes.sql FROM the snapshot and (unless
+    no_adam) put the snapshot + .sql on `dest`, each proved identical to what was
+    checked. Returns a result dict (with `snapshot`, the local checked copy the
+    dump verifier compares against); RAISES on a hard failure (missing DB, no
+    sound snapshot, ADAM unreachable, a copy that differs) so a scheduled-job
+    handler records the error. The recipes.sql refresh happens BEFORE the ADAM
+    copy, so the git-side dump is current even if ADAM is down."""
     if not DB.exists():
         raise FileNotFoundError(f"{DB} not found")
-    vts = write_sql_dump(DB, SQL)
-    out = {"sql_mb": round(SQL.stat().st_size / 1e6, 1), "excluded": vts, "adam": False}
+    snap = snapshot(DB, "recipes.snapshot.db")
+    vts = write_sql_dump(snap, SQL)
+    out = {"sql_mb": round(SQL.stat().st_size / 1e6, 1), "excluded": vts, "adam": False, "snapshot": str(snap)}
     if no_adam:
         return out
     if not dest.parent.exists():  # e.g. Z:\ not mounted / UNC unreachable
@@ -212,50 +291,44 @@ def run_backup(dest: Path = DEFAULT_ADAM, no_adam: bool = False) -> dict:
     ts = datetime.datetime.now().strftime("%Y-%m-%d_%H%M%S")
     db_dst = dest / f"recipes_{ts}.db"
     sql_dst = dest / f"recipes_{ts}.sql.gz"
-    shutil.copy2(DB, db_dst)
+    digest = copy_verified(snap, db_dst)
     shutil.copy2(SQL, sql_dst)
-    if not integrity_ok(db_dst):
-        raise RuntimeError(f"integrity_check FAILED on the backup copy {db_dst}")
     out.update({"adam": True, "db_dst": str(db_dst), "sql_dst": str(sql_dst),
-                "integrity": "ok"})
+                "integrity": "ok", "sha256": digest})
     # The git-ignored training corpus (gold human labels) — its only off-machine copy.
     # Best-effort: a missing/locked training.db must not fail the recipes.db backup.
+    # Snapshotted like recipes.db: the server writes to it too.
     if TRAINING.exists():
         try:
             train_dst = dest / f"training_{ts}.db"
-            shutil.copy2(TRAINING, train_dst)
+            tsnap = snapshot(TRAINING, "training.snapshot.db", tries=2)
+            copy_verified(tsnap, train_dst)
+            tsnap.unlink(missing_ok=True)
             out["training_dst"] = str(train_dst)
-            out["training_integrity"] = "ok" if integrity_ok(train_dst) else "FAILED"
+            out["training_integrity"] = "ok"
         except Exception as e:  # noqa: BLE001
             out["training_error"] = f"{type(e).__name__}: {e}"
-    # .env — the ONLY copy of every API key we hold, and it is git-ignored by
-    # design, so nothing else backs it up. On a host that hard-hangs weekly that
-    # made it a single point of failure: losing it means re-issuing Anthropic,
-    # OpenAI, Moz, SEMrush, ScaleSERP, Rainforest, EasyParser, the unblocker
-    # proxy credentials and the rest, one vendor at a time.
-    #
-    # Copied in PLAINTEXT, deliberately. ADAM is our own NAS on our own LAN, and
-    # anyone who can read it can already read the C: drive this file normally
-    # lives on — so encryption here would buy little while adding a passphrase
-    # that itself has to be stored somewhere. Keep a second copy in a password
-    # manager for the off-site case; this one is for machine death.
-    #
-    # NOT timestamped: one current copy, overwritten. A trail of dated files
-    # would leave revoked keys lying around indefinitely.
-    # media.db (page screenshots + TTS audio, ~350MB) — found unprotected in
-    # the 2026-08-24 disaster-recovery audit. ROLLING single copy, not
-    # timestamped: blobs are mostly static and append-only, so one current
-    # copy is the recovery need, and a dated trail would add ~350MB/night to
-    # a folder that already has no retention pruning. Screenshots are only
-    # PARTLY regenerable (anti-bot sites and user-browser captures are not).
+    # media.db (page screenshots + TTS audio) — found unprotected in the
+    # 2026-08-24 disaster-recovery audit. ROLLING single copy, not timestamped:
+    # blobs are mostly static and append-only, so one current copy is the
+    # recovery need. Screenshots are only PARTLY regenerable (anti-bot sites and
+    # user-browser captures are not). Snapshotted: the server writes it all day.
     if MEDIA.exists():
         try:
             media_dst = dest / "media_latest.db"
-            shutil.copy2(MEDIA, media_dst)
+            msnap = snapshot(MEDIA, "media.snapshot.db", tries=2)
+            copy_verified(msnap, media_dst)
+            msnap.unlink(missing_ok=True)
             out["media_dst"] = str(media_dst)
-            out["media_integrity"] = "ok" if integrity_ok(media_dst) else "FAILED"
+            out["media_integrity"] = "ok"
         except Exception as e:  # noqa: BLE001
             out["media_error"] = f"{type(e).__name__}: {e}"
+    # .env — the ONLY copy of every API key we hold, and it is git-ignored by
+    # design, so nothing else backs it up. Copied in PLAINTEXT, deliberately:
+    # ADAM is our own NAS on our own LAN, and anyone who can read it can already
+    # read the C: drive this file normally lives on. Keep a second copy in a
+    # password manager for the off-site case; this one is for machine death.
+    # NOT timestamped: a trail of dated files would leave revoked keys around.
     if ENV.exists():
         try:
             env_dst = dest / "env.backup"
@@ -280,10 +353,28 @@ def verify_dump(gz_path: Path, live_db: Path) -> int:
     print(f"verifying {gz_path.name} restores…")
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td) / "restore_check.db"
-        conn = sqlite3.connect(tmp)
+        # isolation_level=None: the dump carries its own BEGIN/COMMIT.
+        conn = sqlite3.connect(tmp, isolation_level=None)
         try:
-            conn.executescript(_gz.open(gz_path, "rt", encoding="utf-8").read())
-            conn.commit()
+            # ONE STATEMENT AT A TIME. Reading the whole dump into executescript worked
+            # until the text passed SQLite's one-gigabyte limit on a single SQL string
+            # (2026-11-29, at 19,600 recipes: "query string is too large"), which made
+            # a perfectly good dump read as unrestorable. A row's text can hold line
+            # breaks, so lines are gathered until SQLite says the statement is complete.
+            buf = []
+            with _gz.open(gz_path, "rt", encoding="utf-8", newline="") as fh:
+                for line in fh:
+                    buf.append(line)
+                    if line.rstrip().endswith(";"):
+                        stmt = "".join(buf)
+                        if sqlite3.complete_statement(stmt):
+                            conn.execute(stmt)
+                            buf = []
+            rest = "".join(buf).strip()
+            if rest:
+                conn.execute(rest)
+            if conn.in_transaction:
+                conn.commit()
         except Exception as e:
             print(f"  RESTORE FAILED: {type(e).__name__}: {e}", file=sys.stderr)
             print("  The dump in git is NOT a usable backup. Do not commit it.",
@@ -333,13 +424,16 @@ def main() -> int:
         r = run_backup(dest=args.dest, no_adam=args.no_adam)
     except Exception as e:  # noqa: BLE001
         print(f"ERROR: {e}", file=sys.stderr)
+        shutil.rmtree(SNAP_DIR, ignore_errors=True)      # never leave a 1.4 GB scratch copy behind
         return 1
     print(f"{SQL.name} refreshed ({r['sql_mb']} MB); "
           f"excluded vec tables: {r['excluded'] or 'none'}")
     if r.get("adam"):
         print(f"copied -> {r['db_dst']}")
         print(f"copied -> {r['sql_dst']}")
-        print("integrity_check: ok")
+        print(f"integrity_check: ok (snapshot checked; copy byte-identical, sha256 {r.get('sha256', '')[:16]})")
+        if r.get("media_error"):
+            print(f"media.db NOT copied: {r['media_error']}", file=sys.stderr)
         if r.get("training_dst"):
             print(f"copied -> {r['training_dst']}  (training corpus, integrity: {r.get('training_integrity')})")
         elif r.get("training_error"):
@@ -350,13 +444,17 @@ def main() -> int:
             print(f".env NOT copied: {r['env_error']}", file=sys.stderr)
     elif args.no_adam:
         print("--no-adam: skipped ADAM copy.")
+    rc = 0
+    snap = Path(r["snapshot"]) if r.get("snapshot") else None
     if args.verify:
-        # Compare against the snapshot COPIED THIS RUN, not the moving live DB:
-        # on 2026-08-26 the nightly verify "failed" with jobs 1022 vs 1024 —
-        # two rows written during the 2-minute dump→verify window. A race,
-        # not a bad dump; the snapshot from the same instant can't drift.
-        ref = Path(r["db_dst"]) if r.get("db_dst") else DB
-        return verify_dump(SQL, ref)
+        # Compare against the SNAPSHOT the dump was written from: the same instant,
+        # so nothing can have moved. (Comparing against the live file, or against a
+        # copy made minutes later, reported "ROW COUNT MISMATCH" for a handful of
+        # rows on most busy nights and trained everyone to ignore the alarm.)
+        rc = verify_dump(SQL, snap if snap and snap.exists() else DB)
+    if snap:
+        snap.unlink(missing_ok=True)
+    return rc
     return 0
 
 

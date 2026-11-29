@@ -4436,6 +4436,29 @@ def get_dish_endpoint(name: str):
         raise HTTPException(status_code=500, detail=f"Database error: {e}") from e
 
 
+# ---- Open problems, shown across the top of every admin page (input/pipeline/alerts.py).
+# A condition that stays true, such as "last night's backup is damaged", is kept under
+# a key until a later check clears it. Staff only: an ordinary member is told nothing.
+@app.get("/alerts/open")
+def open_alerts_endpoint(request: Request):
+    user = _resolve_caller(request)
+    if user is None or not auth_lib.can(user, "admin_ui"):
+        return {"alerts": []}
+    from input.pipeline import alerts as alerts_lib
+    return {"alerts": alerts_lib.open_alerts()}
+
+
+@app.post("/alerts/{key}/dismiss")
+def dismiss_alert_endpoint(key: str, request: Request):
+    """Hide an open problem from the bar. It returns by itself if its wording changes
+    (the problem moved on), and it is gone for good once a check clears it."""
+    user = _require_perm(request, "admin_ui")
+    from input.pipeline import alerts as alerts_lib
+    if not alerts_lib.dismiss_alert(key, str(user.get("name") or user.get("email") or user.get("id") or "")):
+        raise HTTPException(status_code=404, detail="No open alert by that name")
+    return {"dismissed": key}
+
+
 # ---- Authors: the cooks recipes are credited to (input/pipeline/chefs.py), their
 # biographies and photos. Read by anyone; changed by a dish manager. forms/chefs.html.
 def _chef_or_404(conn, name: str) -> dict:

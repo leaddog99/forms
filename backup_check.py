@@ -9,7 +9,10 @@ killed script never runs. For the same reason it trusts OUTCOMES, not the exit c
 backup wrote about itself:
 
   A. ADAM      newest recipes .db / .sql.gz / training .db / media are < 26h old, not
-               shrunken, and the recipes copy OPENS and holds the recipes.
+               shrunken, and the recipes copy passes SQLite's own structure check
+               (PRAGMA quick_check) and holds the recipes. Until 2026-11-29 this only
+               opened the file and counted rows, and called two damaged copies "ok".
+               When the newest copy is bad it walks back and names the newest GOOD one.
   B. the run   the last block of backup.log is from last night, reached its FINAL stage
                (a killed run stops short), and no stage reported failure. The dump
                verifier's row-count mismatch is a note, not an alarm, when it is tiny:
@@ -20,7 +23,9 @@ backup wrote about itself:
                that BAILEY has the data.
   E. offsite   Google Drive holds a recipes_*.sql.gz from last night.
 
-Any failure -> one email via input.pipeline.alerts.alert_curator (setting `alert_email`).
+Any failure -> one email via input.pipeline.alerts.alert_curator (setting `alert_email`),
+with a subject that says what is wrong in plain words, AND an open alert (key `backup`)
+that every admin page shows across the top until a later check passes.
     python backup_check.py                # check; email only on failure
     python backup_check.py --always-email # email the report even when all is well
     python backup_check.py --no-email     # print only
@@ -60,6 +65,8 @@ STAGES = [  # (marker in backup.log, acceptable exit codes; None = robocopy 0-7)
 class Report:
     def __init__(self):
         self.lines, self.fails = [], []
+        self.damaged = None          # last night's copy, when it failed the structure check
+        self.headline_good = None    # the newest copy known to be sound
 
     def ok(self, msg):
         self.lines.append(f"  ok    {msg}")
@@ -120,23 +127,57 @@ def check_adam(r: Report) -> int | None:
     dbs = sorted(ADAM.glob("recipes_*.db"), key=lambda p: p.name)
     if not dbs:
         return None
+    state = _sound(dbs[-1])
+    if state["ok"]:
+        note = " (verified at backup time)" if Path(str(dbs[-1]) + ".verified").exists() else ""
+        if state["master"] < 1000:
+            r.fail(f"snapshot {dbs[-1].name} is sound but holds only {state['master']} master recipes")
+        else:
+            r.ok(f"snapshot is sound{note}: structure check passed, {state['master']:,} master recipes, "
+                 f"{state['personal']:,} personal")
+        r.headline_good = dbs[-1]
+        return state["master"]
+    # The newest copy is damaged. Say so, and find the newest one that is not.
+    good = None
+    for older in reversed(dbs[-8:-1]):
+        if _sound(older)["ok"]:
+            good = older
+            break
+    r.damaged = dbs[-1]
+    r.headline_good = good
+    r.fail(f"LAST NIGHT'S DATABASE COPY IS DAMAGED and cannot be restored from: {dbs[-1].name} ({state['why']}). "
+           + (f"The newest good copy is {good.name}, {_age_h(good):.0f} hours old."
+              if good else "None of the seven copies before it is sound either."))
+    return None
+
+
+def _sound(db: Path) -> dict:
+    """Is this backup copy a database that can be restored? SQLite's structure check
+    (quick_check: every page and row in order; about a minute over the network)
+    plus the row counts. -> {ok, why, master, personal}"""
     try:
-        # Read-only URI. A UNC path needs FOUR slashes ("file:////Adam/share/...");
-        # with two, SQLite reads "Adam" as a URI authority and refuses.
-        posix = dbs[-1].as_posix()
-        uri = "file:" + ("//" + posix if posix.startswith("//") else posix) + "?mode=ro"
-        c = sqlite3.connect(uri, uri=True, timeout=30)
+        # A plain path: SQLite reads a UNC path as given. query_only so nothing is written.
+        c = sqlite3.connect(str(db), timeout=30)
+        c.execute("PRAGMA query_only = 1")
+        res = [x[0] for x in c.execute("PRAGMA quick_check").fetchmany(3)]
+        if res != ["ok"]:
+            c.close()
+            return {"ok": False, "why": "structure check: " + res[0].replace("\n", "; ")[:120], "master": 0, "personal": 0}
         n = c.execute("SELECT COUNT(*) FROM master_recipes WHERE user_id = 0").fetchone()[0]
         personal = c.execute("SELECT COUNT(*) FROM recipes").fetchone()[0]
         c.close()
-        if n < 1000:
-            r.fail(f"snapshot {dbs[-1].name} opens but holds only {n} master recipes")
-        else:
-            r.ok(f"snapshot opens: {n:,} master recipes, {personal:,} personal")
-        return n
+        return {"ok": True, "why": "", "master": n, "personal": personal}
     except Exception as e:
-        r.fail(f"snapshot {dbs[-1].name} will not open: {type(e).__name__}: {e}")
-        return None
+        return {"ok": False, "why": f"{type(e).__name__}: {e}"[:140], "master": 0, "personal": 0}
+
+
+def _when(p: Path) -> str:
+    """'28 Nov 15:28' from a backup file's name."""
+    m = _STAMP.search(p.name)
+    if not m:
+        return p.name
+    y, mo, d, hh, mm, _ = map(int, m.groups())
+    return dt.datetime(y, mo, d, hh, mm).strftime("%d %b %H:%M").lstrip("0")
 
 
 def check_log(r: Report) -> None:
@@ -285,11 +326,29 @@ def main() -> int:
     if r.fails:
         body = head + "\n\nWHAT FAILED\n" + "\n".join(f"  - {f}" for f in r.fails) + "\n\nFULL REPORT\n" + "\n".join(r.lines)
     print(body)
+    # One plain sentence: what is wrong, and what you still have.
+    if r.damaged is not None:
+        g = r.headline_good
+        subject = ("BACKUP FAILED: last night's copy of the database is damaged. "
+                   + (f"Newest good backup: {_when(g)}." if g else "NO good backup in the last week."))
+    elif r.fails:
+        subject = f"Backup check found {len(r.fails)} problem{'s' if len(r.fails) != 1 else ''}: {r.fails[0][:90]}"
+    else:
+        subject = "backup check: all good"
+    sys.path.insert(0, str(HERE))
+    try:
+        from input.pipeline import alerts
+        if a.no_email:
+            pass                                     # a hand run with --no-email changes nothing
+        elif r.fails:
+            alerts.raise_alert("backup", subject, body)
+        else:
+            alerts.clear_alert("backup")
+    except Exception as e:  # noqa: BLE001
+        print(f"!! could not update the in-app alert: {type(e).__name__}: {e}")
     if not a.no_email and (r.fails or a.always_email):
-        sys.path.insert(0, str(HERE))
         from input.pipeline.alerts import alert_curator
-        alert_curator(("backup/BAILEY sync: " + r.fails[0][:70]) if r.fails
-                      else "backup check: all good", body)
+        alert_curator(subject, body)
     return 1 if r.fails else 0
 
 

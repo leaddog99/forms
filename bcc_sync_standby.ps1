@@ -129,8 +129,22 @@ if ($WithDbs) {
     Start-Sleep 3
   }
   Start-Sleep 2   # let the OS release file handles after process exit
-  $newestDb = Get-ChildItem "$adam\recipes_*.db"  | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-  $newestTr = Get-ChildItem "$adam\training_*.db" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  # ONLY A VERIFIED COPY IS EVER LOADED ONTO THE STANDBY (2026-11-29). backup_db.py
+  # writes "<file>.verified" beside a copy it proved identical to a snapshot that
+  # passed integrity_check. On 11-28 and 11-29 the newest file was a torn copy of
+  # the live database, it was loaded onto BAILEY, and BAILEY served a damaged file.
+  # Sorted by NAME (the stamp in it is when the copy was made; the file's own date
+  # is the source's). No verified copy at all: stop, and leave the standby as it is.
+  $newestDb = Get-ChildItem "$adam\recipes_*.db"  | Where-Object { Test-Path ($_.FullName + ".verified") } | Sort-Object Name -Descending | Select-Object -First 1
+  $newestTr = Get-ChildItem "$adam\training_*.db" | Where-Object { Test-Path ($_.FullName + ".verified") } | Sort-Object Name -Descending | Select-Object -First 1
+  if (-not $newestDb -or -not $newestTr) {
+    Write-Host ("!" * 70)
+    Write-Host "!! NO VERIFIED database copy on $adam - the standby keeps what it has."
+    Write-Host "!! $Standby DB SYNC FAILED for: recipes.db (no verified copy to load)"
+    Write-Host ("!" * 70)
+    & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""if (Get-Service BCC -ErrorAction SilentlyContinue) { Start-Service BCC; 'service started' }"""
+    exit 1
+  }
   Write-Host "== DBs: $($newestDb.Name) / $($newestTr.Name) / media_latest / env =="
   # Each copy checked; one retry after 10s; failures collected and FAILED LOUDLY
   # at the end (exit 1) — the 08-26 run buried three rclone errors under exit 0.
