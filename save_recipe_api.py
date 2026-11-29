@@ -4436,6 +4436,193 @@ def get_dish_endpoint(name: str):
         raise HTTPException(status_code=500, detail=f"Database error: {e}") from e
 
 
+# ---- Authors: the cooks recipes are credited to (input/pipeline/chefs.py), their
+# biographies and photos. Read by anyone; changed by a dish manager. forms/chefs.html.
+def _chef_or_404(conn, name: str) -> dict:
+    from input.pipeline import chefs as chefs_lib
+    chefs_lib.ensure_chefs_table(conn)
+    chef = chefs_lib.get_chef(conn, (name or "").strip())
+    if chef is None:
+        raise HTTPException(status_code=404, detail="Author not found")
+    return chef
+
+
+def _chef_fields(body: dict) -> dict:
+    """The editable fields of an author from a request body. Only the keys present
+    are returned, so a PATCH changes nothing it was not sent. Raises ValueError."""
+    if not isinstance(body, dict):
+        raise ValueError("the request body must be a JSON object")
+    out = {}
+    for k in ("display_name", "home_domain", "about_url", "bio_short", "bio", "notes"):
+        if k in body:
+            out[k] = (str(body.get(k) or "").strip() or None)
+    if "kind" in body:
+        out["kind"] = str(body.get("kind") or "").strip().lower()
+    if "aliases" in body:
+        a = body.get("aliases")
+        if isinstance(a, str):
+            a = a.replace("\n", ",").split(",")
+        out["aliases"] = list(dict.fromkeys(str(x).strip() for x in (a or []) if str(x).strip()))
+    return out
+
+
+@app.get("/chefs")
+def list_chefs_endpoint():
+    """Every author, most recipes first, with the flags the editor's search filters
+    on: photo_to_confirm, bio_held, bio_missing."""
+    from input.pipeline import chefs as chefs_lib
+    with _db() as conn:
+        chefs_lib.ensure_chefs_table(conn)
+        return {"chefs": chefs_lib.list_chefs(conn)}
+
+
+@app.get("/chefs/{name}")
+def get_chef_endpoint(name: str):
+    """One author: every field, the recipes credited to them, and whether they can
+    be deleted (not while recipes credit them)."""
+    from input.pipeline import chefs as chefs_lib
+    with _db() as conn:
+        chef = _chef_or_404(conn, name)
+        recipes = chefs_lib.recipes_for_chef(conn, chef["name"])
+        try:
+            chef["bio_check"] = json.loads(chef.get("bio_check") or "{}")
+        except Exception:
+            chef["bio_check"] = {}
+        return {"chef": chef, "recipes": recipes, "recipe_count": chefs_lib.count_recipes(conn, chef["name"])}
+
+
+@app.post("/chefs")
+async def create_chef_endpoint(request: Request):
+    """Add an author. Body: {name, display_name?, kind?, aliases?, home_domain?, ...}.
+    `name` is the credit as it appears on recipes and never changes afterwards."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import chefs as chefs_lib
+    with _db() as conn:
+        chefs_lib.ensure_chefs_table(conn)
+        try:
+            f = _chef_fields(body)
+            name = str((body or {}).get("name") or "").strip()
+            if not name:
+                raise ValueError("an author needs a name: the credit as it appears on their recipes")
+            taken = chefs_lib.author_index(conn).get(name.casefold())
+            if taken:
+                raise ValueError(f"{name!r} is already an author, or another spelling of {taken!r}")
+            return chefs_lib.upsert_chef(conn, name, **f)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.patch("/chefs/{name}")
+async def update_chef_endpoint(name: str, request: Request):
+    """Change an author's fields. A biography edited here by the curator is the
+    curator's own text: send bio_status 'ok' with it to release it."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import chefs as chefs_lib
+    with _db() as conn:
+        chef = _chef_or_404(conn, name)
+        try:
+            f = _chef_fields(body)
+            if "bio_status" in (body or {}):
+                f["bio_status"] = str(body.get("bio_status") or "").strip()
+                if f["bio_status"] == "ok" and not (f.get("bio", chef.get("bio")) or f.get("bio_short", chef.get("bio_short"))):
+                    raise ValueError("there is no biography to approve")
+                if f["bio_status"] == "ok":
+                    f["bio_method"] = "curator"
+            index = chefs_lib.author_index(conn)
+            for a in f.get("aliases", []):
+                owner = index.get(a.casefold())
+                if owner and owner.casefold() != chef["name"].casefold():
+                    raise ValueError(f"{a!r} is already {owner!r}, or one of their spellings. Merge the two authors instead.")
+            return chefs_lib.upsert_chef(conn, chef["name"], **f)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/chefs/{name}")
+def delete_chef_endpoint(name: str, request: Request):
+    """Remove an author. 409 with the reason while recipes are credited to them."""
+    _require_perm(request, "manage_dishes")
+    from input.pipeline import chefs as chefs_lib
+    with _db() as conn:
+        chef = _chef_or_404(conn, name)
+        try:
+            chefs_lib.delete_chef(conn, chef["name"])
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+        return {"deleted": chef["name"]}
+
+
+@app.post("/chefs/{name}/merge")
+async def merge_chef_endpoint(name: str, request: Request):
+    """Fold this author into another. Body: {into}. This author's name and
+    spellings become spellings of the other, which keeps its own biography."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import chefs as chefs_lib
+    with _db() as conn:
+        chef = _chef_or_404(conn, name)
+        try:
+            return chefs_lib.merge_chef(conn, chef["name"], str((body or {}).get("into") or "").strip())
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.post("/chefs/{name}/photo")
+async def chef_photo_endpoint(name: str, request: Request):
+    """The curator's look at a collected photo. Body: {confirm: true|false}, or
+    {url, source?} to take a photo from an address (copied into our image store)."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import chefs as chefs_lib
+    with _db() as conn:
+        chef = _chef_or_404(conn, name)
+        try:
+            if isinstance(body, dict) and str(body.get("url") or "").strip():
+                url = str(body["url"]).strip()
+                if not url.lower().startswith(("http://", "https://")):
+                    raise ValueError("a photo address must start with http:// or https://")
+                if chef.get("photo_confirmed") == 1:
+                    chefs_lib.upsert_chef(conn, chef["name"], photo_confirmed=0)
+                got = chefs_lib.set_photo(conn, chef["name"], url, str(body.get("source") or url).strip())
+                if got is None:
+                    raise ValueError("that picture could not be fetched and stored, or it is a generic avatar")
+                return got
+            if not isinstance(body, dict) or "confirm" not in body:
+                raise ValueError("send {confirm: true|false} or {url}")
+            return chefs_lib.confirm_photo(conn, chef["name"], bool(body["confirm"]))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.post("/chefs/{name}/write-bio")
+def chef_write_bio_endpoint(name: str, request: Request):
+    """Write the biography again from the author's sources (their own pages,
+    Wikipedia, our site record) and check it. Takes up to a minute."""
+    _require_perm(request, "manage_dishes")
+    from intake import chef_bios
+    with _db() as conn:
+        chef = _chef_or_404(conn, name)
+        try:
+            return chef_bios.write_bio(conn, chef["name"], force=True)
+        except Exception as e:
+            print(f"[ERROR] write-bio({name!r}) failed: {e}")
+            raise HTTPException(status_code=500, detail=f"The biography could not be written: {e}") from e
+
+
 # ---- Places: the controlled list of where food comes from, and dish links to it
 # (input/pipeline/places.py). Read by anyone; a link is changed by a dish manager.
 @app.get("/places")

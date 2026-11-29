@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Best Cooks Club — Admin · Authors</title>
+  <!-- Authors editor on the shared master/detail editor shell. An AUTHOR is the cook
+       (or the site, where the site is the author) that recipes are credited to:
+       input/pipeline/chefs.py. Each has the spellings they are credited under, a
+       biography written from sources we can point to and checked against them, and
+       a photo that is used as soon as it is collected and flagged for a look.
+
+       Cloned from places.html per memory/feedback_editor_template_not_runtime. The
+       list is searched with the shared search block (LibraryShell.initSearchBlock):
+       curator 2026-11-29, "use the new recipe search block in the acdv editors by
+       default" and "flag [the photo] for confirmation using a filter in the author
+       form search". House sizes: 44 px buttons and fields, 40 px secondary, radius 10. -->
+  <link rel="stylesheet" href="/forms/editor-shell.css?v=20261129a">
+  <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
+  <link rel="stylesheet" href="/forms/components.css?v=20260813b">
+  <style>
+    .au { --au-ok: #2f6b3c; --au-pill-bg: #f1e9dc; --au-pill-ink: #4a3b30; --au-wait-bg: #fbf1d4; --au-wait-ink: #6b4f05; }
+    .au .ed-btn { min-height: 44px; padding: 6px 20px; border-radius: 10px; font-weight: 600; font-size: .92rem;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-align: center; line-height: 1.2; }
+    .au .ed-btn.ed-save-clean { font-weight: 400; }
+    .au .ed-back { height: 40px; border-radius: 10px; }
+    .au .ed-btn.sm { min-height: 40px; padding: 4px 14px; font-size: .88rem; }
+    .au .ed-btn.quiet { border-color: transparent; background: transparent; color: var(--accent); }
+    .au .ed-sidebar-head .ed-icon-btn { width: 40px; height: 40px; border-radius: 10px; }
+    .au-form .ed-field { margin-bottom: 16px; display: flex; flex-direction: column; gap: 6px; }
+    .au-form label, .au-lbl { font-size: .8rem; font-weight: 600; color: var(--ed-ink-soft); }
+    .au-form input, .au-form textarea, .au-form select, .au-in {
+      width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px;
+      font: inherit; font-size: 1rem; background: var(--card); color: var(--ink); }
+    .au-form textarea { padding: 10px 14px; min-height: 88px; resize: vertical; line-height: 1.5; }
+    .au-form input[readonly] { background: transparent; color: var(--muted); }
+    .au-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: end; }
+    .au-pill { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: 999px;
+      background: var(--au-pill-bg); color: var(--au-pill-ink); font-size: .8rem; }
+    .au-pill.wait { background: var(--au-wait-bg); color: var(--au-wait-ink); }
+    .au-line { font-size: .92rem; color: var(--ed-ink-soft); margin: 4px 0 0; overflow-wrap: anywhere; }
+    .au-prose { line-height: 1.55; overflow-wrap: anywhere; margin: 6px 0 0; }
+    .au-help { font-size: .8rem; color: var(--muted); line-height: 1.45; overflow-wrap: anywhere; }
+    .au-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+    .au-sec-head h3 { flex: 1 1 200px; margin: 0; }
+    .au-photo { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+    .au-photo img, .au-photo .none { flex: 0 0 144px; width: 144px; height: 144px; border-radius: 16px; object-fit: cover;
+      background: var(--au-pill-bg); border: 1px solid var(--line); }
+    .au-photo .none { display: flex; align-items: center; justify-content: center; font-size: .8rem; color: var(--muted); }
+    .au-photo .side { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+    .au-acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .au-ok { font-size: .86rem; font-weight: 600; color: var(--au-ok); }
+    .au-inline { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; padding: 12px 0; }
+    .au-inline[hidden] { display: none; }
+    .au-inline .grow { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    .au-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+    .au-list li { min-height: 44px; padding: 8px 0; border-bottom: 1px solid var(--line); display: flex; gap: 12px;
+      align-items: baseline; flex-wrap: wrap; }
+    /* Links carry the launch mark, not an underline (curator, 2026-11-29). */
+    .au .ed-content a { color: var(--accent); text-decoration: none; font-weight: 600; overflow-wrap: anywhere; }
+    .au .ed-content a:hover { color: var(--accent-dark); }
+    .au-list .sub { font-size: .8rem; color: var(--muted); }
+    .au-objections { margin: 6px 0 0; padding-left: 20px; font-size: .9rem; color: var(--au-wait-ink); }
+    .au-bar { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+      margin: 24px -40px -40px; padding: 12px 40px; background: var(--card); border-top: 1px solid var(--line); }
+    .au-bar .spacer { flex: 1 1 auto; }
+    .au-bar .au-help { flex: 1 1 100%; order: 9; }
+    .au-dirty { font-size: .86rem; font-weight: 600; color: var(--accent-dark); }
+    .au-count { margin-left: auto; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+    .ed-item { min-height: 44px; display: flex; align-items: center; }
+    .ed-item .ed-item-top { flex: 1 1 auto; min-width: 0; }
+    .muted { color: var(--muted); }
+    @media (max-width: 1024px) { .au-bar { margin: 24px -20px -36px; padding: 12px 20px; } }
+    @media (max-width: 700px) {
+      .au-row2 { grid-template-columns: 1fr; }
+      .au .ed-btn.sm { min-height: 44px; }
+      .au-bar .ed-btn { flex: 1 1 140px; }
+    }
+  </style>
+</head>
+<body class="au">
+  <header class="app-header">
+    <div class="header-inner">
+      <button class="ed-back" id="edBack" aria-label="Toggle list"></button>
+      <div class="ed-brand">Best Cooks Club</div>
+    </div>
+  </header>
+  <div class="ed-scrim" id="edScrim"></div>
+
+  <div class="ed-app">
+    <aside class="ed-sidebar">
+      <div class="ed-sidebar-head">
+        <h2>Authors <span class="ed-count" id="count"></span></h2>
+        <div class="ed-head-actions">
+          <button class="ed-icon-btn" id="addToggle" title="Add an author" aria-label="Add an author">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </button>
+        </div>
+      </div>
+      <div id="controls"></div>
+      <div class="ed-legend">
+        <span><i class="d pending"></i>needs a look</span>
+        <span><i class="d ok"></i>biography shown</span>
+        <span><i class="d none"></i>no biography</span>
+      </div>
+      <ul class="ed-list" id="list"><li class="ed-empty">Loading…</li></ul>
+    </aside>
+
+    <main class="ed-content"><div class="ed-page" id="page"></div></main>
+  </div>
+
+  <script src="/forms/library-shell.js?v=20261129a"></script>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    LibraryShell.initNav({ currentPage: 'chefs' });
+    const nav = LibraryShell.initEditorNav({
+      backButton: '#edBack', scrim: '#edScrim',
+      listLabel: 'Authors', listMode: 'docked', shellWidth: 1200,
+    });
+    const { escapeHtml, flash } = LibraryShell;
+
+    let rows = [], byName = {};
+    let selected = null;
+    let mode = 'view';            // 'view' | 'add' | 'edit'
+    let detail = null;            // GET /chefs/{name} for the selected author
+    let dirty = false, saving = false;
+
+    const KIND_WORDS = { person: 'a person', team: 'a team of cooks', site: 'a site, no named cook' };
+    const BIO_WORDS = { ok: 'biography shown', needs_review: 'biography held back', no_source: 'no source found', none: 'no biography yet' };
+    const LAUNCH = '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:3px"><path d="M6.5 3.5H3v9.5h9.5V9.5"></path><path d="M9.5 2.5h4v4"></path><path d="M13.5 2.5L7.5 8.5"></path></svg>';
+    const shown = (c) => c.display_name || c.name;
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const needsLook = (c) => c.photo_to_confirm || c.bio_held;
+    const flagOf = (c) => needsLook(c) ? 'pending' : (c.bio_status === 'ok' ? 'ok' : 'none');
+
+    async function api(url, opts){
+      const r = await fetch(url, opts && opts.body ? { ...opts, headers: { 'Content-Type': 'application/json' } } : opts);
+      let d = null; try { d = await r.json(); } catch (_) {}
+      if (!r.ok) throw new Error((d && (typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail))) || `HTTP ${r.status}`);
+      return d;
+    }
+
+    /* ---------------- the search block: a draft, searched only on Search ---------------- */
+    const search = LibraryShell.initSearchBlock($('#controls'), {
+      placeholder: 'A name, a spelling or a site…', label: 'Search authors',
+      filters: [{ key: 'show', label: 'Show', options: [
+        ['', 'Every author'], ['look', 'Needs a look'], ['photo', 'Photo to confirm'],
+        ['held', 'Biography held back'], ['nobio', 'No biography'], ['ok', 'Biography shown']] }],
+      sorts: [['recipes', 'Most recipes first'], ['name', 'By name']],
+      defaults: { q: '', show: '', sort: 'recipes' },
+      onSearch: () => { renderList(); },
+    });
+
+    function shownRows(){
+      const a = search.applied();
+      const t = a.q.toLowerCase();
+      const pass = { '': () => true, look: needsLook, photo: c => c.photo_to_confirm, held: c => c.bio_held,
+                     nobio: c => c.bio_missing, ok: c => c.bio_status === 'ok' }[a.show] || (() => true);
+      const out = rows.filter(c => pass(c) && (!t
+        || [c.name, c.display_name || '', c.home_domain || '', ...(c.aliases || [])].join(' ').toLowerCase().includes(t)));
+      if (a.sort === 'name') out.sort((x, y) => shown(x).localeCompare(shown(y), undefined, { sensitivity: 'base' }));
+      return out;
+    }
+
+    async function load(keep){
+      try {
+        rows = (await api('/chefs')).chefs || [];
+        byName = Object.fromEntries(rows.map(c => [c.name, c]));
+        $('#count').textContent = rows.length ? `(${rows.length})` : '';
+        if (keep && byName[keep]) selected = keep;
+        // Editor standard: the first row is selected on load, never a splash.
+        if (!selected || !byName[selected]) { const first = shownRows()[0] || rows[0]; selected = first ? first.name : null; }
+        renderList(); await renderDetail();
+      } catch (e) { $('#page').innerHTML = `<p class="muted">The authors could not be loaded: ${escapeHtml(e.message || e)}</p>`; }
+    }
+
+    function renderList(){
+      const list = shownRows();
+      const why = (c) => [c.photo_to_confirm ? 'photo to confirm' : '', c.bio_held ? 'biography held back' : ''].filter(Boolean).join(', ')
+        || (BIO_WORDS[c.bio_status] || '');
+      $('#list').innerHTML = list.length ? list.map(c => `
+        <li class="ed-item ${c.name === selected ? 'selected' : ''}" data-name="${escapeHtml(c.name)}">
+          <div class="ed-item-top"><i class="ed-item-flag ${flagOf(c)}" title="${escapeHtml(why(c))}"></i>
+            <span class="ed-item-name">${escapeHtml(shown(c))}</span><span class="au-count">${c.recipe_count ?? 0}</span></div>
+        </li>`).join('') : '<li class="ed-empty">No author matches this search.</li>';
+      $('#list').querySelectorAll('li[data-name]').forEach(li => li.addEventListener('click', () => go(li.dataset.name)));
+    }
+
+    function blockedByDirty(){
+      if (!dirty) return false;
+      flash && flash('Save or cancel your changes first');
+      return true;
+    }
+    async function go(name){
+      if (blockedByDirty()) return;
+      selected = name; mode = 'view';
+      renderList(); await renderDetail(); nav.afterSelect();
+    }
+
+    /* ---------------- detail ---------------- */
+    const srcLink = (s) => /^https?:\/\//i.test(s)
+      ? `<a href="${escapeHtml(s)}" target="_blank" rel="noopener">${escapeHtml(s.replace(/^https?:\/\/(www\.)?/i, '').slice(0, 70))}${LAUNCH}</a>` : escapeHtml(s);
+
+    async function renderDetail(){
+      if (mode === 'add') return renderForm(null);
+      if (!selected || !byName[selected]) {
+        $('#page').innerHTML = `<h1 class="ed-title">Authors</h1><p class="muted">No authors yet. Use the Add button above the list.</p>`;
+        return;
+      }
+      const name = selected;
+      try { detail = await api(`/chefs/${encodeURIComponent(name)}`); }
+      catch (e) { $('#page').innerHTML = `<p class="muted">This author could not be loaded: ${escapeHtml(e.message || e)}</p>`; return; }
+      if (selected !== name) return;                    // another row was opened meanwhile
+      if (mode === 'edit') return renderForm(detail.chef);
+      if (mode !== 'view') return;
+      const c = detail.chef, recipes = detail.recipes || [], n = detail.recipe_count || 0;
+      const check = c.bio_check || {};
+      const objections = (check.unsupported || []);
+      const hasBio = !!(c.bio || c.bio_short);
+      const photoState = !c.photo_url ? (c.photo_confirmed === -1 ? 'The collected photo was rejected.' : 'No photo collected.')
+        : (c.photo_confirmed === 1 ? '' : 'In use. Not yet confirmed.');
+      const canDelete = n === 0;
+
+      $('#page').innerHTML = `
+        <h1 class="ed-title">${escapeHtml(shown(c))}</h1>
+        <div class="ed-status-strip">
+          <span class="au-pill">${escapeHtml(KIND_WORDS[c.kind] || c.kind)}</span>
+          <span class="au-pill">${plural(n, 'recipe', 'recipes')}</span>
+          <span class="au-pill ${c.bio_status === 'needs_review' ? 'wait' : ''}">${escapeHtml(BIO_WORDS[c.bio_status] || c.bio_status)}</span>
+          ${c.photo_url && c.photo_confirmed === 0 ? '<span class="au-pill wait">photo to confirm</span>' : ''}
+        </div>
+        <p class="au-line">Credited as ${escapeHtml([c.name, ...(c.aliases || [])].join(', '))}.${c.home_domain ? ` Mostly on ${srcLink('https://' + c.home_domain)}.` : ''}</p>
+
+        <section class="ed-block">
+          <div class="au-sec-head"><h3 class="ed-block-label">Photo<button type="button" class="info-dot" data-info-title="An author's photo"
+            data-info="A photo found with the biography sources is copied into our own image store and <b>used straight away</b>. It stays marked <b>to confirm</b> until you have looked at it: search the list with <b>Show: Photo to confirm</b> to work through them. <b>Reject</b> stops it being shown, and the same picture is never collected for this author again.">i</button></h3></div>
+          <div class="au-photo">
+            ${c.photo_url ? `<img src="${escapeHtml(c.photo_url)}" alt="${escapeHtml(shown(c))}">` : '<div class="none">no photo</div>'}
+            <div class="side">
+              ${c.photo_confirmed === 1 && c.photo_url ? '<span class="au-ok">Confirmed</span>' : (photoState ? `<span class="au-help">${escapeHtml(photoState)}</span>` : '')}
+              ${c.photo_source ? `<span class="au-help">Found on ${srcLink(c.photo_source)}</span>` : ''}
+              <div class="au-acts">
+                ${c.photo_url && c.photo_confirmed === 0 ? '<button type="button" class="ed-btn sm primary" id="photoYes">Confirm photo</button>' : ''}
+                ${c.photo_url ? '<button type="button" class="ed-btn sm" id="photoNo">Reject photo</button>' : ''}
+                <button type="button" class="ed-btn sm quiet" id="photoToggle">Use another picture</button>
+              </div>
+              <div class="au-inline" id="photoForm" hidden>
+                <div class="grow"><label class="au-lbl" for="photoUrl">Address of the picture</label>
+                  <input class="au-in" id="photoUrl" placeholder="https://…" autocomplete="off"></div>
+                <button type="button" class="ed-btn primary" id="photoTake" disabled>Take this picture</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="ed-block">
+          <div class="au-sec-head"><h3 class="ed-block-label">Biography<button type="button" class="info-dot" data-info-title="An author's biography"
+            data-info="Written only from pages we can point to: the author's own pages, their Wikipedia entry, and our record of their site. A second reading checks every statement against those pages. One unsupported statement <b>holds the biography back</b>, and readers see nothing until it is put right. You can correct the text with <b>Edit author</b> (saving your own text releases it), approve it as written, or have it written again.">i</button></h3>
+            ${hasBio && c.bio_status !== 'ok' ? '<button type="button" class="ed-btn sm primary" id="bioApprove">Approve as written</button>' : ''}
+            <button type="button" class="ed-btn sm" id="bioWrite">Write again from sources</button>
+          </div>
+          ${hasBio ? `${c.bio_short ? `<p class="au-prose"><strong>${escapeHtml(c.bio_short)}</strong></p>` : ''}
+                      ${c.bio ? `<p class="au-prose">${escapeHtml(c.bio)}</p>` : ''}`
+                   : '<p class="muted">Nothing has been written.</p>'}
+          ${objections.length ? `<p class="au-help" style="margin-top:10px">Held back because the sources do not say:</p>
+            <ul class="au-objections">${objections.map(o => `<li>${escapeHtml(o)}</li>`).join('')}</ul>` : ''}
+          ${(c.bio_sources || []).length ? `<p class="au-help" style="margin-top:10px">Sources: ${c.bio_sources.map(srcLink).join(' · ')}</p>` : ''}
+        </section>
+
+        <section class="ed-block">
+          <div class="au-sec-head"><h3 class="ed-block-label">Recipes credited to this author <span class="ed-count">(${n})</span></h3></div>
+          <ul class="au-list">${recipes.length ? recipes.map(r => `<li>
+              <a href="${escapeHtml(r.source_url)}" target="_blank" rel="noopener">${escapeHtml(r.title || r.url)}${LAUNCH}</a>
+              <span class="sub">${r.dish ? escapeHtml(r.dish) + (r.rank ? ' · number ' + escapeHtml(String(r.rank)) : '') : 'not filed under a dish'}</span></li>`).join('')
+            : '<li class="ed-empty">No recipe in the library is credited to this author.</li>'}</ul>
+          ${n > recipes.length ? `<p class="au-help">Showing the first ${recipes.length} of ${n}.</p>` : ''}
+        </section>
+
+        <div class="au-inline" id="mergeForm" hidden>
+          <div class="grow"><label class="au-lbl" for="mergeInto">Merge ${escapeHtml(shown(c))} into<button type="button" class="info-dot" data-info-title="Merging an author"
+              data-info="Use this when two entries are one cook, such as a cook and the name of their channel. This author's name and other spellings become spellings of the author you pick, who keeps their own biography and photo. This entry is then removed. It cannot be undone from here.">i</button></label>
+            <select class="au-in" id="mergeInto"><option value="">Choose an author…</option>${rows.filter(r => r.name !== c.name)
+              .slice().sort((x, y) => shown(x).localeCompare(shown(y))).map(r => `<option value="${escapeHtml(r.name)}">${escapeHtml(shown(r))}</option>`).join('')}</select></div>
+          <button type="button" class="ed-btn danger" id="mergeGo" disabled>Merge</button>
+          <button type="button" class="ed-btn quiet" id="mergeCancel">Cancel</button>
+        </div>
+
+        <div class="au-bar">
+          <button type="button" class="ed-btn" id="editBtn">Edit author</button>
+          <button type="button" class="ed-btn" id="mergeToggle">Merge into…</button>
+          <span class="spacer"></span>
+          <button type="button" class="ed-btn danger" id="delBtn" ${canDelete ? '' : 'disabled aria-describedby="delWhy"'}>Delete</button>
+          ${canDelete ? '' : `<span class="au-help" id="delWhy">${plural(n, 'recipe is', 'recipes are')} credited to this author, so they cannot be deleted. Merge them into another author if this entry is a duplicate.</span>`}
+        </div>`;
+
+      const again = async (msg) => { if (mode === 'view') await load(selected); flash && flash(msg); };
+      const post = (path, body) => api(`/chefs/${encodeURIComponent(c.name)}${path}`, { method: 'POST', body: JSON.stringify(body || {}) });
+      $('#editBtn').addEventListener('click', () => { mode = 'edit'; renderDetail(); });
+
+      // photo
+      $('#photoYes')?.addEventListener('click', async (ev) => { ev.currentTarget.disabled = true;
+        try { await post('/photo', { confirm: true }); await again('Photo confirmed'); }
+        catch (e) { ev.target.disabled = false; flash && flash('Not confirmed: ' + (e.message || e)); } });
+      const no = $('#photoNo');
+      no?.addEventListener('click', async () => {
+        if (no.dataset.armed !== '1') { no.dataset.armed = '1'; no.textContent = 'Reject it?';
+          setTimeout(() => { if (no.isConnected) { no.dataset.armed = ''; no.textContent = 'Reject photo'; } }, 3000); return; }
+        no.disabled = true;
+        try { await post('/photo', { confirm: false }); await again('Photo rejected'); }
+        catch (e) { no.disabled = false; flash && flash('Not rejected: ' + (e.message || e)); } });
+      $('#photoToggle').addEventListener('click', () => { const f = $('#photoForm'); f.hidden = !f.hidden; if (!f.hidden) $('#photoUrl').focus(); });
+      $('#photoUrl').addEventListener('input', () => { $('#photoTake').disabled = !/^https?:\/\/\S+/i.test($('#photoUrl').value.trim()); });
+      $('#photoTake').addEventListener('click', async () => { const b = $('#photoTake'); b.disabled = true; b.textContent = 'Fetching…';
+        try { await post('/photo', { url: $('#photoUrl').value.trim() }); await again('Picture taken; confirm it when you have looked'); }
+        catch (e) { b.disabled = false; b.textContent = 'Take this picture'; flash && flash('Not taken: ' + (e.message || e)); } });
+
+      // biography
+      $('#bioApprove')?.addEventListener('click', async (ev) => { ev.currentTarget.disabled = true;
+        try { await api(`/chefs/${encodeURIComponent(c.name)}`, { method: 'PATCH', body: JSON.stringify({ bio_status: 'ok' }) }); await again('Biography approved'); }
+        catch (e) { ev.target.disabled = false; flash && flash('Not approved: ' + (e.message || e)); } });
+      const w = $('#bioWrite');
+      w.addEventListener('click', async () => {
+        if (hasBio && w.dataset.armed !== '1') { w.dataset.armed = '1'; w.textContent = 'Replace this biography?';
+          setTimeout(() => { if (w.isConnected) { w.dataset.armed = ''; w.textContent = 'Write again from sources'; } }, 4000); return; }
+        w.disabled = true; w.textContent = 'Reading the sources…';
+        try { const d = await post('/write-bio'); await again(d.bio_status === 'ok' ? 'Biography written and checked'
+              : (d.bio_status === 'needs_review' ? 'Written, but held back by the check' : 'No usable source was found')); }
+        catch (e) { w.disabled = false; w.textContent = 'Write again from sources'; flash && flash('Not written: ' + (e.message || e)); } });
+
+      // merge
+      $('#mergeToggle').addEventListener('click', () => { const f = $('#mergeForm'); f.hidden = !f.hidden; if (!f.hidden) $('#mergeInto').focus(); });
+      $('#mergeCancel').addEventListener('click', () => { $('#mergeForm').hidden = true; });
+      const mg = $('#mergeGo');
+      $('#mergeInto').addEventListener('change', () => { mg.disabled = !$('#mergeInto').value; mg.dataset.armed = ''; mg.textContent = 'Merge'; });
+      mg.addEventListener('click', async () => {
+        const into = $('#mergeInto').value; if (!into) return;
+        if (mg.dataset.armed !== '1') { mg.dataset.armed = '1'; mg.textContent = `Merge into ${shown(byName[into])}?`;
+          setTimeout(() => { if (mg.isConnected) { mg.dataset.armed = ''; mg.textContent = 'Merge'; } }, 4000); return; }
+        mg.disabled = true;
+        try { await post('/merge', { into }); selected = into; await load(into); flash && flash('Merged'); }
+        catch (e) { mg.disabled = false; mg.dataset.armed = ''; mg.textContent = 'Merge'; flash && flash('Not merged: ' + (e.message || e)); } });
+
+      // delete
+      const del = $('#delBtn');
+      if (canDelete) del.addEventListener('click', async () => {
+        if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Confirm delete?';
+          setTimeout(() => { if (del.isConnected) { del.dataset.armed = ''; del.textContent = 'Delete'; } }, 3000); return; }
+        del.disabled = true; del.textContent = 'Deleting…';
+        try { await api(`/chefs/${encodeURIComponent(c.name)}`, { method: 'DELETE' }); selected = null; await load(); flash && flash('Deleted'); }
+        catch (e) { del.disabled = false; del.textContent = 'Delete'; flash && flash('Not deleted: ' + (e.message || e)); } });
+    }
+
+    /* ---------------- add / edit ---------------- */
+    function renderForm(c){
+      const isEdit = !!c;
+      const v = c || { name: '', display_name: '', kind: 'person', aliases: [], home_domain: '', about_url: '', bio_short: '', bio: '', notes: '' };
+      $('#page').innerHTML = `
+        <h1 class="ed-title">${isEdit ? 'Edit author' : 'Add an author'}</h1>
+        <div class="au-form" id="auForm">
+          <div class="ed-field"><label for="f_name">Credited as<button type="button" class="info-dot" data-info-title="The credit"
+              data-info="The author's name exactly as it appears on their recipes. It ties recipes to this entry and <b>cannot be changed</b> once the author exists. Other spellings of the same credit go under <b>Other spellings</b>; how we print the name goes under <b>Name as we print it</b>.">i</button></label>
+            <input id="f_name" value="${escapeHtml(v.name)}" autocomplete="off" ${isEdit ? 'readonly' : ''}></div>
+          <div class="au-row2">
+            <div class="ed-field"><label for="f_display">Name as we print it</label>
+              <input id="f_display" value="${escapeHtml(v.display_name || '')}" placeholder="In Latin script, as the cook writes it" autocomplete="off"></div>
+            <div class="ed-field"><label for="f_kind">This author is</label>
+              <select id="f_kind">${Object.entries(KIND_WORDS).map(([k, w]) => `<option value="${k}" ${k === v.kind ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}</select></div>
+          </div>
+          <div class="ed-field"><label for="f_aka">Other spellings<button type="button" class="info-dot" data-info-title="Other spellings"
+              data-info="Every other way this author is credited on recipes: the name in another script, a channel name, the name with or without credentials. A recipe credited under any of them belongs to this author. A spelling already used by another author is refused; merge the two instead.">i</button></label>
+            <input id="f_aka" value="${escapeHtml((v.aliases || []).join(', '))}" placeholder="Separated by commas" autocomplete="off"></div>
+          <div class="au-row2">
+            <div class="ed-field"><label for="f_home">Their home site</label>
+              <input id="f_home" value="${escapeHtml(v.home_domain || '')}" placeholder="example.com" autocomplete="off"></div>
+            <div class="ed-field"><label for="f_about">Their own page about themselves</label>
+              <input id="f_about" value="${escapeHtml(v.about_url || '')}" placeholder="https://…" autocomplete="off"></div>
+          </div>
+          <div class="ed-field"><label for="f_short">Biography, one line<button type="button" class="info-dot" data-info-title="Your own biography text"
+              data-info="Text you write or correct here is yours, so saving it <b>releases the biography</b> to readers without a further check. Keep to what the author's own pages or Wikipedia say.">i</button></label>
+            <input id="f_short" value="${escapeHtml(v.bio_short || '')}" autocomplete="off"></div>
+          <div class="ed-field"><label for="f_bio">Biography, two or three sentences</label>
+            <textarea id="f_bio">${escapeHtml(v.bio || '')}</textarea></div>
+          <div class="ed-field"><label for="f_notes">Notes, not shown to readers</label>
+            <textarea id="f_notes">${escapeHtml(v.notes || '')}</textarea></div>
+        </div>
+        <div class="au-bar">
+          <button type="button" class="ed-btn ed-save-clean" id="save" disabled>${isEdit ? 'Saved' : 'Create author'}</button>
+          <span class="au-dirty" id="dirtyNote"></span>
+          <span class="muted" id="formStatus"></span>
+          <span class="spacer"></span>
+          <button type="button" class="ed-btn quiet" id="cancel">Cancel</button>
+        </div>`;
+
+      const collect = () => ({
+        name: ($('#f_name').value || '').trim(),
+        display_name: ($('#f_display').value || '').trim(),
+        kind: $('#f_kind').value,
+        aliases: ($('#f_aka').value || '').split(',').map(s => s.trim()).filter(Boolean),
+        home_domain: ($('#f_home').value || '').trim().replace(/^https?:\/\/(www\.)?/i, '').replace(/\/.*$/, ''),
+        about_url: ($('#f_about').value || '').trim(),
+        bio_short: ($('#f_short').value || '').trim(),
+        bio: ($('#f_bio').value || '').trim(),
+        notes: ($('#f_notes').value || '').trim(),
+      });
+      const base = collect(), baseText = JSON.stringify(base);
+      const paint = () => {
+        dirty = JSON.stringify(collect()) !== baseText;
+        const ready = dirty && !!($('#f_name').value || '').trim();
+        const b = $('#save');
+        b.disabled = !ready || saving;
+        b.classList.toggle('ed-save-clean', !ready);
+        b.classList.toggle('primary', ready);
+        b.textContent = isEdit ? (dirty ? 'Save changes' : 'Saved') : 'Create author';
+        $('#dirtyNote').textContent = dirty ? (isEdit ? 'Unsaved changes' : 'Not saved yet') : '';
+      };
+      $('#auForm').addEventListener('input', paint);
+      $('#auForm').addEventListener('change', paint);
+      $('#cancel').addEventListener('click', () => { dirty = false; mode = 'view'; renderDetail(); });
+      $('#save').addEventListener('click', async () => {
+        const st = $('#formStatus'), btn = $('#save');
+        if (saving) return;
+        saving = true; btn.disabled = true; st.textContent = 'Saving…';
+        try {
+          const f = collect();
+          // The curator's own biography text is released by saving it.
+          if ((f.bio !== base.bio || f.bio_short !== base.bio_short) && (f.bio || f.bio_short)) f.bio_status = 'ok';
+          const d = isEdit
+            ? await api(`/chefs/${encodeURIComponent(c.name)}`, { method: 'PATCH', body: JSON.stringify(f) })
+            : await api('/chefs', { method: 'POST', body: JSON.stringify(f) });
+          dirty = false; mode = 'view'; await load(d.name);
+          flash && flash(isEdit ? 'Saved' : 'Author added');
+        } catch (e) { st.textContent = 'Not saved: ' + (e.message || e); btn.disabled = false; }
+        finally { saving = false; }
+      });
+      (isEdit ? $('#f_display') : $('#f_name')).focus();
+    }
+
+    /* ---------------- controls ---------------- */
+    $('#addToggle').addEventListener('click', () => {
+      if (blockedByDirty()) return;
+      mode = 'add'; renderList(); renderDetail(); nav.afterSelect();
+    });
+    window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+
+    // Deep link: #<author name> opens that author; #show=photo opens the list on that filter.
+    let _deep;
+    try { _deep = decodeURIComponent((location.hash || '').slice(1)) || undefined; } catch (_) { _deep = undefined; }
+    if (_deep && /^show=/.test(_deep)) { search.set({ show: _deep.slice(5) }, true); _deep = undefined; }
+    load(_deep).then(() => { if (_deep && byName[_deep]) nav.afterSelect(); });
+  </script>
+</body>
+</html>

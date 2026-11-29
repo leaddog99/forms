@@ -332,6 +332,85 @@
   // tab. THE one log linkifier: the jobs overlay, the Job Monitor and the dish
   // page's inline log all call it. Text is split on addresses first and each
   // piece escaped, so log content can never inject markup.
+  // ---------------------------------------------------------------------
+  // THE SEARCH BLOCK, shared (curator, 2026-11-29: "we should use the new
+  // recipe search block in the acdv editors by default").
+  //
+  // The behaviour is the recipe list's (recipe_form_styled.html, 2026-10-21:
+  // "the subform and the list are two things"): the box's fields - the text,
+  // each filter, the sort - are a DRAFT the user edits; the list shows what
+  // was last SEARCHED. They meet only on Search (Enter in the text is the
+  // same verb). No field change runs anything by itself. The Search button
+  // carries the state, like a Save button: accent while the draft differs
+  // from the list, plain when they agree. Clear puts every field back to its
+  // default and searches. Escape in the text puts the text back to what the
+  // list shows and runs nothing.
+  //
+  //   const sb = LibraryShell.initSearchBlock(hostEl, {
+  //     placeholder: 'Search a cook…', label: 'Search cooks',
+  //     filters: [{ key: 'show', label: 'Show', options: [['', 'Everyone'], ['photo', 'Photo to confirm']] }],
+  //     sorts:   [['recipes', 'Most recipes first'], ['name', 'Name']],      // or null
+  //     defaults: { q: '', show: '', sort: 'recipes' },
+  //     onSearch: (applied, changed) => { ... redraw the list ... },
+  //   });
+  //   sb.applied()  -> the search the list shows      sb.set({show: 'photo'}, true) -> set fields (and search)
+  //
+  // The page filters and sorts its own rows from `applied`; the block owns
+  // only the fields and the two verbs, so it fits a list of any kind.
+  function initSearchBlock(host, opts) {
+    const o = Object.assign({ placeholder: 'Search…', label: 'Search', filters: [], sorts: null, defaults: {}, onSearch: null }, opts || {});
+    const keys = ['q'].concat(o.filters.map(f => f.key)).concat(o.sorts ? ['sort'] : []);
+    const dflt = {};
+    keys.forEach(k => { dflt[k] = (o.defaults[k] != null) ? String(o.defaults[k])
+      : (k === 'sort' ? String(o.sorts[0][0]) : ''); });
+    const sel = (id, label, options) =>
+      '<label class="ed-search-field"><span>' + escapeHtml(label) + '</span><select data-k="' + escapeHtml(id) + '">'
+      + options.map(op => '<option value="' + escapeHtml(String(op[0])) + '">' + escapeHtml(String(op[1])) + '</option>').join('')
+      + '</select></label>';
+    host.classList.add('ed-search-block');
+    host.hidden = false;
+    host.innerHTML =
+      '<input type="search" data-k="q" placeholder="' + escapeHtml(o.placeholder) + '" aria-label="' + escapeHtml(o.label) + '" autocomplete="off">'
+      + o.filters.map(f => sel(f.key, f.label, f.options)).join('')
+      + (o.sorts ? sel('sort', 'Order', o.sorts) : '')
+      + '<div class="ed-search-actions">'
+      + '<button type="button" class="ed-search-go">Search</button>'
+      + '<button type="button" class="ed-search-reset" title="Put every field back to its default and search">Clear</button>'
+      + '</div>';
+    const field = (k) => host.querySelector('[data-k="' + k + '"]');
+    const go = host.querySelector('.ed-search-go');
+    const draft = () => { const d = {}; keys.forEach(k => { d[k] = (k === 'q') ? field(k).value.trim() : field(k).value; }); return d; };
+    const put = (v) => keys.forEach(k => { if (v[k] != null) field(k).value = v[k]; });
+    let applied = null;
+    const diff = (a, b) => keys.filter(k => a[k] !== b[k]);
+    const arm = () => {
+      const changed = applied ? diff(draft(), applied) : [];
+      go.classList.toggle('armed', changed.length > 0);
+      go.title = changed.length ? 'Search with what you changed' : 'The list shows this search';
+    };
+    const run = () => {
+      const d = draft();
+      const changed = applied ? diff(d, applied) : keys.slice();
+      applied = d; arm();
+      if (o.onSearch) o.onSearch(Object.assign({}, applied), changed);
+    };
+    put(dflt); applied = draft();
+    host.addEventListener('input', arm);
+    host.addEventListener('change', arm);
+    go.addEventListener('click', run);
+    host.querySelector('.ed-search-reset').addEventListener('click', () => { put(dflt); run(); });
+    field('q').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); run(); }
+      else if (e.key === 'Escape') { field('q').value = applied.q; arm(); }
+    });
+    arm();
+    return {
+      applied: () => Object.assign({}, applied),
+      set: (values, search) => { put(values || {}); if (search) run(); else arm(); },
+      reset: () => { put(dflt); run(); },
+    };
+  }
+
   function linkifyLog(text) {
     const parts = String(text == null ? '' : text).split(/(https?:\/\/[^\s<>"']+)/g);
     return parts.map((p, i) => {
@@ -1010,6 +1089,7 @@
     // The controlled list of where food comes from (country > region > town) and
     // the dish links to it: input/pipeline/places.py.
     { page: 'places',    label: 'Places',    href: '/forms/places.html', perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
+    { page: 'chefs',     label: 'Authors',   href: '/forms/chefs.html',  perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
     { page: 'cook-kb',   label: 'Tips/Checks', href: '/forms/cook_kb.html', perm: 'edit_master', group: 'admin', section: 'Corpus' },
     // — Commerce: products, reviews, money links —
     { page: 'affiliates', label: 'Affiliates', href: '/forms/affiliates.html', perm: 'edit_master', group: 'admin', section: 'Commerce' },
@@ -1997,6 +2077,7 @@
     applyBranding,
     escapeHtml,
     linkifyLog,
+    initSearchBlock,
     fmtDate,
     renderExcBadge,
     gradeToTier,

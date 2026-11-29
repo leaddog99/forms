@@ -15,8 +15,9 @@ How one biography is made:
      team or a site. It is told to return nothing where the pages say nothing.
   3. CHECK: a second call reads every statement against the same text. One
      unsupported statement holds the biography back (`needs_review`).
-The pages used are stored in `bio_sources`. A photo found on the about page is
-stored as a CANDIDATE only; a person confirms it before it is ever shown.
+The pages used are stored in `bio_sources`. A photo found with them is copied into
+our own image store (the common image path, folder chef-photos), used at once, and
+flagged for a curator's look; the authors editor filters on that flag.
 """
 from __future__ import annotations
 
@@ -297,7 +298,8 @@ def _call(create, **kw):
 
 
 def write_bio(conn: sqlite3.Connection, name: str, *, create: Optional[Callable[..., Any]] = None,
-              pages: Optional[list[dict]] = None, force: bool = False, log: Callable[[str], None] = print) -> dict:
+              pages: Optional[list[dict]] = None, force: bool = False, log: Callable[[str], None] = print,
+              photo_store: Optional[Callable[[str], Optional[str]]] = None) -> dict:
     """Find the pages, write, check and store one chef's biography. -> the chef row."""
     chef = _chefs.get_chef(conn, name)
     if not chef:
@@ -349,10 +351,13 @@ def write_bio(conn: sqlite3.Connection, name: str, *, create: Optional[Callable[
     latin = str(w.get("name_latin") or "").strip()
     if latin and (force or not chef.get("display_name")):
         fields["display_name"] = latin
-    if photo and not chef.get("photo_confirmed"):
-        fields.update(photo_url=photo, photo_source=best["url"])           # a candidate; photo_confirmed stays 0
+    photo_page = best["url"] if best else ""
     log(f"[CHEF] {name}: biography {'passed' if ok else 'HELD BACK'}" + (f" ({len(bad)} unsupported)" if bad else ""))
-    return _chefs.upsert_chef(conn, name, **fields)
+    out = _chefs.upsert_chef(conn, name, **fields)
+    if photo:
+        # taken into our own image store and used at once, flagged for a curator's look
+        out = _chefs.set_photo(conn, name, photo, photo_page, store=photo_store) or out
+    return out
 
 
 def main(argv: Optional[list[str]] = None) -> int:

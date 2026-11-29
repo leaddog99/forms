@@ -360,3 +360,21 @@ body.ed-mode-overlay.ed-drawer-open .ed-scrim{ display:block; position:fixed; in
   .identity-badge{ order:10; flex-basis:100%; max-width:none; justify-content:flex-start; font-size:.8em; padding:0 2px; }
   .identity-badge .identity-name{ max-width:none; }
 }
+
+/* The search block (LibraryShell.initSearchBlock): the fields are a draft, the
+   list shows what was last searched, and Search carries the state the way a
+   Save button does. House sizes: 44 px fields and Search, 40 px Clear. */
+.ed-search-block{ display:flex; flex-direction:column; gap:8px; margin-bottom:12px; flex:0 0 auto; }
+.ed-search-block input[type=search],.ed-search-block select{ width:100%; min-height:44px; font:inherit; font-size:.92rem;
+  padding:0 12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); }
+.ed-search-block input[type=search]:focus,.ed-search-block select:focus{ outline:none; border-color:var(--ink); }
+.ed-search-field{ display:flex; flex-direction:column; gap:4px; }
+.ed-search-field > span{ font-size:.76rem; font-weight:600; color:var(--ed-ink-soft); }
+.ed-search-actions{ display:flex; gap:8px; }
+.ed-search-actions button{ min-height:44px; padding:0 14px; font:inherit; font-size:.92rem; font-weight:600; color:var(--ink);
+  border:1px solid var(--line); border-radius:10px; background:var(--card); cursor:pointer; }
+.ed-search-actions button:hover{ border-color:var(--accent); color:var(--accent); }
+.ed-search-actions .ed-search-go{ flex:1 1 0; }
+.ed-search-actions .ed-search-go.armed{ background:var(--accent); border-color:var(--accent); color:#fff; }
+.ed-search-actions .ed-search-go.armed:hover{ filter:brightness(.95); color:#fff; }
+.ed-search-actions .ed-search-reset{ flex:0 0 auto; min-width:76px; min-height:40px; align-self:center; font-weight:400; color:var(--muted); }

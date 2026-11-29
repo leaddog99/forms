@@ -18,7 +18,7 @@
        secondary controls, radius 10, pills 28 px, the unsaved state carried by the
        Save button, text never cut off, a phone layout. Colours and type stay this
        app's own (tokens.css, loaded last). -->
-  <link rel="stylesheet" href="/forms/editor-shell.css?v=20261128a">
+  <link rel="stylesheet" href="/forms/editor-shell.css?v=20261129a">
   <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
   <link rel="stylesheet" href="/forms/components.css?v=20260813b">
   <style>
@@ -29,7 +29,6 @@
     .pl .ed-btn { min-height: 44px; padding: 6px 20px; border-radius: 10px; font-weight: 600; font-size: .92rem;
       display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-align: center; line-height: 1.2; }
     .pl .ed-btn.ed-save-clean { font-weight: 400; }      /* the shell's clean/dirty contrast, kept */
-    .pl .ed-controls input[type=search] { min-height: 44px; border-radius: 10px; }
     .pl .ed-back { height: 40px; border-radius: 10px; }
     .pl .ed-btn.sm { min-height: 40px; padding: 4px 14px; font-size: .88rem; }
     .pl .ed-btn.icon { width: 40px; min-width: 40px; padding: 0; font-weight: 400; color: var(--muted); }
@@ -78,8 +77,6 @@
     .pl-bar .spacer { flex: 1 1 auto; }
     .pl-bar .pl-help { flex: 1 1 100%; order: 9; }      /* the reason sits on its own line under the buttons */
     .pl-dirty { font-size: .86rem; font-weight: 600; color: var(--accent-dark); }
-    .pl-only { display: flex; align-items: center; gap: 8px; min-height: 40px; font-size: .86rem; padding: 0 2px 6px; cursor: pointer; }
-    .pl-only input { width: 18px; height: 18px; accent-color: var(--accent); }
     .pl-count { margin-left: auto; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
     .ed-item.pl-d1 { padding-left: 28px; } .ed-item.pl-d2 { padding-left: 46px; }
     .ed-item.selected.pl-d1 { padding-left: 27px; } .ed-item.selected.pl-d2 { padding-left: 45px; }
@@ -116,18 +113,14 @@
       <div class="ed-sidebar-head">
         <h2>Places <span class="ed-count" id="count"></span></h2>
         <div class="ed-head-actions">
-          <button class="ed-icon-btn" id="searchToggle" title="Search places" aria-label="Search places">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line></svg>
-          </button>
           <button class="ed-icon-btn" id="addToggle" title="Add a place" aria-label="Add a place">
             <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
           </button>
         </div>
       </div>
-      <div class="ed-controls" id="controls" hidden>
-        <input type="search" id="search" placeholder="Search a place or another name for it…" aria-label="Search places">
-      </div>
-      <label class="pl-only"><input type="checkbox" id="onlyWaiting"> Only places with proposals waiting</label>
+      <!-- The shared search block (LibraryShell.initSearchBlock): the fields are a
+           draft, the list changes only on Search. Curator 2026-11-29. -->
+      <div id="controls"></div>
       <div class="ed-legend">
         <span><i class="d pending"></i>proposals waiting</span>
         <span><i class="d ok"></i>all accepted</span>
@@ -141,7 +134,7 @@
 
   <datalist id="dishNames"></datalist>
 
-  <script src="/forms/library-shell.js?v=20261128b"></script>
+  <script src="/forms/library-shell.js?v=20261129a"></script>
   <script>
     const $ = (s) => document.querySelector(s);
     LibraryShell.initNav({ currentPage: 'places' });
@@ -152,7 +145,7 @@
     const { escapeHtml, flash } = LibraryShell;
 
     let rows = [], byKey = {};
-    let selected = null, term = '', onlyWaiting = false;
+    let selected = null;
     let mode = 'view';            // 'view' | 'add' | 'edit'
     let detail = null;            // GET /places/{key} for the selected place
     let dishes = null;            // [{name, display_name}] for the link picker, loaded once
@@ -190,12 +183,23 @@
       } catch (e) { $('#page').innerHTML = `<p class="muted">The places could not be loaded: ${escapeHtml(e.message || e)}</p>`; }
     }
 
+    /* ---------------- the search block: a draft, searched only on Search ---------------- */
+    const search = LibraryShell.initSearchBlock($('#controls'), {
+      placeholder: 'A place, or another name for it…', label: 'Search places',
+      filters: [{ key: 'show', label: 'Show', options: [
+        ['', 'Every place'], ['waiting', 'With proposals waiting'], ['dishes', 'With dishes'], ['empty', 'With no dishes']] }],
+      defaults: { q: '', show: '' },
+      onSearch: () => { renderList(); },
+    });
+
     /* ---------------- list (a tree: parents before children, as served) ---------------- */
     function shownRows(){
-      const t = term.trim().toLowerCase();
-      const hit = (p) => (!t || (p.name + ' ' + (p.also_known || []).join(' ')).toLowerCase().includes(t))
-                      && (!onlyWaiting || p.unconfirmed_links > 0);
-      if (!t && !onlyWaiting) return rows;
+      const a = search.applied();
+      const t = a.q.toLowerCase();
+      const pass = { waiting: p => p.unconfirmed_links > 0, dishes: p => p.dishes_total > 0,
+                     empty: p => !p.dishes_total }[a.show] || (() => true);
+      const hit = (p) => (!t || (p.name + ' ' + (p.also_known || []).join(' ')).toLowerCase().includes(t)) && pass(p);
+      if (!t && !a.show) return rows;
       // Keep a match's parents on screen so the tree still reads as a tree.
       const keep = new Set();
       rows.filter(hit).forEach(p => pathOf(p.key).forEach(a => keep.add(a.key)));
@@ -533,11 +537,6 @@
     }
 
     /* ---------------- controls ---------------- */
-    $('#searchToggle').addEventListener('click', () => {
-      const c = $('#controls'); c.hidden = !c.hidden; if (!c.hidden) $('#search').focus();
-    });
-    $('#search').addEventListener('input', e => { term = e.target.value; renderList(); });
-    $('#onlyWaiting').addEventListener('change', e => { onlyWaiting = e.target.checked; renderList(); });
     $('#addToggle').addEventListener('click', () => {
       if (blockedByDirty()) return;
       mode = 'add'; renderList(); renderDetail(); nav.afterSelect();
