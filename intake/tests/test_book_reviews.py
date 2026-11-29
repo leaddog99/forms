@@ -1,0 +1,143 @@
+"""intake/book_reviews.py: the leak guard, and the write -> check -> rewrite -> store loop with a fake model."""
+import json
+import sqlite3
+from types import SimpleNamespace
+
+import pytest
+
+from intake import book_reviews as br
+
+
+@pytest.mark.parametrize("text", [
+    "Uses 2 eggs in the sauce.",
+    "The béchamel is set with two whole eggs.",
+    "A full cup of beef stock deepens the sauce.",
+    "Mushrooms, a half-pound of them, stretch the meat.",
+    "Ready in about seventy minutes.",                      # caught as a model matter, not here; see below
+    "Baked for two hours until set.",
+    "Three cloves of garlic go into the dip.",
+    "Bake at 180 degrees.",
+])
+def test_leak_guard_catches_amounts(text):
+    if "seventy" in text:
+        assert br.leak(text) is None          # number words above twelve are left to the checker
+    else:
+        assert br.leak(text) is not None
+
+
+@pytest.mark.parametrize("text", [
+    "The eggplant is roasted rather than fried, and the sauce is built on olive oil.",
+    "A pinch of cinnamon would not be missed; the lamb carries the dish.",
+    "Best made a day ahead so the flavours settle.",
+    "Built in two layers under a yolk-only béchamel.",
+    "A generous hand with garlic and a long, slow simmer.",
+    "One of the few versions here that skips the potato.",
+    "A second sauce of capers goes over the top.",
+])
+def test_leak_guard_leaves_ordinary_prose(text):
+    assert br.leak(text) is None
+
+
+def _conn():
+    c = sqlite3.connect(":memory:")
+    c.execute("CREATE TABLE dishes (name TEXT PRIMARY KEY, display_name TEXT, description TEXT, story TEXT)")
+    c.execute("CREATE TABLE master_recipes (id INTEGER PRIMARY KEY, url_normalized TEXT, data TEXT)")
+    c.execute("INSERT INTO dishes VALUES ('Fava', 'Greek Yellow Split Pea Dip (Fava)', 'Fava: a dip.', NULL)")
+    for i, (title, author) in enumerate([("Fava A", "Cook A"), ("Fava B", ""), ("Fava C", "Cook C")], 1):
+        c.execute("INSERT INTO master_recipes (url_normalized, data) VALUES (?, ?)", (f"https://s{i}.com/fava", json.dumps({
+            "name": title, "author": {"name": author} if author else None, "totalTime": "55m",
+            "recipeIngredient": ["500 g yellow split peas", "1 onion", "olive oil"],
+            "recipeInstructions": [{"text": "Rinse the peas."}, {"text": f"Simmer until soft, variant {i}."}],
+            "_source": {"originalUrl": f"https://www.s{i}.com/fava"},
+            "_master": {"dish": "Fava", "kind": "top", "rank": i, "exceptionalism": {"grade": "A"}}})))
+    # a video row and a recipe with no method are not reviewed
+    c.execute("INSERT INTO master_recipes (url_normalized, data) VALUES ('https://youtube.com/x', ?)", (json.dumps({
+        "name": "Video", "recipeIngredient": ["x"], "recipeInstructions": [{"text": "y"}],
+        "_master": {"dish": "Fava", "kind": "video", "rank": 1}}),))
+    return c
+
+
+def _fake(write_rounds, check_rounds, calls):
+    """A stand-in for llm.create: hands out the queued tool inputs in order."""
+    def create(*, operation, **kw):
+        calls.append((operation, kw["messages"][0]["content"]))
+        q = write_rounds if operation == "book_review_write" else check_rounds
+        return SimpleNamespace(content=[SimpleNamespace(type="tool_use", input=q.pop(0))])
+    return create
+
+
+def _entry(n, summary="Peas simmered soft and beaten smooth with olive oil."):
+    return {"number": n, "summary": summary, "sets_apart": "Finished with raw onion.",
+            "best_for": "A make-ahead meze.", "hint": "Skim the foam as the peas come up."}
+
+
+def _ok(n):
+    return {"number": n, "reasoning": "", "wrong_statement": False, "reads_as_method": False, "apart_claim_false": False, "best_for_wrong": False, "note": ""}
+
+
+def test_only_web_recipes_with_a_method_are_reviewed():
+    c = _conn()
+    got = br.recipes_for_dish(c, "Fava")
+    assert [r["title"] for r in got] == ["Fava A", "Fava B", "Fava C"]
+    assert got[1]["author"] == "" and got[1]["site"] == "s2.com" and got[0]["source_url"] == "https://www.s1.com/fava"
+
+
+def test_a_failed_entry_is_rewritten_once_and_a_second_failure_is_held_back():
+    c = _conn()
+    calls = []
+    bad = dict(_ok(2), wrong_statement=True, note="'finished with raw onion' is not in recipe 2")
+    create = _fake(
+        write_rounds=[{"entries": [_entry(1), _entry(2), _entry(3, summary="Uses 3 onions.")]},      # 3 leaks a number
+                      {"entries": [_entry(2, summary="Rewritten two."), _entry(3, summary="Rewritten three.")]}],
+        check_rounds=[{"checks": [_ok(1), bad]},                 # the leaking entry is never sent to the checker
+                      {"checks": [dict(bad, number=2), _ok(3)]}],
+        calls=calls)
+    out = br.review_dish(c, "Fava", create=create, log=lambda *_: None)
+    assert out == {"dish": "Fava", "recipes": 3, "written": 3, "ok": 2, "needs_review": 1, "skipped": 0}
+    assert [op for op, _ in calls] == ["book_review_write", "book_review_check", "book_review_write", "book_review_check"]
+    assert "ENTRY FOR RECIPE 3" not in calls[1][1]                       # failed in code, not asked
+    assert "RECIPE 2: 'finished with raw onion'" in calls[2][1] and "RECIPE 3: it states a number" in calls[2][1]
+    shown = br.reviews_for_dish(c, "Fava")
+    assert set(shown) == {"https://s1.com/fava", "https://s3.com/fava"}
+    assert shown["https://s3.com/fava"]["summary"] == "Rewritten three."
+    held = br.reviews_for_dish(c, "Fava", shown_only=False)["https://s2.com/fava"]
+    assert held["status"] == "needs_review" and json.loads(held["check_json"])["rewritten"] is True
+
+
+def test_a_second_run_leaves_passed_reviews_alone_and_retries_the_held_one():
+    c = _conn()
+    calls = []
+    create = _fake([{"entries": [_entry(1), _entry(2), _entry(3)]}, {"entries": []}],
+                   [{"checks": [_ok(1), dict(_ok(2), apart_claim_false=True, note="two others do it"), _ok(3)]}], calls)
+    out = br.review_dish(c, "Fava", create=create, log=lambda *_: None)
+    assert out["ok"] == 2 and out["needs_review"] == 1
+    calls2 = []
+    create2 = _fake([{"entries": [_entry(2, summary="Second try.")]}], [{"checks": [_ok(2)]}], calls2)
+    out2 = br.review_dish(c, "Fava", create=create2, log=lambda *_: None)
+    assert out2["skipped"] == 2 and out2["written"] == 1 and out2["ok"] == 1
+    assert "WRITE ENTRIES ONLY FOR THESE RECIPES" in calls2[0][1] and "RECIPE 1: Fava A" in calls2[0][1]   # all shown, one asked
+    assert len(br.reviews_for_dish(c, "Fava")) == 3
+
+
+def test_an_unanswered_check_holds_the_entry_back():
+    c = _conn()
+    create = _fake([{"entries": [_entry(1), _entry(2), _entry(3)]}, {"entries": []}],
+                   [{"checks": [_ok(1), _ok(3)]}], [])
+    out = br.review_dish(c, "Fava", create=create, log=lambda *_: None)
+    assert out["ok"] == 2 and out["needs_review"] == 1
+
+
+def test_export_shows_passed_reviews_with_a_link_and_counts_the_rest():
+    c = _conn()
+    create = _fake([{"entries": [_entry(1), _entry(2), _entry(3)]}, {"entries": []}],
+                   [{"checks": [_ok(1), dict(_ok(2), wrong_statement=True, note="x"), _ok(3)]}], [])
+    br.review_dish(c, "Fava", create=create, log=lambda *_: None)
+    md = br.export_markdown(c, ["Fava"], "Greek appetizers")
+    assert "## Greek Yellow Split Pea Dip (Fava)" in md and "### [Fava A](https://www.s1.com/fava)" in md
+    assert "*Cook A, s1.com* · our grade A" in md and "Fava B" not in md
+    assert "2 reviews shown. 1 written but held back" in md
+
+
+def test_a_number_inside_the_cooks_or_sites_name_is_not_a_leak():
+    assert br.leak("Sylia's version from 30 days of Greek food adds carrot.", ("Sylia", "30 Days of Greek Food")) is None
+    assert br.leak("From 30 days of Greek food, with 2 carrots.", ("30 Days of Greek Food",)) is not None
