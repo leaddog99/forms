@@ -69,7 +69,7 @@ def _fake(write_rounds, check_rounds, calls):
 
 def _entry(n, summary="Peas simmered soft and beaten smooth with olive oil."):
     return {"number": n, "summary": summary, "tradition": "Traditional throughout.", "why_changed": "",
-            "our_notes": "Follows our note on skimming.", "wobbles": "", "sets_apart": "Finished with raw onion.",
+            "our_notes": "Follows our note on skimming.", "wobbles": "", "analytics": "Rated 4.6 from 805.", "sets_apart": "Finished with raw onion.",
             "key_tools": [{"name": "food mill", "why": "Gives the milled texture."}, {"name": "Laser", "why": "No."}],
             "best_for": "A make-ahead meze.", "hint": "Skim the foam as the peas come up."}
 
@@ -202,3 +202,24 @@ def test_only_tools_the_recipe_lists_are_kept_and_our_catalog_names_the_pick():
     assert json.loads(row["key_tools"]) == [{"name": "Food Mill", "product_class": "Food Mills", "why": "Gives the milled texture."}]
     md = br.export_markdown(c, ["Fava"], "x")
     assert "**Tools worth having.** *Food Mill:* Gives the milled texture. Our pick: Oxo Good Mill." in md
+
+
+def test_the_numbers_are_given_in_plain_words_and_missing_is_not_zero():
+    got = br._numbers({"aggregateRating": {"ratingValue": 4.6, "reviewCount": 805},
+                       "review": [{"reviewRating": {"ratingValue": "5"}}, {"reviewRating": {"ratingValue": "1"}}, {}],
+                       "_master": {"rank": 2, "exceptionalism": {"grade": "A-", "score": 91.2}},
+                       "_scoring": {"pageAuthority": 57, "domainAuthority": 95, "ouScore": -3.25, "ouPercentile": 40}}, 15)
+    text = " | ".join(got)
+    assert "4.6 out of 5 from 805 ratings" in text and "SAMPLE of 2" in text and "5-star: 1, 1-star: 1" in text
+    assert "Our grade: A- (score 91 of 100)" in text and "2 of the 15 versions" in text
+    assert "this page 57, its whole site 95" in text and "3.2 points below" in text
+    assert "none captured" in br._numbers({"aggregateRating": {"ratingValue": 0, "reviewCount": 0}}, 3)[0]
+
+
+def test_a_trial_reviews_only_the_ranks_asked_for_and_figures_do_not_trip_the_amount_guard():
+    c = _conn()
+    calls = []
+    create = _fake([{"entries": [_entry(2)]}], [{"checks": [_ok(2)]}], calls)
+    out = br.review_dish(c, "Fava", only={2}, create=create, log=lambda *_: None)
+    assert out["written"] == 1 and out["ok"] == 1 and out["skipped"] == 2
+    assert "THE NUMBERS WE HOLD" in calls[0][1]

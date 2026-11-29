@@ -50,11 +50,12 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
-METHOD_ID = "book_review_v4"
+METHOD_ID = "book_review_v5"
 WRITE_MODEL = "claude-sonnet-4-6"
 CHECK_MODEL = "claude-sonnet-4-6"
-FIELDS = ("summary", "tradition", "why_changed", "our_notes", "wobbles", "sets_apart", "best_for", "hint")
-OPTIONAL = ("why_changed", "our_notes", "wobbles", "hint")   # may be empty: nothing changed / no notes / sound / no tip
+FIELDS = ("summary", "tradition", "why_changed", "our_notes", "wobbles", "analytics", "sets_apart", "best_for", "hint")
+NUMBERS_OK = ("analytics",)        # the one field that quotes figures; the amount guard skips it
+OPTIONAL = ("why_changed", "our_notes", "wobbles", "analytics", "hint")   # may be empty: nothing changed / no notes / sound / no tip
 STORED = FIELDS + ("key_tools",)   # key_tools = JSON list of {name, product_class, why}; at most _MAX_TOOLS
 _MAX_TOOLS = 2
 _REWRITES = 2                      # rounds of rewrite-and-recheck for entries that fail
@@ -93,7 +94,7 @@ def ensure_table(conn: sqlite3.Connection) -> None:
         )
         """)
     have = {r[1] for r in conn.execute("PRAGMA table_info(recipe_reviews)")}
-    for col in ("tradition", "why_changed", "our_notes", "wobbles", "key_tools"):
+    for col in ("tradition", "why_changed", "our_notes", "wobbles", "key_tools", "analytics"):
         if col not in have:
             conn.execute(f"ALTER TABLE recipe_reviews ADD COLUMN {col} TEXT")
 
@@ -136,6 +137,49 @@ def _steps(d: dict) -> list[str]:
     return out
 
 
+def _numbers(d: dict, kept: int) -> list[str]:
+    """The figures we hold on one recipe, each in plain words, for The Analytics.
+    Only what is really there: an unrated page says so; nothing is shown as zero."""
+    m, sc = d.get("_master") or {}, d.get("_scoring") or {}
+    out = []
+    a = d.get("aggregateRating") or {}
+    try:
+        value, count = float(a.get("ratingValue") or 0), int(a.get("reviewCount") or 0)
+    except (TypeError, ValueError):
+        value, count = 0.0, 0
+    if value > 0:
+        out.append(f"Readers' rating published on the page: {value:.1f} out of 5"
+                   + (f" from {count:,} ratings" if count else " (number of ratings not given)"))
+    else:
+        out.append("Readers' rating: none captured for this page (the site may show none, or we have not read it yet)")
+    stars = []
+    for x in d.get("review") or []:
+        try:
+            stars.append(int(round(float((x.get("reviewRating") or {}).get("ratingValue")))))
+        except (TypeError, ValueError, AttributeError):
+            continue
+    if stars:
+        split = ", ".join(f"{s}-star: {stars.count(s)}" for s in (5, 4, 3, 2, 1) if stars.count(s))
+        out.append(f"Reader comments we captured (a SAMPLE of {len(stars)}, not the full set): {split}")
+    ex = m.get("exceptionalism") or {}
+    if ex.get("grade"):
+        out.append(f"Our grade: {ex['grade']}" + (f" (score {ex['score']:.0f} of 100)" if isinstance(ex.get("score"), (int, float)) else "")
+                   + ". The grade measures how far the page out-performs what its site's standing predicts")
+    if m.get("rank"):
+        out.append(f"Our rank for this dish: {m['rank']} of the {kept} versions we keep")
+    pa, da = sc.get("pageAuthority"), sc.get("domainAuthority")
+    if isinstance(pa, (int, float)) and isinstance(da, (int, float)):
+        out.append(f"Link strength, on a 0 to 100 scale: this page {pa:.0f}, its whole site {da:.0f}")
+    if isinstance(sc.get("ouScore"), (int, float)):
+        out.append(f"Over or under: the page sits {abs(sc['ouScore']):.1f} points "
+                   f"{'above' if sc['ouScore'] >= 0 else 'below'} what a site of that strength usually earns a page"
+                   + (f"; better than {sc['ouPercentile']:.0f}% of the pages we weighed for this dish"
+                      if isinstance(sc.get("ouPercentile"), (int, float)) else ""))
+    if isinstance(sc.get("traffic"), (int, float)) and sc["traffic"] > 0:
+        out.append(f"Estimated search visits a month to this page: {sc['traffic']:,.0f}")
+    return out
+
+
 def recipes_for_dish(conn: sqlite3.Connection, dish: str) -> list[dict]:
     """The dish's kept web recipes, best first, as the review reads them."""
     rows = conn.execute(
@@ -143,6 +187,7 @@ def recipes_for_dish(conn: sqlite3.Connection, dish: str) -> list[dict]:
         "WHERE json_extract(data, '$._master.dish') = ? AND json_extract(data, '$._master.kind') = 'top' "
         "ORDER BY CAST(json_extract(data, '$._master.rank') AS INTEGER)", (dish,)).fetchall()
     out = []
+    kept = len(rows)
     for url, data in rows:
         try:
             d = json.loads(data)
@@ -161,6 +206,7 @@ def recipes_for_dish(conn: sqlite3.Connection, dish: str) -> list[dict]:
             "steps": [s[:_MAX_STEP_CHARS] for s in steps[:_MAX_STEPS]],
             "equipment": [{"name": str(q.get("name")).strip(), "product_class": q.get("product_class") or ""}
                           for q in (d.get("equipment") or []) if isinstance(q, dict) and str(q.get("name") or "").strip()],
+            "numbers": _numbers(d, kept),
             "grade": ((d.get("_master") or {}).get("exceptionalism") or {}).get("grade"),
             "rank": (d.get("_master") or {}).get("rank"),
             "hash": hashlib.sha256(text.encode("utf-8")).hexdigest()[:16],
@@ -211,6 +257,7 @@ def _recipe_block(n: int, r: dict) -> str:
     return (f"RECIPE {n}: {r['title']}\nBy: {r['author'] or 'not stated'} ({r['site']})\n"
             f"Total time as published: {r['total_time'] or 'not stated'}   Yield: {r['yield'] or 'not stated'}\n"
             f"EQUIPMENT IT USES: {', '.join(q['name'] for q in r.get('equipment') or []) or 'none listed'}\n"
+            + "THE NUMBERS WE HOLD:\n- " + "\n- ".join(r.get("numbers") or ["none"]) + "\n"
             "INGREDIENTS:\n- " + "\n- ".join(r["ingredients"]) + "\nMETHOD:\n"
             + "\n".join(f"{i}. {s}" for i, s in enumerate(r["steps"], 1)))
 
@@ -252,7 +299,7 @@ def leak(text: str, names: tuple = ()) -> Optional[str]:
 
 # ----------------------------------------------------------------- style guard
 
-WORD_LIMITS = {"summary": 110, "tradition": 110, "why_changed": 70, "our_notes": 120, "wobbles": 100,
+WORD_LIMITS = {"summary": 110, "tradition": 110, "why_changed": 70, "our_notes": 120, "wobbles": 100, "analytics": 120,
                "sets_apart": 70, "best_for": 30, "hint": 60}        # ceilings against runaway text, not targets
 
 
@@ -276,6 +323,7 @@ _ENTRY = {"type": "object", "properties": {
     "why_changed": {"type": "string", "description": "One sentence, OUR GUESS at why the cook made the main change, worded as a guess (probably, likely, we suspect). Empty string if the version is traditional throughout."},
     "our_notes": {"type": "string", "description": "One or two sentences: which of OUR NOTES for this dish (tips, what it turns on, where it goes wrong) this recipe follows, and which it skips or risks. Empty string if the reference holds no notes."},
     "wobbles": {"type": "string", "description": "WHERE IT WOBBLES. One or two sentences: the weak point or risk in this version as written, judged from the recipe and from where our notes say the dish goes wrong. Empty string if it is sound."},
+    "analytics": {"type": "string", "description": "THE ANALYTICS. Two or three sentences reading THE NUMBERS WE HOLD for this recipe: what they say, what they do not, and anything odd. Quote figures exactly as given."},
     "key_tools": {"type": "array", "maxItems": 2, "description": "At most two pieces of equipment that make a real difference to THIS recipe. Usually one or none. Empty list if nothing qualifies.", "items": {
         "type": "object", "properties": {
             "name": {"type": "string", "description": "Copied exactly from this recipe's EQUIPMENT IT USES list."},
@@ -284,8 +332,8 @@ _ENTRY = {"type": "object", "properties": {
     "sets_apart": {"type": "string", "description": "One sentence: one thing this version does that most of the others given do not."},
     "best_for": {"type": "string", "description": "A short phrase: the cook or the occasion it suits."},
     "hint": {"type": "string", "description": "The cook's own tip: one sentence passing on advice the recipe itself gives. Empty string if it gives none."}},
-    "required": ["number", "summary", "tradition", "why_changed", "our_notes", "wobbles", "key_tools", "sets_apart",
-                 "best_for", "hint"]}
+    "required": ["number", "summary", "tradition", "why_changed", "our_notes", "wobbles", "analytics", "key_tools",
+                 "sets_apart", "best_for", "hint"]}
 _WRITE_TOOL = {"name": "report_entries", "description": "The review entries for these recipes.",
                "input_schema": {"type": "object", "properties": {"entries": {"type": "array", "items": _ENTRY}},
                                 "required": ["entries"]}}
@@ -300,8 +348,9 @@ _WRITE_SYSTEM = (
     "what makes it different from the others. It is a review by someone who knows the dish.\n\n"
     "THE FACTS ARE THE GATE. These are hard rules:\n"
     "1. Our own words. Never lift a phrase from the recipe.\n"
-    "2. No numbers and no amounts: no quantities, counts, temperatures, times, pan sizes or yields. A loose word "
-    "('a little', 'generous', 'long') is fine.\n"
+    "2. No numbers and no amounts from the recipe: no quantities, counts, temperatures, times, pan sizes or "
+    "yields. A loose word ('a little', 'generous', 'long') is fine. (The analytics field quotes OUR figures; "
+    "that is the only place a number appears.)\n"
     "3. Not the method. Do not follow the cooking from stage to stage; a reader must not be able to cook from "
     "the entry. Describe the version through its choices.\n"
     "4. Every statement about the recipe must be borne out by its text: which ingredient goes into which "
@@ -326,6 +375,16 @@ _WRITE_SYSTEM = (
     "something. Say it straight and say what it costs. This is a critic's judgement, so it may reason from our "
     "notes and from ordinary cooking sense, but the fact it rests on must be in the recipe. Do not repeat "
     "our_notes. Empty if the recipe is sound.\n"
+    "- analytics: dissect THE NUMBERS WE HOLD for this recipe, as an analyst would for a reader. This is the "
+    "ONE field where figures belong; quote them exactly as given and never invent or round into a different "
+    "number. Say what the readers' rating is worth: a high score from thousands of ratings is strong evidence, "
+    "the same score from a handful is not, and a perfect score from hundreds deserves a raised eyebrow. If "
+    "captured comments are given, they are a small SAMPLE: mention a striking pattern (many low stars against a "
+    "high average, say) but never present the sample as the site's full distribution. Read our own figures in "
+    "plain words: a page far stronger than its site would predict earned its links on its own merit; a middling "
+    "page on a giant site is being carried by the masthead. Compare with the other recipes' numbers where it "
+    "tells the reader something. Say plainly when there is no readers' rating; do not treat missing as bad. Do "
+    "not name any data supplier. Empty only if no numbers are held at all.\n"
     "- key_tools: the equipment that is genuinely worth having for THIS recipe: the tool the result depends on "
     "(a food mill for a milled purée, a heavy pan for frying cheese, a thermometer for deep frying). Choose ONLY "
     "from the recipe's EQUIPMENT IT USES list and copy the name exactly. Bowls, spoons, knives, paper towels, "
@@ -414,14 +473,15 @@ _CHECK_TOOL = {"name": "report_checks", "description": "The check of each review
                        "guess_stated_as_fact": {"type": "boolean", "description": "FAULT: why-changed asserts the cook's motive as fact when the recipe does not state it, or the guess is far-fetched."},
                        "notes_wrong": {"type": "boolean", "description": "FAULT: the our-notes sentence says the recipe follows or skips one of our notes when the recipe shows the opposite, or cites a note the reference does not hold."},
                        "wobble_wrong": {"type": "boolean", "description": "FAULT: where-it-wobbles rests on something the recipe does not do or say, or blames it for a step it actually takes."},
+                       "analytics_wrong": {"type": "boolean", "description": "FAULT: the analytics misquotes a figure, uses one not in THE NUMBERS WE HOLD, or draws a conclusion the figures contradict."},
                        "tool_wrong": {"type": "boolean", "description": "FAULT: a key tool is not used by this recipe as the reason claims."},
                        "apart_claim_false": {"type": "boolean", "description": "FAULT: the sets-apart claim is untrue of this recipe, is shared by several other recipes, or repeats another entry's claim."},
                        "best_for_wrong": {"type": "boolean", "description": "FAULT: the best-for phrase contradicts the recipe as written."},
                        "hint_wrong": {"type": "boolean", "description": "FAULT: the hint's advice is not in this recipe, contradicts it, or carries a reason that is wrong."},
                        "note": {"type": "string", "description": "When any fault is true: quote the statement at fault and state the fact, in one or two sentences. Empty when there is no fault."}},
                    "required": ["number", "reasoning", "wrong_statement", "reads_as_method", "tradition_wrong",
-                                "guess_stated_as_fact", "notes_wrong", "wobble_wrong", "tool_wrong",
-                                "apart_claim_false", "best_for_wrong", "hint_wrong", "note"]}}},
+                                "guess_stated_as_fact", "notes_wrong", "wobble_wrong", "analytics_wrong",
+                                "tool_wrong", "apart_claim_false", "best_for_wrong", "hint_wrong", "note"]}}},
                    "required": ["checks"]}}
 
 _CHECK_SYSTEM = (
@@ -452,6 +512,10 @@ _CHECK_SYSTEM = (
     "- wobble_wrong: where-it-wobbles is a critic's judgement and may reason from our notes and cooking sense, "
     "so do not fault the opinion. Fault it only when the FACT it rests on is wrong: it says the recipe omits a "
     "step it includes, or does something it does not.\n"
+    "- analytics_wrong: a figure in the analytics differs from THE NUMBERS WE HOLD for that recipe, or is not "
+    "there at all; or the captured comment sample is presented as the site's full ratings; or a conclusion is "
+    "contradicted by the figures (calls a rating well supported on a handful of votes, says it out-performs its "
+    "site when the figure is below). Interpretation that fits the figures is not a fault.\n"
     "- tool_wrong: a key tool's reason describes a use the recipe does not make of it. Do not fault the choice "
     "of tool itself.\n"
     "- apart_claim_false: the sets-apart sentence is untrue of this recipe; or three or more of the other "
@@ -463,7 +527,7 @@ _CHECK_SYSTEM = (
     "In 'note', quote the statement at fault and state the fact.")
 
 CHECKS = ("wrong_statement", "reads_as_method", "tradition_wrong", "guess_stated_as_fact", "notes_wrong",
-          "wobble_wrong", "tool_wrong", "apart_claim_false", "best_for_wrong", "hint_wrong")
+          "wobble_wrong", "analytics_wrong", "tool_wrong", "apart_claim_false", "best_for_wrong", "hint_wrong")
 
 
 def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create: Callable[..., Any],
@@ -476,7 +540,8 @@ def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create
     for n, e in entries.items():
         r = recipes[n - 1]
         names = (r.get("author"), r.get("site"), r.get("title"), r.get("host"))
-        why = next((w for w in (leak(x, names) for x in [e[f] for f in FIELDS] + [k["why"] for k in _tools(e)]) if w),
+        why = next((w for w in (leak(x, names) for x in [e[f] for f in FIELDS if f not in NUMBERS_OK]
+                                               + [k["why"] for k in _tools(e)]) if w),
                    None)
         if why:
             out[n] = {"ok": False, "failed": ["leak"], "note": f"it states {why}; entries carry no numbers or amounts"}
@@ -497,6 +562,7 @@ def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create
                 f"why changed (our guess): {entries[n]['why_changed'] or '(none)'}\n"
                 f"our notes: {entries[n]['our_notes'] or '(none)'}\n"
                 f"where it wobbles: {entries[n]['wobbles'] or '(nothing)'}\n"
+                f"the analytics: {entries[n]['analytics'] or '(none)'}\n"
                 f"key tools: {'; '.join(k['name'] + ': ' + k['why'] for k in _tools(entries[n])) or '(none)'}\n"
                 f"sets apart: {entries[n]['sets_apart']}\n"
                 f"best for: {entries[n]['best_for']}\nhint: {entries[n]['hint'] or '(none)'}" for n in sorted(ask)))
@@ -542,7 +608,7 @@ def _in_chunks(numbers, fn) -> dict:
 
 
 
-def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False,
+def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False, only: Optional[set] = None,
                 create: Optional[Callable[..., Any]] = None, log: Callable[[str], None] = print) -> dict:
     """Write, check and store the reviews for one dish. Recipes whose stored review
     was written from the same recipe text are left alone unless `force`.
@@ -565,6 +631,8 @@ def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False,
         (dish, METHOD_ID))}
     todo = [i for i, r in enumerate(recipes, 1)
             if force or have.get(r["url"], (None, None))[0] != r["hash"] or have[r["url"]][1] != "ok"]
+    if only:                       # a trial on a few recipes: positions in our ranking, 1 = top
+        todo = [i for i in todo if i in only]
     out["skipped"] = len(recipes) - len(todo)
     if not todo:
         return out
@@ -729,6 +797,8 @@ def export_markdown(conn: sqlite3.Connection, names: list[str], title: str) -> s
                 out += [f"**Against our notes.** {v['our_notes']}", ""]
             if (v.get("wobbles") or "").strip():
                 out += [f"**Where it wobbles.** {v['wobbles']}", ""]
+            if (v.get("analytics") or "").strip():
+                out += [f"**The analytics.** {v['analytics']}", ""]
             tools = _tools(v)
             if tools:
                 out += ["**Tools worth having.** " + " ".join(
@@ -752,6 +822,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     ap.add_argument("--ethnicity")
     ap.add_argument("--dish")
     ap.add_argument("--force", action="store_true", help="rewrite reviews that already passed")
+    ap.add_argument("--ranks", help="review only these positions in our ranking, e.g. 1,3,5 (a trial on a few recipes)")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--export", help="write the chapter to this markdown file and review nothing")
     ap.add_argument("--title", default=None)
@@ -775,7 +846,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     def one(name):
         c = connect(acquisition.DB_PATH)
         try:
-            return review_dish(c, name, force=a.force)
+            return review_dish(c, name, force=a.force,
+                               only={int(x) for x in a.ranks.split(",") if x.strip()} if a.ranks else None)
         except Exception as e:                    # noqa: BLE001 - one dish must not stop the chapter
             print(f"[BOOK-REVIEW] {name!r} failed: {type(e).__name__}: {e}")
             return {"dish": name, "recipes": 0, "written": 0, "ok": 0, "needs_review": 0, "skipped": 0, "error": str(e)}
