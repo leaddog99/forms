@@ -50,11 +50,14 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
-METHOD_ID = "book_review_v3"
+METHOD_ID = "book_review_v4"
 WRITE_MODEL = "claude-sonnet-4-6"
 CHECK_MODEL = "claude-sonnet-4-6"
-FIELDS = ("summary", "tradition", "why_changed", "our_notes", "sets_apart", "best_for", "hint")
-OPTIONAL = ("why_changed", "our_notes", "hint")      # may be empty: nothing changed / no notes held / no tip given
+FIELDS = ("summary", "tradition", "why_changed", "our_notes", "wobbles", "sets_apart", "best_for", "hint")
+OPTIONAL = ("why_changed", "our_notes", "wobbles", "hint")   # may be empty: nothing changed / no notes / sound / no tip
+STORED = FIELDS + ("key_tools",)   # key_tools = JSON list of {name, product_class, why}; at most _MAX_TOOLS
+_MAX_TOOLS = 2
+_REWRITES = 2                      # rounds of rewrite-and-recheck for entries that fail
 _MAX_RECIPES = 20                 # per call; a dish keeps at most 20
 _MAX_STEP_CHARS = 500
 _MAX_STEPS = 30
@@ -90,7 +93,7 @@ def ensure_table(conn: sqlite3.Connection) -> None:
         )
         """)
     have = {r[1] for r in conn.execute("PRAGMA table_info(recipe_reviews)")}
-    for col in ("tradition", "why_changed", "our_notes"):
+    for col in ("tradition", "why_changed", "our_notes", "wobbles", "key_tools"):
         if col not in have:
             conn.execute(f"ALTER TABLE recipe_reviews ADD COLUMN {col} TEXT")
 
@@ -156,6 +159,8 @@ def recipes_for_dish(conn: sqlite3.Connection, dish: str) -> list[dict]:
             "author": _author(d), "site": _site(d), "host": _host(d), "total_time": d.get("totalTime") or "",
             "yield": d.get("recipeYield") or "", "ingredients": ings[:_MAX_INGREDIENTS],
             "steps": [s[:_MAX_STEP_CHARS] for s in steps[:_MAX_STEPS]],
+            "equipment": [{"name": str(q.get("name")).strip(), "product_class": q.get("product_class") or ""}
+                          for q in (d.get("equipment") or []) if isinstance(q, dict) and str(q.get("name") or "").strip()],
             "grade": ((d.get("_master") or {}).get("exceptionalism") or {}).get("grade"),
             "rank": (d.get("_master") or {}).get("rank"),
             "hash": hashlib.sha256(text.encode("utf-8")).hexdigest()[:16],
@@ -205,6 +210,7 @@ def dish_reference(conn: sqlite3.Connection, dish: str) -> str:
 def _recipe_block(n: int, r: dict) -> str:
     return (f"RECIPE {n}: {r['title']}\nBy: {r['author'] or 'not stated'} ({r['site']})\n"
             f"Total time as published: {r['total_time'] or 'not stated'}   Yield: {r['yield'] or 'not stated'}\n"
+            f"EQUIPMENT IT USES: {', '.join(q['name'] for q in r.get('equipment') or []) or 'none listed'}\n"
             "INGREDIENTS:\n- " + "\n- ".join(r["ingredients"]) + "\nMETHOD:\n"
             + "\n".join(f"{i}. {s}" for i, s in enumerate(r["steps"], 1)))
 
@@ -246,8 +252,8 @@ def leak(text: str, names: tuple = ()) -> Optional[str]:
 
 # ----------------------------------------------------------------- style guard
 
-WORD_LIMITS = {"summary": 75, "tradition": 75, "why_changed": 40, "our_notes": 100, "sets_apart": 40,
-               "best_for": 18, "hint": 40}
+WORD_LIMITS = {"summary": 110, "tradition": 110, "why_changed": 70, "our_notes": 120, "wobbles": 100,
+               "sets_apart": 70, "best_for": 30, "hint": 60}        # ceilings against runaway text, not targets
 
 
 def style_fault(entry: dict) -> Optional[str]:
@@ -257,7 +263,7 @@ def style_fault(entry: dict) -> Optional[str]:
     for f, limit in WORD_LIMITS.items():
         n = len((entry.get(f) or "").split())
         if n > limit:
-            return f"'{f.replace('_', ' ')}' runs to {n} words; keep it to about {limit - 15}"
+            return f"'{f.replace('_', ' ')}' runs to {n} words; say it in about half that"
     return None
 
 
@@ -269,10 +275,17 @@ _ENTRY = {"type": "object", "properties": {
     "tradition": {"type": "string", "description": "One or two sentences: how this version sits against the traditional dish as described in the reference. What it keeps, and what it changes, adds or leaves out."},
     "why_changed": {"type": "string", "description": "One sentence, OUR GUESS at why the cook made the main change, worded as a guess (probably, likely, we suspect). Empty string if the version is traditional throughout."},
     "our_notes": {"type": "string", "description": "One or two sentences: which of OUR NOTES for this dish (tips, what it turns on, where it goes wrong) this recipe follows, and which it skips or risks. Empty string if the reference holds no notes."},
+    "wobbles": {"type": "string", "description": "WHERE IT WOBBLES. One or two sentences: the weak point or risk in this version as written, judged from the recipe and from where our notes say the dish goes wrong. Empty string if it is sound."},
+    "key_tools": {"type": "array", "maxItems": 2, "description": "At most two pieces of equipment that make a real difference to THIS recipe. Usually one or none. Empty list if nothing qualifies.", "items": {
+        "type": "object", "properties": {
+            "name": {"type": "string", "description": "Copied exactly from this recipe's EQUIPMENT IT USES list."},
+            "why": {"type": "string", "description": "One short sentence: what this tool does for this recipe."}},
+        "required": ["name", "why"]}},
     "sets_apart": {"type": "string", "description": "One sentence: one thing this version does that most of the others given do not."},
     "best_for": {"type": "string", "description": "A short phrase: the cook or the occasion it suits."},
     "hint": {"type": "string", "description": "The cook's own tip: one sentence passing on advice the recipe itself gives. Empty string if it gives none."}},
-    "required": ["number", "summary", "tradition", "why_changed", "our_notes", "sets_apart", "best_for", "hint"]}
+    "required": ["number", "summary", "tradition", "why_changed", "our_notes", "wobbles", "key_tools", "sets_apart",
+                 "best_for", "hint"]}
 _WRITE_TOOL = {"name": "report_entries", "description": "The review entries for these recipes.",
                "input_schema": {"type": "object", "properties": {"entries": {"type": "array", "items": _ENTRY}},
                                 "required": ["entries"]}}
@@ -305,9 +318,19 @@ _WRITE_SYSTEM = (
     "we suspect, it looks like). Reasonable guesses: speed, an ingredient that is hard to find abroad, a lighter "
     "result, the cook's regional or family practice, a restaurant habit, a home-kitchen shortcut, a diet. Never "
     "state the cook's motive as fact unless the recipe states it. Empty if nothing was changed.\n"
-    "- our_notes: measure the recipe against OUR NOTES in the reference. Say which of our tips it follows and "
-    "which it skips, and whether it steps on anything listed under where the dish goes wrong. Be specific and "
-    "fair: skipping one of our tips is an observation, not a failing, unless our notes say the dish suffers.\n"
+    "- our_notes: measure the recipe against OUR NOTES in the reference: which of our tips and techniques it "
+    "follows, and which it leaves out. Check each one against the method before you say it: 'skims the foam' is "
+    "true only if a step says so. Be specific and fair; leaving out a tip is an observation.\n"
+    "- wobbles: where this version is weak or could let a cook down: a step our notes say the dish suffers "
+    "without, a landmine it walks into, an instruction that is vague where it matters, a shortcut that costs "
+    "something. Say it straight and say what it costs. This is a critic's judgement, so it may reason from our "
+    "notes and from ordinary cooking sense, but the fact it rests on must be in the recipe. Do not repeat "
+    "our_notes. Empty if the recipe is sound.\n"
+    "- key_tools: the equipment that is genuinely worth having for THIS recipe: the tool the result depends on "
+    "(a food mill for a milled purée, a heavy pan for frying cheese, a thermometer for deep frying). Choose ONLY "
+    "from the recipe's EQUIPMENT IT USES list and copy the name exactly. Bowls, spoons, knives, paper towels, "
+    "ordinary pots and the like do NOT qualify unless the recipe truly turns on them. Most recipes have one such "
+    "tool or none; an empty list is the right answer when nothing stands out. Never name a brand.\n"
     "- sets_apart: look through ALL the other recipes first. It must be true of this recipe and of few of the "
     "others, and no two recipes should get the same point. Avoid 'the only' unless you have checked every other "
     "recipe; 'unusually here' is safer. If nothing sets it apart, say it is a straightforward, dependable version.\n"
@@ -322,6 +345,29 @@ _WRITE_SYSTEM = (
 def _call(create, **kw):
     resp = create(**kw)
     return next((b.input for b in resp.content if getattr(b, "type", None) == "tool_use"), None) or {}
+
+
+def _own_tools(recipe: dict, picked) -> list[dict]:
+    """The picked tools that are really on this recipe's equipment list, with the
+    product class extraction stamped on them. A tool the recipe does not list is
+    dropped: the book recommends only what the cook actually used."""
+    listed = {q["name"].casefold(): q for q in recipe.get("equipment") or []}
+    out = []
+    for k in picked if isinstance(picked, list) else []:
+        if not isinstance(k, dict):
+            continue
+        q = listed.get(str(k.get("name") or "").strip().casefold())
+        why = str(k.get("why") or "").strip()
+        if q and why and all(q["name"] != o["name"] for o in out):
+            out.append({"name": q["name"], "product_class": q["product_class"], "why": why})
+    return out[:_MAX_TOOLS]
+
+
+def _tools(entry: dict) -> list[dict]:
+    try:
+        return json.loads(entry.get("key_tools") or "[]") or []
+    except Exception:
+        return []
 
 
 def write_entries(dish_label: str, about: str, recipes: list[dict], *, create: Callable[..., Any],
@@ -351,6 +397,7 @@ def write_entries(dish_label: str, about: str, recipes: list[dict], *, create: C
             continue
         if 1 <= n <= len(recipes) and all(str(e.get(f) or "").strip() for f in FIELDS if f not in OPTIONAL):
             out[n] = {f: str(e.get(f) or "").strip() for f in FIELDS}
+            out[n]["key_tools"] = json.dumps(_own_tools(recipes[n - 1], e.get("key_tools")), ensure_ascii=False)
     return out
 
 
@@ -366,13 +413,15 @@ _CHECK_TOOL = {"name": "report_checks", "description": "The check of each review
                        "tradition_wrong": {"type": "boolean", "description": "FAULT: the tradition sentence misstates the reference, or says the recipe keeps or changes something when the recipe shows otherwise."},
                        "guess_stated_as_fact": {"type": "boolean", "description": "FAULT: why-changed asserts the cook's motive as fact when the recipe does not state it, or the guess is far-fetched."},
                        "notes_wrong": {"type": "boolean", "description": "FAULT: the our-notes sentence says the recipe follows or skips one of our notes when the recipe shows the opposite, or cites a note the reference does not hold."},
+                       "wobble_wrong": {"type": "boolean", "description": "FAULT: where-it-wobbles rests on something the recipe does not do or say, or blames it for a step it actually takes."},
+                       "tool_wrong": {"type": "boolean", "description": "FAULT: a key tool is not used by this recipe as the reason claims."},
                        "apart_claim_false": {"type": "boolean", "description": "FAULT: the sets-apart claim is untrue of this recipe, is shared by several other recipes, or repeats another entry's claim."},
                        "best_for_wrong": {"type": "boolean", "description": "FAULT: the best-for phrase contradicts the recipe as written."},
                        "hint_wrong": {"type": "boolean", "description": "FAULT: the hint's advice is not in this recipe, contradicts it, or carries a reason that is wrong."},
                        "note": {"type": "string", "description": "When any fault is true: quote the statement at fault and state the fact, in one or two sentences. Empty when there is no fault."}},
                    "required": ["number", "reasoning", "wrong_statement", "reads_as_method", "tradition_wrong",
-                                "guess_stated_as_fact", "notes_wrong", "apart_claim_false", "best_for_wrong",
-                                "hint_wrong", "note"]}}},
+                                "guess_stated_as_fact", "notes_wrong", "wobble_wrong", "tool_wrong",
+                                "apart_claim_false", "best_for_wrong", "hint_wrong", "note"]}}},
                    "required": ["checks"]}}
 
 _CHECK_SYSTEM = (
@@ -400,6 +449,11 @@ _CHECK_SYSTEM = (
     "even though it cannot be proved. An empty why-changed is fine when tradition reports no change.\n"
     "- notes_wrong: the our-notes sentence gets it backwards (says the recipe follows a note it does not, or "
     "skips one it follows) or cites advice not in OUR NOTES in the reference.\n"
+    "- wobble_wrong: where-it-wobbles is a critic's judgement and may reason from our notes and cooking sense, "
+    "so do not fault the opinion. Fault it only when the FACT it rests on is wrong: it says the recipe omits a "
+    "step it includes, or does something it does not.\n"
+    "- tool_wrong: a key tool's reason describes a use the recipe does not make of it. Do not fault the choice "
+    "of tool itself.\n"
     "- apart_claim_false: the sets-apart sentence is untrue of this recipe; or three or more of the other "
     "recipes do the same; or another entry in ALL SETS-APART CLAIMS makes essentially the same claim; or it says "
     "'only' and another recipe does it too.\n"
@@ -409,7 +463,7 @@ _CHECK_SYSTEM = (
     "In 'note', quote the statement at fault and state the fact.")
 
 CHECKS = ("wrong_statement", "reads_as_method", "tradition_wrong", "guess_stated_as_fact", "notes_wrong",
-          "apart_claim_false", "best_for_wrong", "hint_wrong")
+          "wobble_wrong", "tool_wrong", "apart_claim_false", "best_for_wrong", "hint_wrong")
 
 
 def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create: Callable[..., Any],
@@ -422,7 +476,8 @@ def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create
     for n, e in entries.items():
         r = recipes[n - 1]
         names = (r.get("author"), r.get("site"), r.get("title"), r.get("host"))
-        why = next((w for w in (leak(e[f], names) for f in FIELDS) if w), None)
+        why = next((w for w in (leak(x, names) for x in [e[f] for f in FIELDS] + [k["why"] for k in _tools(e)]) if w),
+                   None)
         if why:
             out[n] = {"ok": False, "failed": ["leak"], "note": f"it states {why}; entries carry no numbers or amounts"}
             continue
@@ -440,7 +495,10 @@ def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create
             + "\n\n".join(
                 f"ENTRY FOR RECIPE {n}\nsummary: {entries[n]['summary']}\ntradition: {entries[n]['tradition']}\n"
                 f"why changed (our guess): {entries[n]['why_changed'] or '(none)'}\n"
-                f"our notes: {entries[n]['our_notes'] or '(none)'}\nsets apart: {entries[n]['sets_apart']}\n"
+                f"our notes: {entries[n]['our_notes'] or '(none)'}\n"
+                f"where it wobbles: {entries[n]['wobbles'] or '(nothing)'}\n"
+                f"key tools: {'; '.join(k['name'] + ': ' + k['why'] for k in _tools(entries[n])) or '(none)'}\n"
+                f"sets apart: {entries[n]['sets_apart']}\n"
                 f"best for: {entries[n]['best_for']}\nhint: {entries[n]['hint'] or '(none)'}" for n in sorted(ask)))
     try:
         data = _call(create, operation="book_review_check", model=CHECK_MODEL, max_tokens=16000,
@@ -532,23 +590,26 @@ def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False,
                                           all_claims=claims, reference=about)
 
     checks = _in_chunks(entries, _check(entries))
-    bad = {n: (c["note"] or ", ".join(c["failed"])) for n, c in checks.items() if not c["ok"]}
-    if bad:
+    for round_no in range(1, _REWRITES + 1):
+        bad = {n: (c["note"] or ", ".join(c["failed"])) for n, c in checks.items() if not c["ok"]}
+        if not bad:
+            break
         again = _in_chunks(bad, lambda nums: _write(nums, bad))
-        if again:
-            claims.update({n: e["sets_apart"] for n, e in again.items()})
-            rechecks = _in_chunks(again, _check(again))
-            for n, e in again.items():
-                entries[n] = e
-                checks[n] = dict(rechecks.get(n) or {"ok": False, "failed": ["unchecked"], "note": ""}, rewritten=True)
+        if not again:
+            break
+        claims.update({n: e["sets_apart"] for n, e in again.items()})
+        rechecks = _in_chunks(again, _check(again))
+        for n, e in again.items():
+            entries[n] = e
+            checks[n] = dict(rechecks.get(n) or {"ok": False, "failed": ["unchecked"], "note": ""}, rewritten=round_no)
     now = _now()
     for n, e in entries.items():
         r = recipes[n - 1]
         c = checks.get(n) or {"ok": False, "failed": ["unchecked"], "note": ""}
         status = "ok" if c["ok"] else "needs_review"
-        cols = ("dish_name", "url_normalized", "recipe_title") + FIELDS + (
+        cols = ("dish_name", "url_normalized", "recipe_title") + STORED + (
             "status", "check_json", "method", "model", "source_hash", "siblings", "created_at", "updated_at")
-        vals = (dish, r["url"], r["title"]) + tuple(e[f] for f in FIELDS) + (
+        vals = (dish, r["url"], r["title"]) + tuple(e[f] for f in STORED) + (
             status, json.dumps(c, ensure_ascii=False), METHOD_ID, WRITE_MODEL, r["hash"], len(recipes), now, now)
         conn.execute(
             f"INSERT INTO recipe_reviews ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))}) "
@@ -566,7 +627,7 @@ def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False,
 def reviews_for_dish(conn: sqlite3.Connection, dish: str, *, shown_only: bool = True) -> dict:
     """{url_normalized: review row} for a dish. `shown_only` leaves out held-back ones."""
     ensure_table(conn)
-    cols = ("url_normalized", "recipe_title") + FIELDS + ("status", "check_json", "method")
+    cols = ("url_normalized", "recipe_title") + STORED + ("status", "check_json", "method")
     rows = conn.execute(f"SELECT {', '.join(cols)} FROM recipe_reviews WHERE dish_name = ?"
                         + (" AND status = 'ok'" if shown_only else ""), (dish,)).fetchall()
     return {r[0]: dict(zip(cols, r)) for r in rows}
@@ -586,6 +647,23 @@ def _dishes(conn, chapter: Optional[str], ethnicity: Optional[str], dish: Option
         q += " AND (" + " OR ".join("lower(ethnicity) LIKE ?" for _ in eths) + ")"
         p += [f"%{e}%" for e in eths]
     return [r[0] for r in conn.execute(q + " ORDER BY COALESCE(display_name, name) COLLATE NOCASE", p)]
+
+
+def _our_pick(conn: sqlite3.Connection, product_class: Optional[str]) -> str:
+    """' Our pick: <brand> <name>.' for the top-ranked product we hold in the tool's
+    class, or '' when we have ranked none. Only OUR catalog is ever named."""
+    if not product_class:
+        return ""
+    try:
+        row = conn.execute("SELECT brand, name FROM products WHERE product_class = ? AND rank_score IS NOT NULL "
+                           "ORDER BY rank_score DESC LIMIT 1", (product_class,)).fetchone()
+    except Exception:
+        row = None
+    if not row:
+        return ""
+    brand, name = (row[0] or "").strip(), (row[1] or "").strip()
+    label = name if not brand or name.lower().startswith(brand.lower()) else f"{brand} {name}"
+    return f" Our pick: {label[:90]}."
 
 
 _NOTE_LABELS = (("techniques", "What the dish turns on"), ("tips", "Tips"), ("landmines", "Where it goes wrong"))
@@ -649,6 +727,12 @@ def export_markdown(conn: sqlite3.Connection, names: list[str], title: str) -> s
                         + (f" *Our guess:* {v['why_changed']}" if (v.get("why_changed") or "").strip() else ""), ""]
             if (v.get("our_notes") or "").strip():
                 out += [f"**Against our notes.** {v['our_notes']}", ""]
+            if (v.get("wobbles") or "").strip():
+                out += [f"**Where it wobbles.** {v['wobbles']}", ""]
+            tools = _tools(v)
+            if tools:
+                out += ["**Tools worth having.** " + " ".join(
+                    f"*{k['name']}:* {k['why']}" + _our_pick(conn, k.get("product_class")) for k in tools), ""]
             out += [f"**What sets it apart.** {v['sets_apart']}", "",
                     f"**Best for.** {v['best_for']}", ""]
             if (v["hint"] or "").strip():

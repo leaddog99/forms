@@ -48,6 +48,7 @@ def _conn():
             "name": title, "author": {"name": author} if author else None, "totalTime": "55m",
             "recipeIngredient": ["500 g yellow split peas", "1 onion", "olive oil"],
             "recipeInstructions": [{"text": "Rinse the peas."}, {"text": f"Simmer until soft, variant {i}."}],
+            "equipment": [{"name": "Food Mill", "product_class": "Food Mills"}, {"name": "Bowl", "product_class": ""}],
             "_source": {"originalUrl": f"https://www.s{i}.com/fava"},
             "_master": {"dish": "Fava", "kind": "top", "rank": i, "exceptionalism": {"grade": "A"}}})))
     # a video row and a recipe with no method are not reviewed
@@ -68,7 +69,8 @@ def _fake(write_rounds, check_rounds, calls):
 
 def _entry(n, summary="Peas simmered soft and beaten smooth with olive oil."):
     return {"number": n, "summary": summary, "tradition": "Traditional throughout.", "why_changed": "",
-            "our_notes": "Follows our note on skimming.", "sets_apart": "Finished with raw onion.",
+            "our_notes": "Follows our note on skimming.", "wobbles": "", "sets_apart": "Finished with raw onion.",
+            "key_tools": [{"name": "food mill", "why": "Gives the milled texture."}, {"name": "Laser", "why": "No."}],
             "best_for": "A make-ahead meze.", "hint": "Skim the foam as the peas come up."}
 
 
@@ -95,14 +97,14 @@ def test_a_failed_entry_is_rewritten_once_and_a_second_failure_is_held_back():
         calls=calls)
     out = br.review_dish(c, "Fava", create=create, log=lambda *_: None)
     assert out == {"dish": "Fava", "recipes": 3, "written": 3, "ok": 2, "needs_review": 1, "skipped": 0}
-    assert [op for op, _ in calls] == ["book_review_write", "book_review_check", "book_review_write", "book_review_check"]
+    assert [op for op, _ in calls][:4] == ["book_review_write", "book_review_check", "book_review_write", "book_review_check"]
     assert "ENTRY FOR RECIPE 3" not in calls[1][1]                       # failed in code, not asked
     assert "RECIPE 2: 'finished with raw onion'" in calls[2][1] and "RECIPE 3: it states a number" in calls[2][1]
     shown = br.reviews_for_dish(c, "Fava")
     assert set(shown) == {"https://s1.com/fava", "https://s3.com/fava"}
     assert shown["https://s3.com/fava"]["summary"] == "Rewritten three."
     held = br.reviews_for_dish(c, "Fava", shown_only=False)["https://s2.com/fava"]
-    assert held["status"] == "needs_review" and json.loads(held["check_json"])["rewritten"] is True
+    assert held["status"] == "needs_review" and json.loads(held["check_json"])["rewritten"] == 1
 
 
 def test_a_second_run_leaves_passed_reviews_alone_and_retries_the_held_one():
@@ -148,7 +150,7 @@ def test_style_guard_only_refuses_gross_length():
     e = _entry(1)
     assert br.style_fault(e) is None
     assert br.style_fault(dict(e, summary=" ".join(["word"] * 60))) is None
-    assert "summary" in br.style_fault(dict(e, summary=" ".join(["word"] * 80)))
+    assert "summary" in br.style_fault(dict(e, summary=" ".join(["word"] * 120)))
     assert br.style_fault(dict(e, sets_apart="The only version here with capers.")) is None   # the checker's call
 
 
@@ -188,3 +190,15 @@ def test_a_recipe_with_no_tip_of_its_own_gets_no_hint_and_the_dish_carries_our_n
     md = br.export_markdown(c, ["Fava"], "x")
     assert "**Our cooking notes for this dish**" in md and "- **Tips.** Skim the foam." in md
     assert md.count("**The cook's tip.**") == 2
+
+
+def test_only_tools_the_recipe_lists_are_kept_and_our_catalog_names_the_pick():
+    c = _conn()
+    c.execute("CREATE TABLE products (product_class TEXT, brand TEXT, name TEXT, rank_score REAL)")
+    c.executemany("INSERT INTO products VALUES (?,?,?,?)", [("Food Mills", "Acme", "Mill 2", 0.4), ("Food Mills", "Oxo", "Good Mill", 0.9)])
+    create = _fake([{"entries": [_entry(1), _entry(2), _entry(3)]}], [{"checks": [_ok(1), _ok(2), _ok(3)]}], [])
+    br.review_dish(c, "Fava", create=create, log=lambda *_: None)
+    row = br.reviews_for_dish(c, "Fava")["https://s1.com/fava"]
+    assert json.loads(row["key_tools"]) == [{"name": "Food Mill", "product_class": "Food Mills", "why": "Gives the milled texture."}]
+    md = br.export_markdown(c, ["Fava"], "x")
+    assert "**Tools worth having.** *Food Mill:* Gives the milled texture. Our pick: Oxo Good Mill." in md
