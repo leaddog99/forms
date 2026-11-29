@@ -5,9 +5,11 @@
     python -m intake.chef_bios --write --name "Diane Kochilas" --force
 
 How one biography is made:
-  1. FIND the pages: the "about" page of the cook's home site, and the author link
-     on one of their own recipe pages. Plain free fetches; a site that refuses is
-     recorded as `no_source` and nothing is written.
+  1. FIND the sources (`gather_pages`): the "about" page of the cook's home site and
+     the author link on one of their own recipe pages; the cook's Wikipedia summary
+     (taken only when the entry is plainly about food); and what we already hold
+     about their home site (`domains.story`). Plain free fetches. With no source at
+     all the cook is recorded as `no_source` and nothing is written.
   2. WRITE: one model call, given only those pages' text, returns the short and the
      longer biography, the name in Latin script, and whether this is a person, a
      team or a site. It is told to return nothing where the pages say nothing.
@@ -27,10 +29,12 @@ from urllib.parse import urljoin, urlparse
 
 from input.pipeline import chefs as _chefs
 
-METHOD_ID = "chef_bio_v1"
+METHOD_ID = "chef_bio_v2"
 MODEL = "claude-sonnet-4-6"
 _UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
-_ABOUT = re.compile(r"about|bio|who[- ]?(we|i)|our[- ]story|meet|σχετικ|βιογραφ|ποια|ποιος|ποιοι|η ιστορία", re.I)
+_ABOUT = re.compile(r"\babout|\bbio\b|biograph|who[- ]?(we|i)[- ]?a|our[- ]story|\bmeet\b|σχετικά|βιογραφ|ποια είμαι|ποιοι είμαστε", re.I)
+_FOOD = re.compile(r"cook|chef|food|culinar|recipe|restaur|gastronom|baker|cuisine|μάγειρ|σεφ|γαστρονομ|συνταγ|ζαχαροπλ", re.I)
+_WIKI_UA = "recipe-research-script/1.0"
 _AUTHOR = re.compile(r"/(author|authors|contributor|chef|profile|people|syntaktes|sef)/", re.I)
 _MAX_PAGE_CHARS = 9000
 
@@ -134,7 +138,7 @@ def find_pages(home_domain: str, sample_url: Optional[str], name: str) -> list[d
 
     def take(url: str, how: str) -> bool:
         key = url.split("#")[0].rstrip("/")
-        if key in seen or len(pages) >= 2:
+        if key in seen or len(pages) >= 2:        # two pages from the cook's own site, at most
             return False
         seen.add(key)
         got = _get(url)
@@ -178,6 +182,68 @@ def find_pages(home_domain: str, sample_url: Optional[str], name: str) -> list[d
     return pages
 
 
+def wikipedia_page(name: str) -> Optional[dict]:
+    """The cook's Wikipedia summary as a source page, or None. English first, then
+    Greek for a name in Greek script. Taken only when the entry is a single article
+    (not a list of people sharing the name) and is plainly about food, so a
+    namesake in another field is not mistaken for the cook. Its picture is freely
+    licensed, which a cook's own site photo is not."""
+    import requests
+    clean = re.sub(r",\s*(MS|RD|RDN|PhD|MD|MSc|CNS)\b.*$", "", name or "").strip()
+    if not clean or len(clean.split()) < 2:
+        return None
+    langs = ["el", "en"] if re.search(r"[\u0370-\u03ff]", clean) else ["en"]
+    for lang in langs:
+        try:
+            r = requests.get(f"https://{lang}.wikipedia.org/api/rest_v1/page/summary/{clean.replace(' ', '_')}",
+                             headers={"User-Agent": _WIKI_UA}, timeout=20)
+            if r.status_code != 200:
+                continue
+            j = r.json()
+        except Exception:
+            continue
+        text = (j.get("extract") or "").strip()
+        if j.get("type") != "standard" or len(text) < 80 or not _FOOD.search(text + " " + (j.get("description") or "")):
+            continue
+        url = ((j.get("content_urls") or {}).get("desktop") or {}).get("page") or f"https://{lang}.wikipedia.org/wiki/{clean.replace(' ', '_')}"
+        return {"url": url, "text": text, "image": ((j.get("thumbnail") or {}).get("source") or ""), "how": "Wikipedia",
+                "free_image": True}
+    return None
+
+
+def site_record_page(conn: sqlite3.Connection, home_domain: str) -> Optional[dict]:
+    """What we already hold about the cook's home site (`domains.story` and what it
+    is known for), as a source. It describes the SITE; the writer may use it for a
+    cook only where it names them."""
+    if not home_domain:
+        return None
+    try:
+        row = conn.execute("SELECT display_name, story, known_for, country, cuisine_focus FROM domains "
+                           "WHERE domain IN (?, ?) LIMIT 1", (home_domain, "www." + home_domain)).fetchone()
+    except Exception:
+        row = None
+    if not row or not (row[1] or "").strip():
+        return None
+    extra = "; ".join(f"{k}: {v}" for k, v in (("known for", row[2]), ("country", row[3]), ("cuisine", row[4])) if v)
+    return {"url": f"our site record for {home_domain}", "image": "", "how": "our site record",
+            "text": f"SITE: {row[0] or home_domain}\n{row[1].strip()}" + (f"\n{extra}" if extra else "")}
+
+
+def gather_pages(conn: sqlite3.Connection, chef: dict) -> list[dict]:
+    """Every source for one cook, best first: their own pages, Wikipedia, our site record."""
+    sample = (chef.get("notes") or "").removeprefix("sample recipe: ").strip() or None
+    pages = find_pages(chef.get("home_domain") or "", sample if sample and sample.startswith("http") else None, chef["name"])
+    for nm in dict.fromkeys([chef.get("display_name") or "", chef["name"], *chef.get("aliases", [])]):
+        wiki = wikipedia_page(nm) if nm else None
+        if wiki:
+            pages.append(wiki)
+            break
+    rec = site_record_page(conn, chef.get("home_domain") or "")
+    if rec:
+        pages.append(rec)
+    return pages
+
+
 # ------------------------------------------------------------- write and check
 
 _WRITE_TOOL = {"name": "report_bio", "description": "The biography, written only from the pages given.",
@@ -202,7 +268,12 @@ _WRITE_SYSTEM = (
     "3. No numbers that the page does not give exactly. No dates unless given.\n"
     "4. Say what kind of author this is: a person, a team of named cooks, or a site with no named cook.\n"
     "5. If the pages are about someone or something else, set about_this_cook false and leave the texts empty.\n"
-    "6. A thin page gives a thin biography. One true line is better than three guessed ones.")
+    "6. A thin page gives a thin biography. One true line is better than three guessed ones. But a biography "
+    "must say something about the PERSON: if all the pages show is that this name publishes recipes on a site, "
+    "that is not a biography; return both texts empty.\n"
+    "7. Sources differ. The cook's own page and Wikipedia speak about the cook. 'Our site record' describes the "
+    "SITE: use it for a person only where it names them, and freely when the author IS the site.\n"
+    "8. name_latin: spell the name exactly as the cook's own pages or Wikipedia spell it in Latin script.")
 
 _CHECK_TOOL = {"name": "report_check", "description": "The check of the biography against the pages.",
                "input_schema": {"type": "object", "properties": {
@@ -237,12 +308,11 @@ def write_bio(conn: sqlite3.Connection, name: str, *, create: Optional[Callable[
         import llm
         create = llm.create
     if pages is None:
-        sample = (chef.get("notes") or "").removeprefix("sample recipe: ").strip() or None
-        pages = find_pages(chef.get("home_domain") or "", sample if sample and sample.startswith("http") else None, name)
+        pages = gather_pages(conn, chef)
     if not pages:
         log(f"[CHEF] {name}: no page about them could be read; nothing written")
         return _chefs.upsert_chef(conn, name, bio_status="no_source", bio_method=METHOD_ID)
-    source_text = "\n\n".join(f"PAGE {i} ({p['url']}):\n{p['text']}" for i, p in enumerate(pages, 1))
+    source_text = "\n\n".join(f"PAGE {i}, {p.get('how') or 'a page'} ({p['url']}):\n{p['text']}" for i, p in enumerate(pages, 1))
     user = f"CREDITED AS: {name}\nTHEIR RECIPES ARE MOSTLY ON: {chef.get('home_domain') or 'unknown'}\n\n{source_text}"
     try:
         w = _call(create, operation="chef_bio_write", model=MODEL, max_tokens=1200, system=_WRITE_SYSTEM,
@@ -267,17 +337,20 @@ def write_bio(conn: sqlite3.Connection, name: str, *, create: Optional[Callable[
     bad = [str(x) for x in (c.get("unsupported") or [])]
     ok = checked and not bad and not c.get("wrong_person")
     kind = w.get("kind") if w.get("kind") in _chefs.KINDS else "person"
-    photo = next((p["image"] for p in pages if p.get("image")), "")
+    # a freely licensed picture (Wikipedia) is preferred to one lifted from the cook's own site
+    best = next((p for p in pages if p.get("image") and p.get("free_image")), None) or \
+        next((p for p in pages if p.get("image")), None)
+    photo = best["image"] if best else ""
     fields = dict(kind=kind, bio_short=str(w.get("bio_short") or "").strip(), bio=str(w.get("bio") or "").strip(),
                   bio_status="ok" if ok else "needs_review", bio_sources=[p["url"] for p in pages],
                   bio_check=json.dumps({"checked": checked, "unsupported": bad, "wrong_person": bool(c.get("wrong_person"))},
                                        ensure_ascii=False),
                   bio_method=METHOD_ID, bio_model=MODEL, bio_written_at=_chefs._now(), about_url=pages[0]["url"])
     latin = str(w.get("name_latin") or "").strip()
-    if latin and not chef.get("display_name"):
+    if latin and (force or not chef.get("display_name")):
         fields["display_name"] = latin
-    if photo and not chef.get("photo_url"):
-        fields.update(photo_url=photo, photo_source=pages[0]["url"])       # a candidate; photo_confirmed stays 0
+    if photo and not chef.get("photo_confirmed"):
+        fields.update(photo_url=photo, photo_source=best["url"])           # a candidate; photo_confirmed stays 0
     log(f"[CHEF] {name}: biography {'passed' if ok else 'HELD BACK'}" + (f" ({len(bad)} unsupported)" if bad else ""))
     return _chefs.upsert_chef(conn, name, **fields)
 
