@@ -13957,6 +13957,50 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-11-29 (17:00) - SSH SERVER ON MARLEY (reverse standby ready); HOME NETWORK CLOSED TO THE
+  INTERNET; FOUR DOMAINS MOVED TO CLOUDFLARE AND THEIR REGISTRATIONS IN TRANSFER.** No code change
+  in this entry; it is infrastructure the move to BAILEY and the public site depend on.
+  SSH INTO MARLEY. OpenSSH Server installed on MARLEY_SVR by the curator
+  (`Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0`; the Settings list shows only
+  installed features, and the first try had the name one character short and silently did
+  nothing). I then ran, behind one administrator prompt: sshd started and set Automatic; BAILEY's
+  PUBLIC key written to `C:\ProgramData\ssh\administrators_authorized_keys` and the file locked to
+  Administrators and SYSTEM. On BAILEY, `C:\Users\john\.ssh\id_ed25519` was readable by a group
+  `CodexSandboxUsers` and its own ssh refused it ("bad permissions"); inheritance removed, leaving
+  john, Administrators, SYSTEM. PROVEN: from BAILEY, `ssh johnlandry@192.168.1.196` answers
+  MARLEY_SVR with no password. The account on MARLEY is `johnlandry` (files are under
+  `C:\Users\john`); `john@` is refused. Password logins over SSH are still allowed on MARLEY; the
+  curator chose to leave that ("i still will be using marley as a dev machine").
+  PORT FORWARDS REMOVED (curator, on the router): port 80 to the old "alpha" server, and the SQL
+  Server port to the same machine. Both had been open to the internet. Not verified from outside
+  (I will not send the home address to a third-party checker unasked). The old server's own state
+  is unexamined; advice given: switch it off, or check its SQL logins, xp_cmdshell and jobs.
+  DOMAINS. The curator's names, as found by public lookup on 11-29:
+    tbotb.com, pluqs.com   DNS on Cloudflare already; REGISTERED AT GODADDY (tbotb to 2027-05,
+                           pluqs to 2027-04), transfer lock on. Not moved today.
+    johnlandry.com         at Network Solutions, A records point at the home address
+                           (108.20.73.154); MAIL IS MICROSOFT 365 (MX, SPF and autodiscover all
+                           correct), the curator's main account. ON HOLD at the curator's word.
+    leaddog.com            was pointing at home (with a catch-all). Added to Cloudflare, both
+                           records deleted, name servers changed by the curator. Dark.
+    whatiship.com          its name servers (Intrust Domains) were dead. Cloudflare, no records.
+    temptalent.com         was a Network Solutions parking page. Cloudflare, records deleted.
+    teamtalent.com         had three PSI.net name servers and four MX records to tiac.net.
+                           Cloudflare, all five records deleted AT THE CURATOR'S WORD ("go
+                           dark"), so mail to that domain now bounces. To restore: four MX,
+                           priority 20, smtp-mx-1..4.tiac.net.
+  All four use Cloudflare's alex.ns / erin.ns (the same pair as tbotb.com). I changed the name
+  servers at Network Solutions for the last three, in the curator's signed-in browser, after a
+  yes for each step. plucks.com is not the curator's (GoDaddy parking, Microsoft mail).
+  REGISTRATION TRANSFERS to Cloudflare Registrar, started 15:43: leaddog.com, whatiship.com,
+  temptalent.com, teamtalent.com. With the curator's two confirmations I turned Domain Lock off
+  and requested the transfer codes at Network Solutions; the curator entered the four codes and
+  paid ($11.17 each, $44.68 before tax; each adds a year). I did not read or type the codes: a
+  transfer code is the domain's password. Cloudflare shows all four "Transfers in progress".
+  Network Solutions has up to five days to release them; its release emails had not arrived by
+  16:00. The four are UNLOCKED until they land. Never click a "cancel" or "keep my domain" link.
+  A session-only daily check (08:47, first run 09:17 on 11-30) looks up the four registrars and
+  the mail, reads the first unattended backup, and removes itself when all four are at Cloudflare.
 * **2026-11-28 (00:30) - GREEK WALK COMPLETE (all 24 chapters created); SEARCH CREDIT RAN OUT;
   AUDIT of the day's later code.**
   DATA. Chapters 13-24 created after the fish/poultry/meat set: casseroles 7, sauces 7, breads 9,
@@ -14092,10 +14136,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-29 (16:00) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-29 (17:00) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-29 (16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-29 (17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`, head 666ec4f plus this log. BCC on MARLEY was restarted
 about 15:30 on 11-29 and runs today's code (alerts, authors, places answer on localhost:8009;
@@ -14106,6 +14150,10 @@ on the network drive and holds everything through the authors table.
 **First thing next session.** Read the 02:00 block of `backup.log` and the 06:00 block of
 `backup_check.log`: this is the first unattended run of the new backup. If it passed, no alert
 marker shows and the flip to BAILEY can be scheduled. If not, fix it before anything else.
+Then the four domain transfers (17:00 entry): `curl -s https://rdap.verisign.com/com/v1/domain/<name>`
+shows the registrar; look in Outlook for a release request from Network Solutions (the curator
+approves it) or a completion notice from Cloudflare. The daily check that did this lived only in
+the 11-29 session.
 
 **Waiting on the curator.**
 1. THE FLIP TO BAILEY: the hour. Five steps need the curator at the keyboard (backup-drive
@@ -14117,6 +14165,9 @@ marker shows and the flip to BAILEY can be scheduled. If not, fix it before anyt
 4. Does the shared search block work in use on Authors and Places? Then dishes, domains, users
    and the other editors get it.
 5. Which Greek speciality ingredients the catalog should carry (or leave it to the DPI bridge).
+5a. DOMAINS: tbotb.com and pluqs.com registrations are at GoDaddy; move them to Cloudflare
+   ($11.17 each, needs a GoDaddy sign-in)? johnlandry.com is on hold; its DNS move needs the
+   mail records checked line by line. Is the old "alpha" server to be switched off?
 6. Authors: confirm or reject the six collected photos; Dimitra Khan's biography is held for one
    phrase; two Gastronomos cooks have no source. Then run the top hundred cooks?
 7. Recipe reviews: redo the appetizer chapter in the new form? Which sections stay?
@@ -14130,6 +14181,8 @@ marker shows and the flip to BAILEY can be scheduled. If not, fix it before anyt
 3. The "adapted by" credit is lost at extraction (seen on NYT).
 4. Biographies get no rewrite after a failed check; alternate Wikipedia spellings are not tried.
 5. Site icons (`domains.logo_url`) are still remote addresses, not copies in our image store.
+5a. Reverse standby: BAILEY can now SSH into MARLEY as `johnlandry`; the `marley:` rclone remote
+   on BAILEY and the mirror in that direction are not built (after the flip).
 6. Saving while signed in is untested in a browser on Authors and Places.
 7. The Postgres ETL does not know `places`, `dish_places`, `chefs`, `recipe_reviews` or
    `system_alerts`.
