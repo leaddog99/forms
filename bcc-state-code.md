@@ -13957,6 +13957,30 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-11-29 (19:30) - FIFTEEN GODADDY DOMAINS MOVED TO CLOUDFLARE DNS.** No code change.
+  The curator's aim: "get off nsi and godaddy eventually and centralize everything on cloudflare
+  ..so we can begin the process by just getting the dns moved". The GoDaddy account holds 19
+  names. CORRECTION to the 17:00 entry: plucks.com IS the curator's.
+  MOVED (each added to Cloudflare on the free plan, then name servers set to alex.ns / erin.ns
+  at GoDaddy): adaily.me first and alone, because it pointed at the home address; its sixteen
+  copied records were deleted, so it is dark. Then fourteen in one bulk edit at GoDaddy
+  (Portfolio, select, More, Edit nameservers): appsmarket.com, bestchefsclub.com, greetzies.com,
+  jilliancoutu.com, johnlandry.me, memmasters.com, mybuyersguide.com, myplucks.com, pairmax.com,
+  plucks.com, q2a.ai, q2a.co, swap411.com, tbotb.co. These KEPT the records Cloudflare copied
+  from GoDaddy (parking addresses, and mail records where present; jilliancoutu, memmasters,
+  myplucks and plucks have Microsoft 365 mail records), so they behave as before. The copy was
+  not compared line by line with GoDaddy's lists; the curator said none carries a site or mail
+  that matters. Six of the fourteen have GoDaddy "domain protection", which demanded a
+  text-message code; the curator typed it.
+  VERIFIED: the .com registry lists the Cloudflare pair for all ten .com names, and the .me
+  registry for adaily.me. johnlandry.me, q2a.ai, q2a.co and tbotb.co show the Cloudflare pair
+  in GoDaddy; a public resolver still answered with the old servers at 19:30 (cache). NOT
+  CHECKED: that Cloudflare has marked each of the fifteen "Active".
+  LEFT ALONE: qwkkr.com (expires 2026-11-29) and brightbotlabs.com (2026-12-05) are to expire,
+  at the curator's word. tbotb.com and pluqs.com were already on Cloudflare DNS; pluqs.com is
+  kept (it was tied to the old alpha server's software). johnlandry.com stays on hold.
+  Every GoDaddy REGISTRATION is still at GoDaddy; moving those is a later step, and the six
+  protected names will ask for a code again.
 * **2026-11-29 (17:00) - SSH SERVER ON MARLEY (reverse standby ready); HOME NETWORK CLOSED TO THE
   INTERNET; FOUR DOMAINS MOVED TO CLOUDFLARE AND THEIR REGISTRATIONS IN TRANSFER.** No code change
   in this entry; it is infrastructure the move to BAILEY and the public site depend on.
@@ -14136,10 +14160,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-29 (17:00) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-29 (19:30) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-29 (17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`, head 666ec4f plus this log. BCC on MARLEY was restarted
 about 15:30 on 11-29 and runs today's code (alerts, authors, places answer on localhost:8009;
@@ -14165,9 +14189,11 @@ the 11-29 session.
 4. Does the shared search block work in use on Authors and Places? Then dishes, domains, users
    and the other editors get it.
 5. Which Greek speciality ingredients the catalog should carry (or leave it to the DPI bridge).
-5a. DOMAINS: tbotb.com and pluqs.com registrations are at GoDaddy; move them to Cloudflare
-   ($11.17 each, needs a GoDaddy sign-in)? johnlandry.com is on hold; its DNS move needs the
-   mail records checked line by line. Is the old "alpha" server to be switched off?
+5a. DOMAINS: DNS for every kept name except johnlandry.com is now on Cloudflare (19:30 entry).
+   Next is the REGISTRATIONS at GoDaddy (17 kept names, tbotb.com and pluqs.com among them):
+   transfer them to Cloudflare, in what order? johnlandry.com is on hold; its DNS move needs
+   the mail records checked line by line. Is the old "alpha" server to be switched off?
+   Check once that Cloudflare shows the fifteen moved on 11-29 as "Active".
 6. Authors: confirm or reject the six collected photos; Dimitra Khan's biography is held for one
    phrase; two Gastronomos cooks have no source. Then run the top hundred cooks?
 7. Recipe reviews: redo the appetizer chapter in the new form? Which sections stay?
