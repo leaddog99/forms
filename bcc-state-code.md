@@ -13957,6 +13957,56 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-11-30 (19:00) - NINE DOMAINS ADDED; AUTO-ADDED SITES BECOME HIDDEN "CANDIDATES"; A 403 AFTER
+  CLEAN PAGES IS NOW A RATE LIMIT.** Code: 786d189 (candidates, LIVE on BAILEY), 356ae7c and the
+  commit carrying this entry (fetch pause, NOT YET LIVE: BAILEY needs a pull and a BCC restart,
+  held back while the curator's harvest job 3835 was running).
+  NINE DOMAINS. The curator gave 70 recipe sites; 61 had records. Added on BAILEY through
+  `domains_lib.create_domain` and `scripts/deep_enrich_borrowed.py --apply --hosts ...`:
+  laurafuentes.com, eatingbirdfood.com, chelseasmessyapron.com, rachelcooks.com,
+  kitchentreaty.com, liquor.com, kristineskitchenblog.com, southernbite.com,
+  jessicainthekitchen.com. 9 enriched, 0 failed. MY MISTAKE: I created all nine rows first and
+  enriched for 4.5 minutes afterwards; the curator opened the domain page in that gap, saw blank
+  records and re-ran Deep enrich on six, so six were paid for twice. Enrich each row as it is
+  created, or say "stay off the page until done". Display names are blank (the enrich does not
+  fill them). eatingbirdfood.com's home page refused the fetch, so its profile is not grounded
+  on the page. The curator then set several sizes by hand; that is not a rule mismatch.
+  WHY SOME RECORDS HAD NO SEMRUSH LINK. Not a lost save. `refresh_poor_publisher_flags` (since
+  839306f, 2026-07-08) mints a BARE domains row for a host nobody curated once the recipe check
+  has judged enough of its pages "poor quality" in dish refreshes. 88 such rows existed, 45 of
+  them minted on 11-28/29 by the big refresh batches; 74 were untouched (no link, no authority,
+  default sizing, harvestable and allowed on) and sat in the list looking like publishers
+  awaiting a harvest. The median was 5 judged pages per site. Not checked: whether Greek-language
+  pages are judged "poor quality" unfairly.
+  CHANGE 1, CANDIDATES (786d189, live). New column `domains.candidate`. A minted row is now
+  candidate=1, harvestable=0, with the default SEMrush link and a one-row authority lookup
+  (`stamp_quick_authority`). `list_domains()` leaves candidates out by default, so they are in
+  no sort, no worklist and no rank; `include='candidates'|'all'` and `GET /domains?include=` ask
+  for them. Domains page: the sort menu's last entry, "Flagged sites only (promote from here)",
+  lists them by authority with their poor rate; "Promote to publisher" sets candidate=0,
+  harvestable=1. `poor_publisher_min_samples` 4 -> 8 (code default and BAILEY's setting). One-off
+  on BAILEY: the 74 marked, linked and scored; the 14 already worked on left as normal rows.
+  Now 532 publishers + 74 candidates. Checked in the browser: main list (532), the flagged view,
+  the marker and the button. NOT pressed: Promote (tested on a copy of the table only).
+  CAVEAT: the quick score is the ROOT domain's, so substack, blogspot, wixsite and byu.edu hosts
+  show the parent's authority (92, 60, 41, 90). Two other paths still mint bare rows
+  (`set_paywall_calibration`, `record_acquisition_outcome`); none has done so yet.
+  CHANGE 2, RATE LIMIT (356ae7c + this commit). Job 3834, jessicainthekitchen.com: 99 pages
+  direct with no wait, then 403 on every request, 13 paid for before the curator cancelled. A
+  direct request 2.5 minutes later got a 200 and the rerun (3835) used no paid fetch. In
+  `to_markdown/fetch.py` a 403 on a host that has already served `direct_block_after_ok` (5)
+  clean pages this run now pauses `direct_block_pause_s` (120 s, doubling) and retries direct on
+  the existing 429 path before any paid fetch. All fetch threads share one pause deadline per
+  host (also for 429). The run then keeps a wait between direct requests derived from the burst
+  (half its rate, 1 to 15 s) and stores it in `domains.fetch_wait_seconds` where that was 0, with
+  `fetch_wait_method` ("burst_403_v1"), `fetch_wait_inputs`, `fetch_wait_learned_at`. At the
+  curator's request the pause writes a line to the run log every 30 seconds ("still paused ...
+  on purpose: 1:30 left"), so a waiting run does not look hung. Tested on a fake clock only; it
+  has not run against a real site.
+  DEPLOYING FROM HERE: commit and push on MARLEY, then on BAILEY `git fetch`, compare, `git merge
+  --ff-only FETCH_HEAD`, then restart BCC ON BAILEY (`Restart-Service BCC` over SSH works; john is
+  an administrator there). Check `python -m jobs list --status running` first: a restart kills a
+  running job.
 * **2026-11-30 (17:45) - FOUR NETWORK SOLUTIONS NAMES STILL IN TRANSIT; BAILEY'S TREE BROUGHT TO
   THE PUSHED COMMIT.** No code change.
   Registry lookup at 22:45 UTC: leaddog.com, whatiship.com, temptalent.com and teamtalent.com are
@@ -14383,10 +14433,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-30 (17:45) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-30 (19:00) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-30 (17:45)", "(17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-30 (19:00)", "(17:45)", "(17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`. BCC WAS FLIPPED TO BAILEY on 11-30 (17:20 entry).
 BAILEY is the live machine for recipes.tbotb.com, bestcooksclub.com (and www), bestcooks.club (and
@@ -14396,7 +14446,9 @@ tasks disabled, its `recipes.db` the rollback copy of 15:39 on 11-30. This proje
 MARLEY no longer feeds the live app: change code on BAILEY, or commit, push and pull there.
 Last job id 3821 (on BAILEY). Parallel cap on BAILEY: 4.
 
-**First thing next session.** On BAILEY: did the 01:30 backup and the 06:00 check pass (no red
+**First thing next session.** Is the rate-limit change LIVE on BAILEY (19:00 entry: BAILEY's
+`git log -1` should be at or past the commit carrying that entry, and BCC restarted after it)?
+Has a real harvest shown the pause and its countdown lines? On BAILEY: did the 01:30 backup and the 06:00 check pass (no red
 alert marker; `backup.log`; the check's new "no standby is fed from this host" line), and did the
 hourly schedule run? BAILEY's tree was at GitHub's head at 17:45 on 11-30; after any commit made
 here, pull it there (17:45 entry). Then the domains still in transit (14:00 entry; all four
@@ -14408,6 +14460,9 @@ session. Also check that johnlandry.com, www.johnlandry.com and mail.johnlandry.
 resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`.
 
 **Waiting on the curator.**
+0. DOMAINS (19:00 entry): the "Flagged sites only" view holds 74 candidates to promote or leave;
+   Promote has not been pressed on a real record. The nine new domains have no display names.
+   liquor.com is sized 50 / 300 as an ordinary publisher: lower it or mark it not harvestable?
 1. AFTER THE FLIP: save and delete one recipe while signed in on recipes.tbotb.com (not tested).
    Delete the older `DPI-Backups` folder in Google Drive. Where does development happen now, in a
    session on BAILEY or here with push and pull? Set time limits and wake-to-run on BAILEY's three

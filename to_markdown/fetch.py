@@ -500,6 +500,26 @@ def fetch_with_ua_fallback(url: str, *,
 # healthyfitnessmeals, 40aprons, chewoutloud, babaganosh (67 units in two days).
 # So a 429 on the direct rung now PAUSES (Retry-After if sent, else the setting,
 # doubling per further 429 in this run) and retries direct before any paid rung.
+_PAUSE_TICK_S = 30
+
+
+def _pause_with_countdown(host: str, wait: float) -> None:
+    """Sleep `wait` seconds, writing a line to the run log every 30 s so the
+    person watching it can see the run is WAITING on purpose and for how much
+    longer. Before 2026-11-30 a pause was one line followed by up to ten minutes
+    of nothing, which reads as a hung job."""
+    left = float(wait)
+    while left > 0:
+        step = min(_PAUSE_TICK_S, left)
+        time.sleep(step)
+        left -= step
+        if left > 0:
+            m, s = divmod(int(round(left)), 60)
+            print(f"[direct] still paused for {host}'s rate limit, on purpose: "
+                  f"{m}:{s:02d} left, then the run carries on by itself")
+    print(f"[direct] pause for {host} over — retrying the page directly now")
+
+
 def _retry_after_s(resp) -> Optional[int]:
     try:
         v = (resp.headers or {}).get("Retry-After") if resp is not None else None
@@ -619,7 +639,7 @@ def _fetch_direct_paced(url: str, timeout: int, *, on_429=None):
                     on_429(wait, attempt, e.response)
                 except Exception:
                     pass
-            time.sleep(wait)
+            _pause_with_countdown(host, wait)
         else:
             st.rate_spent = False
             return got
