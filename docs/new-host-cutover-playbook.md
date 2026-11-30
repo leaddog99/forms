@@ -57,7 +57,7 @@ Measured on MARLEY, 2026-10-17.
 | `recipe-core` | `C:\Users\john\PycharmProjects\recipe-core` | tiny | **not a git repo, backed up only to ADAM `recipe-core-mirror`** — copy the folder |
 | `imagekit`, `llmkit` | `C:\Users\john\PycharmProjects\…` | tiny | `git clone` from github.com/leaddog99/imagekit and /llmkit (check both are pushed first) |
 | Python venv | `C:\Users\john\PyCharm\venv` | 41 MB | rebuild: Python 3.13.1 + `requirements-frozen.txt` (154 lines, three `-e` editable siblings) |
-| Playwright browsers | `%LOCALAPPDATA%\ms-playwright` | — | `playwright install chromium` (headed capture walker + screenshots) |
+| Playwright browsers | `%LOCALAPPDATA%\ms-playwright` | — | `python -m playwright install chromium` with BCC's own Python (headed capture walker + screenshots). The build must match the environment's `playwright` version: see step 4 |
 | nssm | `C:\tools\nssm\nssm-2.24-101-g897c7ad\win32\nssm.exe` | — | copy the folder (not on PATH; `tools\nssm.exe` in the repo is absent on MARLEY) |
 | rclone | winget `Rclone.Rclone` **and** a copy at `C:\Users\john\bin\rclone.exe` | — | the backup bats call the `bin` copy by path — put one there |
 | rclone config | `%APPDATA%\rclone\rclone.conf` | — | copy: remotes `gdrive` (Drive token) and `bailey` (SFTP, key file) |
@@ -123,6 +123,20 @@ Expect two to three hours including downloads. BAILEY's bare-metal restore took
    C:\Users\john\PyCharm\venv\Scripts\python -m pip install -r C:\Users\john\PycharmProjects\forms\requirements-frozen.txt
    C:\Users\john\PyCharm\venv\Scripts\python -m playwright install chromium
    ```
+   **The browser install is per Python environment and per Playwright version,
+   not per machine.** Each version of the `playwright` package wants its own
+   numbered browser build under `%LOCALAPPDATA%\ms-playwright`. A `chromium-…`
+   folder already being there proves nothing: on BAILEY it held build 1243,
+   installed by another app, while BCC's environment wanted 1161, and every page
+   screenshot failed from the flip on 2026-11-30 until the install was run
+   ("Executable doesn't exist … chromium_headless_shell-1161"; 100 failures in
+   the first schedule pass). So run the install line above in THIS environment
+   on every clone, and again after any `pip install` that changes the
+   `playwright` version. Every other app on the box with its own environment
+   (f2n, mbg) needs the same line run with its own Python. Then prove it:
+   ```
+   C:\Users\john\PyCharm\venv\Scripts\python -c "from playwright.sync_api import sync_playwright; p=sync_playwright().start(); b=p.chromium.launch(); print('browser ok', b.version); b.close(); p.stop()"
+   ```
    The three `-e c:/users/john/pycharmprojects/…` lines resolve only because
    the paths match (§0.1). Install `pre-commit` hooks: `pre-commit install` in
    the repo (ruff F821/F822/F811/E9 gate).
@@ -148,7 +162,8 @@ Expect two to three hours including downloads. BAILEY's bare-metal restore took
    loads; save one test recipe and delete it; `python backup_db.py --verify`
    prints `RESTORE OK`; `python scripts\check_embeddings.py` is clean;
    `python -m intake.tests.test_youtube_source` and `python test_fts_query.py`
-   pass. Expected row counts on 2026-10-17: master_recipes 13,217 · recipes 473
+   pass; the browser check from step 4 prints `browser ok` (page screenshots
+   depend on it and fail silently into the log otherwise). Expected row counts on 2026-10-17: master_recipes 13,217 · recipes 473
    · dishes 467 · domains 514 · users 7 · 91 tables; the FTS index must hold
    13,217 rows after first start.
 

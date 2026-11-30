@@ -13957,10 +13957,35 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
-* **2026-11-30 (19:00) - NINE DOMAINS ADDED; AUTO-ADDED SITES BECOME HIDDEN "CANDIDATES"; A 403 AFTER
+* **2026-11-30 (18:40) - RATE-LIMIT CHANGE LIVE ON BAILEY; SCREENSHOTS WERE FAILING THERE (NO MATCHING
+  BROWSER); CODE CHANGES TO MOVE TO BAILEY.** No code change; one doc edit.
+  DEPLOYED: BAILEY fast-forwarded to 858e1ed and BCC ON BAILEY restarted at about 18:37, after
+  the curator's rerun (job 3835, success, no paid fetch) and a dish refresh (3836, Briam) had
+  finished. Answers 200 locally and at recipes.tbotb.com. Settings `direct_block_after_ok` = 5
+  and `direct_block_pause_s` = 120 are seeded; `domains.fetch_wait_method`, `fetch_wait_inputs`,
+  `fetch_wait_learned_at` exist. STILL UNPROVEN on a real site: the 403 pause, its countdown
+  lines and the learned wait have only run on a fake clock.
+  SCREENSHOTS: the 18:00 schedule pass on BAILEY logged 100 failures, "Executable doesn't exist
+  ... chromium_headless_shell-1161". BCC's environment has playwright 1.51.0, which wants browser
+  build 1161; BAILEY had only build 1243, installed by another app. The move plan had said
+  "Playwright browsers are already there" from seeing the folder. So no page screenshot was
+  taken on BAILEY from the flip (about 16:05) until the curator ran
+  `python -m playwright install chromium` for BCC and for f2n at about 18:38; builds 1161 and
+  1243 are both present now. NOT CHECKED: that a screenshot now succeeds, and which recipes
+  saved in that window are missing one. `docs/new-host-cutover-playbook.md` step 4 now says the
+  install is per environment and per playwright version, with a one-line check, and step 8's
+  proof list includes it. f2n's and mbg's own set-up notes are not mine to edit.
+  WHERE CODE CHANGES ARE MADE: the curator, 18:37: "i think i should put code changes in
+  exclusively on bailey" now that all the apps are there. I agreed. Not yet done: a Claude Code
+  session in `C:\Users\john\PycharmProjects\forms` ON BAILEY; my saved notes copied there (they
+  exist only on MARLEY, in `C:\Users\john\.claude\projects\C--Users-john-PycharmProjects-forms\
+  memory\`; same project path on BAILEY, so the same folder name); MARLEY's tree then
+  receive-only. Offered, awaiting the curator's yes.
+* **2026-11-30 (18:35) - NINE DOMAINS ADDED; AUTO-ADDED SITES BECOME HIDDEN "CANDIDATES"; A 403 AFTER
   CLEAN PAGES IS NOW A RATE LIMIT.** Code: 786d189 (candidates, LIVE on BAILEY), 356ae7c and the
-  commit carrying this entry (fetch pause, NOT YET LIVE: BAILEY needs a pull and a BCC restart,
-  held back while the curator's harvest job 3835 was running).
+  commit carrying this entry (fetch pause; made live at 18:37, see the 18:40 entry). This entry
+  was first stamped 19:00, a guess: the clock read 18:35. READ THE CLOCK (`date`) before
+  stamping an entry; this is the second wrong stamp of the day.
   NINE DOMAINS. The curator gave 70 recipe sites; 61 had records. Added on BAILEY through
   `domains_lib.create_domain` and `scripts/deep_enrich_borrowed.py --apply --hosts ...`:
   laurafuentes.com, eatingbirdfood.com, chelseasmessyapron.com, rachelcooks.com,
@@ -14433,10 +14458,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-30 (19:00) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-30 (18:40) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-30 (19:00)", "(17:45)", "(17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-30 (18:40)", "(18:35)", "(17:45)", "(17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`. BCC WAS FLIPPED TO BAILEY on 11-30 (17:20 entry).
 BAILEY is the live machine for recipes.tbotb.com, bestcooksclub.com (and www), bestcooks.club (and
@@ -14446,9 +14471,10 @@ tasks disabled, its `recipes.db` the rollback copy of 15:39 on 11-30. This proje
 MARLEY no longer feeds the live app: change code on BAILEY, or commit, push and pull there.
 Last job id 3821 (on BAILEY). Parallel cap on BAILEY: 4.
 
-**First thing next session.** Is the rate-limit change LIVE on BAILEY (19:00 entry: BAILEY's
-`git log -1` should be at or past the commit carrying that entry, and BCC restarted after it)?
-Has a real harvest shown the pause and its countdown lines? On BAILEY: did the 01:30 backup and the 06:00 check pass (no red
+**First thing next session.** WHICH MACHINE IS THIS SESSION ON? Code changes are to be made on
+BAILEY only (18:40 entry); if this is MARLEY, do not edit code here. Has a real harvest shown the
+403 pause and its countdown lines (18:35 entry; live since 18:37, unproven on a real site)? Do
+page screenshots work on BAILEY now (18:40 entry)? On BAILEY: did the 01:30 backup and the 06:00 check pass (no red
 alert marker; `backup.log`; the check's new "no standby is fed from this host" line), and did the
 hourly schedule run? BAILEY's tree was at GitHub's head at 17:45 on 11-30; after any commit made
 here, pull it there (17:45 entry). Then the domains still in transit (14:00 entry; all four
@@ -14460,7 +14486,9 @@ session. Also check that johnlandry.com, www.johnlandry.com and mail.johnlandry.
 resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`.
 
 **Waiting on the curator.**
-0. DOMAINS (19:00 entry): the "Flagged sites only" view holds 74 candidates to promote or leave;
+0a. MOVE THE WORK TO BAILEY (18:40 entry): say yes and the saved notes are copied there; then
+   open the recipes project in a session on BAILEY.
+0. DOMAINS (18:35 entry): the "Flagged sites only" view holds 74 candidates to promote or leave;
    Promote has not been pressed on a real record. The nine new domains have no display names.
    liquor.com is sized 50 / 300 as an ordinary publisher: lower it or mark it not harvestable?
 1. AFTER THE FLIP: save and delete one recipe while signed in on recipes.tbotb.com (not tested).
