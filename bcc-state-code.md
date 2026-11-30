@@ -13957,6 +13957,48 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-11-30 (13:30) - SEVENTEEN GODADDY REGISTRATIONS MOVED TO CLOUDFLARE REGISTRAR; FIRST
+  UNATTENDED BACKUP PASSED.** No code change.
+  BACKUP. The 02:00 run on 11-30 was the first unattended run of the snapshot backup: "RESTORE OK",
+  every table's row count matching, 19,653 embedding blobs intact; BAILEY sync and both cloud
+  mirrors exit 0. The 06:00 check: every line ok, exit 0, BAILEY serves the snapshot exactly, the
+  off-site dump is on Google Drive. `system_alerts` has no open row. The backup no longer stands
+  in the way of scheduling the flip to BAILEY.
+  REGISTRATIONS. Every kept GoDaddy name was sent to Cloudflare Registrar on the evening of 11-29
+  and during 11-30. The curator entered every transfer code and paid; I unlocked and changed
+  privacy in the curator's signed-in browser after a yes for each batch.
+    LANDED (registry or Cloudflare's completion mail): tbotb.com, pluqs.com, appsmarket.com,
+      mybuyersguide.com, plucks.com, bestchefsclub.com, greetzies.com, jilliancoutu.com,
+      memmasters.com, myplucks.com, swap411.com, adaily.me, johnlandry.me, tbotb.co (14).
+    REQUESTED 13:28, NOT YET SEEN LANDED: pairmax.com (registry "pending transfer"), q2a.co and
+      q2a.ai (Cloudflare "underway" mail; no denial from GoDaddy by 13:30).
+    STILL AT NETWORK SOLUTIONS, "pending transfer" since 11-29 15:43: leaddog.com, whatiship.com,
+      temptalent.com, teamtalent.com. The curator approved them on Network Solutions' Outgoing
+      Transfers page on 11-29; that page is now empty but the registry has not changed. They move
+      by themselves by about 12-04; a call to Network Solutions is the only way to hurry them.
+    LEFT: qwkkr.com and brightbotlabs.com stay at GoDaddy to expire. johnlandry.com on hold.
+  WHAT WAS LEARNED (GoDaddy to Cloudflare):
+    1. GoDaddy releases in minutes once it accepts a request. It REJECTS a request while Domain
+       Privacy is on, and "Limited" counts as on. Rejected for this on the first try:
+       appsmarket.com, mybuyersguide.com, myplucks.com, pairmax.com, q2a.co, q2a.ai. Set privacy
+       to Off BEFORE requesting. The bulk privacy change only took protected names from Full to
+       Limited; the per-domain page (portfolio/<domain>/settings, Domain Privacy, Change, Off)
+       works, and its first attempt usually fails with "please retry" and the second succeeds.
+       q2a.ai refused me four times; the curator turned it off.
+    2. A code emailed before a privacy change went stale for myplucks.com (Cloudflare: "Invalid
+       authorization code"); a fresh one from the transferOut page worked.
+    3. GoDaddy's transferOut page now shows the code on screen with no text-message check. One
+       code (plucks.com) reached my tool output that way, the curator pasted two into chat, and a
+       mail search preview showed part of one. I did not type or repeat any; all are dead once the
+       name lands. From then on I stopped at the checklist and the curator pressed Continue.
+    4. Prices: .com $11.17, .me $16.56, .co $30.00, .ai $80 a year AND a two-year minimum on
+       transfer ($160). Cloudflare invoices seen: $11.17 (myplucks retry), $275.46 (the seven),
+       $201.17 (the three retried). NOT VERIFIED: that Cloudflare refunded or voided the first
+       charges for the four names paid for twice (myplucks.com, pairmax.com, q2a.co, q2a.ai).
+    5. The four names Cloudflare had flagged "Invalid nameservers" on 11-29 (johnlandry.me, q2a.ai,
+       q2a.co, tbotb.co) cleared by themselves overnight.
+  Two Network Solutions mails were not opened: a "Renewal Confirmation" (11-29 about 02:25; which
+  name renewed is unknown) and "Domain Protect has been turned off" (11-29 about 19:00).
 * **2026-11-29 (19:30) - FIFTEEN GODADDY DOMAINS MOVED TO CLOUDFLARE DNS.** No code change.
   The curator's aim: "get off nsi and godaddy eventually and centralize everything on cloudflare
   ..so we can begin the process by just getting the dns moved". The GoDaddy account holds 19
@@ -14160,10 +14202,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-29 (19:30) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-30 (13:30) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-30 (13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`, head 666ec4f plus this log. BCC on MARLEY was restarted
 about 15:30 on 11-29 and runs today's code (alerts, authors, places answer on localhost:8009;
@@ -14171,13 +14213,12 @@ recipes.tbotb.com not checked). MARLEY is still the live machine. No job queued 
 job id 3802). Parallel cap 6 on MARLEY; start BAILEY at 4. A verified backup of 14:25 on 11-29 is
 on the network drive and holds everything through the authors table.
 
-**First thing next session.** Read the 02:00 block of `backup.log` and the 06:00 block of
-`backup_check.log`: this is the first unattended run of the new backup. If it passed, no alert
-marker shows and the flip to BAILEY can be scheduled. If not, fix it before anything else.
-Then the four domain transfers (17:00 entry): `curl -s https://rdap.verisign.com/com/v1/domain/<name>`
-shows the registrar; look in Outlook for a release request from Network Solutions (the curator
-approves it) or a completion notice from Cloudflare. The daily check that did this lived only in
-the 11-29 session.
+**First thing next session.** The first unattended backup PASSED on 11-30 (13:30 entry), so the
+flip to BAILEY can be scheduled. Check the domains still in transit (13:30 entry):
+`curl -s https://rdap.verisign.com/com/v1/domain/<name>` shows the registrar for pairmax.com and
+the four Network Solutions names (leaddog.com, whatiship.com, temptalent.com, teamtalent.com);
+q2a.co and q2a.ai are confirmed only by Cloudflare's completion mail or its Transfers page. The
+daily check that did this lived only in the 11-29/30 session.
 
 **Waiting on the curator.**
 1. THE FLIP TO BAILEY: the hour. Five steps need the curator at the keyboard (backup-drive
@@ -14189,11 +14230,12 @@ the 11-29 session.
 4. Does the shared search block work in use on Authors and Places? Then dishes, domains, users
    and the other editors get it.
 5. Which Greek speciality ingredients the catalog should carry (or leave it to the DPI bridge).
-5a. DOMAINS: DNS for every kept name except johnlandry.com is now on Cloudflare (19:30 entry).
-   Next is the REGISTRATIONS at GoDaddy (17 kept names, tbotb.com and pluqs.com among them):
-   transfer them to Cloudflare, in what order? johnlandry.com is on hold; its DNS move needs
-   the mail records checked line by line. Is the old "alpha" server to be switched off?
-   Check once that Cloudflare shows the fifteen moved on 11-29 as "Active".
+5a. DOMAINS: all seventeen kept GoDaddy registrations are at Cloudflare or on their way (13:30
+   entry). For the curator: check Cloudflare billing for refunds on the four names paid for
+   twice; call Network Solutions if the four held there should move before 12-04; close the
+   GoDaddy account once qwkkr.com and brightbotlabs.com have expired. johnlandry.com is on hold;
+   its DNS move needs the mail records checked line by line. Is the old "alpha" server to be
+   switched off?
 6. Authors: confirm or reject the six collected photos; Dimitra Khan's biography is held for one
    phrase; two Gastronomos cooks have no source. Then run the top hundred cooks?
 7. Recipe reviews: redo the appetizer chapter in the new form? Which sections stay?
