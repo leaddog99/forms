@@ -316,12 +316,27 @@ class _HostRun:
                       a paid fetch that gets through clears it. A RENDERED
                       fetch timing out does not set it: a render is ~3x slower
                       and the static try after it can still get through.
+    direct_ok         clean direct pages this run, and `first_ok_at` when the
+                      first one landed. A 403 AFTER a run of these is the site
+                      rate-limiting a burst, not refusing us (see
+                      _fetch_direct_paced).
+    pause_until       the moment a rate-limit pause on this host ends. Every
+                      fetch thread waits for the SAME moment; without it each
+                      thread took its own, doubled, pause.
+    pace_s            seconds to keep between direct requests for the rest of
+                      the run, learned when a burst got us limited; `next_slot`
+                      is when the next direct request may go.
     """
     unblocker_blocks: int = 0
     unblocker_timed_out: bool = False
     rate_pauses: int = 0
     rate_spent: bool = False
     live_lost: int = 0
+    direct_ok: int = 0
+    first_ok_at: float = 0.0
+    pause_until: float = 0.0
+    pace_s: float = 0.0
+    next_slot: float = 0.0
 
 
 _RUN: dict = {}                    # host -> _HostRun
@@ -493,36 +508,111 @@ def _retry_after_s(resp) -> Optional[int]:
         return None
 
 
+# --- a 403 AFTER a run of clean pages is the same thing ----------------------
+# Measured 2026-11-30 (job 3834): jessicainthekitchen.com served 99 pages direct
+# with no wait between them, then answered 403 to every request. The ladder read
+# each 403 as a block and paid for the page (13 paid fetches before the curator
+# cancelled). A direct request about two and a half minutes after the run
+# stopped got a 200, and the rerun needed no paid fetch at all. A 403 on a host
+# that has ALREADY served `direct_block_after_ok` clean pages this run is
+# therefore paused and retried exactly as a 429 is, with its own (longer) base
+# pause, and the rest of the run is paced so the burst does not repeat. A 403 on
+# a host that has served nothing clean is still a block: no pause, straight on.
+def _note_direct_ok(host: str) -> None:
+    """One clean direct page from `host` (called where the ladder accepts it)."""
+    if not host:
+        return
+    st = _host_run(host)
+    with _RUN_LOCK:
+        st.direct_ok += 1
+        if not st.first_ok_at:
+            st.first_ok_at = time.time()
+
+
+def _pace_direct(st: _HostRun) -> None:
+    """Hold this thread until the host's next direct slot (no-op until a pace
+    has been learned this run)."""
+    with _RUN_LOCK:
+        if st.pace_s <= 0:
+            return
+        now = time.time()
+        slot = max(now, st.next_slot)
+        st.next_slot = slot + st.pace_s
+    if slot > now:
+        time.sleep(slot - now)
+
+
+def _learn_pace(host: str, st: _HostRun) -> None:
+    """A burst just got us rate-limited: derive a pace from the burst itself
+    (half the rate that tripped it), keep it for the rest of the run, and store
+    it on the domain so the next harvest starts paced."""
+    with _RUN_LOCK:
+        n, t0 = st.direct_ok, st.first_ok_at
+        elapsed = max(0.0, time.time() - t0) if t0 else 0.0
+        if st.pace_s > 0 or n < 2 or elapsed <= 0:
+            return
+        pace = round(min(max(2.0 * elapsed / n, 1.0), 15.0), 1)
+        st.pace_s = pace
+    print(f"[direct] {host}: {n} direct pages in {elapsed:.0f}s tripped the limit — "
+          f"keeping {pace}s between direct requests for the rest of this run")
+    try:
+        from input.pipeline import domains_lib
+        domains_lib.learn_fetch_wait(
+            host, pace, method="burst_403_v1",
+            inputs={"direct_ok": n, "elapsed_s": round(elapsed, 1), "factor": 2.0,
+                    "floor_s": 1.0, "cap_s": 15.0})
+    except Exception as e:
+        print(f"[direct] {host}: learned pace not stored: {type(e).__name__}: {e}")
+
+
 def _fetch_direct_paced(url: str, timeout: int, *, on_429=None):
-    """fetch_with_ua_fallback, but a 429 pauses and retries instead of failing
-    straight into the paid tier. Raises the last error when retries run out.
-    `on_429(pause_s, attempt, resp)` lets the caller ledger each pause."""
+    """fetch_with_ua_fallback, but a rate limit pauses and retries instead of
+    failing straight into the paid tier: a 429 always, and a 403 on a host that
+    has already served clean pages this run (see above). Raises the last error
+    when retries run out. `on_429(pause_s, attempt, resp)` lets the caller
+    ledger each pause."""
     pause_s = _int_setting("direct_429_pause_s", 60)
+    burst_pause_s = _int_setting("direct_block_pause_s", 120)
+    burst_after = _int_setting("direct_block_after_ok", 5)
     retries = _int_setting("direct_429_retries", 2)
     host = _host(url)
     st = _host_run(host)
     attempt = 0
     while True:
+        _pace_direct(st)
         try:
             got = fetch_with_ua_fallback(url, timeout=timeout)
         except requests.HTTPError as e:
-            if _status_of(e) != 429 or pause_s <= 0:
+            code = _status_of(e)
+            burst = (code == 403 and burst_after > 0 and st.direct_ok >= burst_after)
+            base = pause_s if code == 429 else (burst_pause_s if burst else 0)
+            if base <= 0:
                 raise
+            what = ("429" if code == 429
+                    else f"403 after {st.direct_ok} clean direct pages this run")
             if attempt >= retries:
                 if retries > 0:
-                    st.rate_spent = True        # waited the full ladder and still 429
+                    st.rate_spent = True        # waited the full ladder and still refused
                 raise
             if st.rate_spent:
-                print(f"[direct] 429 from {host} — already waited out the retries on this host "
-                      f"this run and it stayed 429: not pausing again")
+                print(f"[direct] {what} from {host} — already waited out the retries on this "
+                      f"host this run and it stayed refused: not pausing again")
                 raise
+            if burst:
+                _learn_pace(host, st)
             with _RUN_LOCK:
-                n = st.rate_pauses
-                st.rate_pauses = n + 1
-            wait = _retry_after_s(e.response) or pause_s * (2 ** min(n, 3))
-            wait = max(1, min(wait, 600))
+                now = time.time()
+                if st.pause_until > now + 1:
+                    # another thread already started this pause: wait it out too
+                    wait = int(st.pause_until - now) + 1
+                else:
+                    n = st.rate_pauses
+                    st.rate_pauses = n + 1
+                    wait = _retry_after_s(e.response) or base * (2 ** min(n, 3))
+                    wait = max(1, min(wait, 600))
+                    st.pause_until = now + wait
             attempt += 1
-            print(f"[direct] 429 from {host} — rate limit, not a block: pausing {wait}s, "
+            print(f"[direct] {what} from {host} — rate limit, not a block: pausing {wait}s, "
                   f"then retrying direct (attempt {attempt}/{retries}) before any paid fetch")
             if on_429:
                 try:
@@ -936,7 +1026,8 @@ def _direct_then_paid(t: _Trace, host: str, timeout: int, *, paid: bool, render:
             url, timeout,
             on_429=lambda wait, attempt, r: t.record(
                 "direct", ok=False, resp=r,
-                reason=f"429 rate-limited — paused {wait}s, retrying direct ({attempt})"))
+                reason=f"{getattr(r, 'status_code', 429)} rate-limited — paused {wait}s, "
+                       f"retrying direct ({attempt})"))
     except requests.HTTPError as e:
         t.record("direct", ok=False, resp=e.response, reason=str(e), notes=notes)
         if _status_of(e) in _GONE:
@@ -959,6 +1050,7 @@ def _direct_then_paid(t: _Trace, host: str, timeout: int, *, paid: bool, render:
         if not why:
             t.record("direct", ok=True, resp=resp, notes=notes)
             _note_live(host, True)
+            _note_direct_ok(host)
             return (resp, {"source": "direct", "ua_used": ua}), None
         t.record("direct", ok=False, resp=resp, reason=why, notes=notes)
         if parked:

@@ -327,6 +327,27 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "in the same run. 0 disables the pause (old behaviour: escalate at once).",
     },
     {
+        "key": "direct_block_after_ok",
+        "value": 5,
+        "type": "int",
+        "category": "Limits",
+        "label": "Refusal counts as a rate limit after this many clean pages",
+        "description": "When a publisher has already served this many pages by direct fetch "
+                       "in the same run and then answers 403, the 403 is treated as a rate "
+                       "limit: pause and retry direct before paying the unblocker. A 403 from "
+                       "a site that has served nothing direct is still a block. 0 disables it.",
+    },
+    {
+        "key": "direct_block_pause_s",
+        "value": 120,
+        "type": "int",
+        "category": "Limits",
+        "label": "Pause after a mid-run refusal (seconds)",
+        "description": "How long to wait before retrying direct after such a 403. Doubles on "
+                       "each further refusal in the same run, up to 10 minutes. The run then "
+                       "keeps a short wait between pages and stores it on the domain.",
+    },
+    {
         "key": "direct_429_retries",
         "value": 2,
         "type": "int",

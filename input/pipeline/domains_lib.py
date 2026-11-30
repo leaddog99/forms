@@ -328,6 +328,14 @@ _EDITORIAL_COLUMNS = {
     # rank; the domains page shows candidates only in their own view, where the
     # curator promotes one (candidate = 0, harvestable = 1) or leaves it.
     "candidate": "INTEGER NOT NULL DEFAULT 0",
+    # LEARNED WAIT (2026-11-30). When a harvest's burst of direct fetches gets the
+    # host to answer 403, the fetcher derives a wait between pages and stores it
+    # in fetch_wait_seconds (only where that was 0), with HOW it was derived here:
+    # the method id, its inputs as JSON, and when. A value the curator typed has
+    # no method. See to_markdown/fetch.py, _learn_pace.
+    "fetch_wait_method": "TEXT NOT NULL DEFAULT ''",
+    "fetch_wait_inputs": "TEXT NOT NULL DEFAULT ''",
+    "fetch_wait_learned_at": "TEXT",
 }
 
 # Deep-enrich fields (Moz V3 FACTS + LLM-research STORY). The short `story` stays a
@@ -1143,6 +1151,37 @@ def mark_render_required(domain: str, conn: Optional[sqlite3.Connection] = None,
         pass
     finally:
         if own:
+            conn.close()
+
+
+def learn_fetch_wait(domain: str, seconds: float, *, method: str, inputs: dict,
+                     db_path: str = _DEFAULT_DB) -> bool:
+    """Store a wait between page requests that a run LEARNED for this host, with
+    the method and inputs that produced it. Only where the row exists and its
+    fetch_wait_seconds is 0: a value the curator set is never overwritten.
+    Returns whether a row was written. Opens its own connection (it is called
+    from the fetch thread pool); never raises."""
+    conn = None
+    try:
+        host = _canon_host(domain)
+        conn = _connect(db_path)
+        ensure_domains_table(conn)
+        cur = conn.execute(
+            "UPDATE domains SET fetch_wait_seconds = ?, fetch_wait_method = ?, "
+            "fetch_wait_inputs = ?, fetch_wait_learned_at = ?, updated_at = ? "
+            "WHERE domain = ? AND COALESCE(fetch_wait_seconds, 0) = 0",
+            (float(seconds), method, json.dumps(inputs), _now(), _now(), host))
+        conn.commit()
+        if cur.rowcount:
+            invalidate_cache()
+            print(f"[DOMAINS] {host}: learned a {seconds}s wait between page requests "
+                  f"({method}); stored for the next harvest")
+        return bool(cur.rowcount)
+    except Exception as e:
+        print(f"[DOMAINS] learned wait for {domain} not stored: {type(e).__name__}: {e}")
+        return False
+    finally:
+        if conn is not None:
             conn.close()
 
 
