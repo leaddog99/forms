@@ -13957,6 +13957,21 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-11-30 (13:45) - GODADDY ACCOUNT EMPTIED: THE LAST THREE LANDED, AND THE TWO THAT WERE TO
+  EXPIRE ARE IN TRANSFER TOO.** No code change. Corrects the 13:30 entry below.
+  pairmax.com, q2a.co and q2a.ai LANDED at 13:31 (registry for pairmax.com; Cloudflare's
+  completion mail for the other two). All seventeen kept GoDaddy names are at Cloudflare.
+  THE CURATOR CHANGED HIS MIND on qwkkr.com and brightbotlabs.com ("let's transfer the two
+  remaining"). For each: added to Cloudflare on the free plan with GoDaddy's copied records kept;
+  name servers set to alex.ns / erin.ns at GoDaddy (brightbotlabs.com refused once with "Domain
+  has a pending event", then took); Domain Privacy set to Off (each on the first try); the
+  curator entered the codes and paid ($22.34 before tax). At 13:45 the registry shows both
+  "pending transfer" at GoDaddy; Cloudflare's "underway" mail came at 13:43; not yet seen landed.
+  GoDaddy lists qwkkr.com as expiring 2027-11-29, so it renewed at expiry on 11-29. NOT CHECKED:
+  whether GoDaddy charged for that renewal and whether the transfer reverses it.
+  STILL OUT: the four at Network Solutions (leaddog.com, whatiship.com, temptalent.com,
+  teamtalent.com), "pending transfer" at 13:45. johnlandry.com on hold. Nothing is left to
+  expire at GoDaddy; the account can be closed once the two land and its billing is checked.
 * **2026-11-30 (13:30) - SEVENTEEN GODADDY REGISTRATIONS MOVED TO CLOUDFLARE REGISTRAR; FIRST
   UNATTENDED BACKUP PASSED.** No code change.
   BACKUP. The 02:00 run on 11-30 was the first unattended run of the snapshot backup: "RESTORE OK",
@@ -14202,10 +14217,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-30 (13:30) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-30 (13:45) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-30 (13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-30 (13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`, head 666ec4f plus this log. BCC on MARLEY was restarted
 about 15:30 on 11-29 and runs today's code (alerts, authors, places answer on localhost:8009;
@@ -14214,11 +14229,11 @@ job id 3802). Parallel cap 6 on MARLEY; start BAILEY at 4. A verified backup of 
 on the network drive and holds everything through the authors table.
 
 **First thing next session.** The first unattended backup PASSED on 11-30 (13:30 entry), so the
-flip to BAILEY can be scheduled. Check the domains still in transit (13:30 entry):
-`curl -s https://rdap.verisign.com/com/v1/domain/<name>` shows the registrar for pairmax.com and
-the four Network Solutions names (leaddog.com, whatiship.com, temptalent.com, teamtalent.com);
-q2a.co and q2a.ai are confirmed only by Cloudflare's completion mail or its Transfers page. The
-daily check that did this lived only in the 11-29/30 session.
+flip to BAILEY can be scheduled. Check the domains still in transit (13:45 entry):
+`curl -s https://rdap.verisign.com/com/v1/domain/<name>` shows the registrar for qwkkr.com,
+brightbotlabs.com and the four Network Solutions names (leaddog.com, whatiship.com,
+temptalent.com, teamtalent.com). The daily check that did this lived only in the 11-29/30
+session.
 
 **Waiting on the curator.**
 1. THE FLIP TO BAILEY: the hour. Five steps need the curator at the keyboard (backup-drive
@@ -14230,10 +14245,11 @@ daily check that did this lived only in the 11-29/30 session.
 4. Does the shared search block work in use on Authors and Places? Then dishes, domains, users
    and the other editors get it.
 5. Which Greek speciality ingredients the catalog should carry (or leave it to the DPI bridge).
-5a. DOMAINS: all seventeen kept GoDaddy registrations are at Cloudflare or on their way (13:30
-   entry). For the curator: check Cloudflare billing for refunds on the four names paid for
-   twice; call Network Solutions if the four held there should move before 12-04; close the
-   GoDaddy account once qwkkr.com and brightbotlabs.com have expired. johnlandry.com is on hold;
+5a. DOMAINS: every GoDaddy name is at Cloudflare or on its way, the two that were to expire
+   included (13:45 entry). For the curator: check Cloudflare billing for refunds on the four
+   names paid for twice; check GoDaddy billing for a qwkkr.com renewal charge; call Network
+   Solutions if the four held there should move before 12-04; close the GoDaddy account once
+   qwkkr.com and brightbotlabs.com have landed. johnlandry.com is on hold;
    its DNS move needs the mail records checked line by line. Is the old "alpha" server to be
    switched off?
 6. Authors: confirm or reject the six collected photos; Dimitra Khan's biography is held for one
