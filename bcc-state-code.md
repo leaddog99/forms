@@ -13957,6 +13957,68 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-11-30 (17:20) - BCC FLIPPED TO BAILEY. BAILEY IS THE LIVE MACHINE; MARLEY IS FROZEN.**
+  One code change: `backup_check.py` (below). Done between about 14:25 and 17:15 from the sheet in
+  `docs/bcc-to-bailey-migration-plan.md` section 11. Where the day differed from the sheet is
+  marked DIFFERENT.
+  BEFORE (DPI side): a DPI session on BAILEY carried out
+  `docs/2026-11-30-dpi-brief-shared-google-signin.md`. BAILEY's `[gdrive]` rclone remote is now
+  BCC's own Google client, shared by both apps; the old config is saved beside it as
+  `rclone.conf.before-shared-signin`. Checked from here: BAILEY lists `BCC-Backups/recipes-db`
+  (17 dumps) and a new `DPI-Backups/dpi` (14 dumps, 5.57 GiB). The older `DPI-Backups` folder made
+  by the old client can be deleted by hand in Drive.
+  1. Nothing running: no jobs (last id 3820), no alerts, last night's copies verified.
+  2. Curator: backup-drive password stored on BAILEY with `cmdkey`. (An SSH session there cannot
+     see it or the share; a scheduled task can.)
+  3. Curator: MARLEY frozen. BCC service stopped and Disabled; tasks "BCC Recipes DB Backup",
+     "BCC Backup Check", "BCC Dish Schedule" disabled. MY MISTAKE: the `*BCC*` wildcard I gave
+     also disabled "BCC Lock After Autologon" and a Dropbox updater task; the curator re-enabled
+     both. Name the three tasks exactly next time.
+  4. Final verified backup of the frozen database: RESTORE OK, 19,714 embeddings,
+     `recipes_2026-11-30_153937.db` (+ `.verified`) on the network drive. This is the rollback copy.
+  5. `bcc_sync_standby.ps1 -Standby BAILEY -WithDbs` loaded that copy; `page_cache.db` (531 MB)
+     copied by hand, same size both sides.
+  6. Compared: `PRAGMA integrity_check` ok on BAILEY; counts equal on both machines (master_recipes
+     19,714, recipes 496, dishes 875, domains 596, jobs 3,812, users 7, alerts 0). On BAILEY:
+     /auth/me 200, front page loads, `test_fts_query.py` passes. `scripts/check_embeddings.py`
+     reports 3 failures (530 stale master embeddings, 10 stale recipe embeddings, 2 stale product
+     vectors); MARLEY reports the same three, so it is the data, not the move. NOT RUN: save and
+     delete one recipe in a signed-in browser.
+  7. DIFFERENT. `bcc_backup_scheduled.bat` needed no edit: it already skips the standby sync on
+     any host but MARLEY_SVR/MARLEY2. `backup_check.py` did: check D compares BAILEY's recipe count
+     with last night's snapshot, which would alarm every morning on a live machine. It now skips D
+     when the log says the sync was skipped on this host. Compiles; that branch first runs at
+     06:00 on 12-01. Copied to BAILEY by hand (same edit on both trees).
+  8. DIFFERENT, AND THE SHEET WAS WRONG. Reinstalling Cloudflared on BAILEY with the `recipes`
+     token would have cut off f2n, mbg, dpi and bailey.tbotb.com, which ride BAILEY's
+     `bestcooksclub` tunnel. Instead the ROUTES were moved in the Cloudflare dashboard (Networking,
+     Tunnels, the tunnel, Routes): recipes.tbotb.com and bestcooksclub.com deleted from tunnel
+     `recipes` and added to `bestcooksclub`, service `http://127.0.0.1:8009`. Cloudflare rewrote
+     each DNS record itself. Then the curator stopped and Disabled Cloudflared on MARLEY. Tunnel
+     `recipes` now has no routes.
+  9. Proven BAILEY answers: a one-off marker in the address of requests to recipes.tbotb.com,
+     bestcooksclub.com and bailey.tbotb.com appears in BAILEY's `uvicorn_stdout.log`; search
+     returns recipe rows. f2n, mbg, dpi still answer.
+  10. Curator: three tasks on BAILEY, run whether logged on or not (`/RU john /RP *`): backup 01:30,
+     check 06:00, dish schedule hourly. `BCC-Drill` deleted. Time limits and wake-to-run were left
+     at Task Scheduler defaults (72 h, no wake).
+  11. Backup task run once from here (`schtasks /Run` over SSH; it runs in the background session,
+     so no log-off was needed): result 0. RESTORE OK; prune 0; cloud dumps 0; project mirror 3;
+     recipe-core mirror 1; cloud mirror 0; cloud media/training 0; "bailey sync skipped: running
+     on BAILEY". About 37 minutes, most of it re-uploading 3.7 GB of project mirror.
+  12. One dish refresh on BAILEY: `python -m jobs run dish_refresh --dish "Pastitsio"`, job 3821,
+     success. The 17:00 schedule tick ran and exited 0 (nothing due). There is no cap setting: the
+     parallel cap is my own launcher's count; use 4 on BAILEY.
+  ALSO FIXED, at the curator's yes: bestcooks.club returned 522 (apex A record pointed at the home
+  address, www at Squarespace; neither reached the tunnel). Apex and www now point at the
+  `bestcooksclub` tunnel, a www.bestcooks.club route was added, the `_domainconnect` Squarespace
+  record deleted. www.bestcooksclub.com route added too. All six BCC names answer from BAILEY:
+  recipes.tbotb.com, bestcooksclub.com, www.bestcooksclub.com, bestcooks.club, www.bestcooks.club,
+  bailey.tbotb.com.
+  ROLLBACK (first days): move the routes back to tunnel `recipes`; on MARLEY enable and start
+  Cloudflared and BCC and re-enable the three tasks; copy back by hand what BAILEY saved since.
+  CONSEQUENCE FOR WORK: this project folder on MARLEY is now the frozen copy and nothing mirrors
+  it to BAILEY. Code changes reach the live app only if made on BAILEY or pulled there from git.
 * **2026-11-30 (14:20) - JOHNLANDRY.COM ZONE BUILT AND VERIFIED ON CLOUDFLARE; NOT SWITCHED.** No
   code change. Nothing live changed: the registry still lists ns53/ns54.worldnic.com and the
   domain is still locked at Network Solutions.
@@ -14306,19 +14368,23 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-30 (14:20) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-30 (17:20) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-30 (14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-30 (17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
-**State.** Branch `split/enrichment-api`, head 666ec4f plus this log. BCC on MARLEY was restarted
-about 15:30 on 11-29 and runs today's code (alerts, authors, places answer on localhost:8009;
-recipes.tbotb.com not checked). MARLEY is still the live machine. No job queued or running (last
-job id 3802). Parallel cap 6 on MARLEY; start BAILEY at 4. A verified backup of 14:25 on 11-29 is
-on the network drive and holds everything through the authors table.
+**State.** Branch `split/enrichment-api`. BCC WAS FLIPPED TO BAILEY on 11-30 (17:20 entry).
+BAILEY is the live machine for recipes.tbotb.com, bestcooksclub.com (and www), bestcooks.club (and
+www) and bailey.tbotb.com, all through tunnel `bestcooksclub`. "Restart BCC" = `bcc_restart.bat`
+ON BAILEY. MARLEY is frozen: BCC and Cloudflared services stopped and Disabled, its three BCC
+tasks disabled, its `recipes.db` the rollback copy of 15:39 on 11-30. This project folder on
+MARLEY no longer feeds the live app: change code on BAILEY, or commit, push and pull there.
+Last job id 3821 (on BAILEY). Parallel cap on BAILEY: 4.
 
-**First thing next session.** The first unattended backup PASSED on 11-30 (13:30 entry), so the
-flip to BAILEY can be scheduled. Check the domains still in transit (14:00 entry):
+**First thing next session.** On BAILEY: did the 01:30 backup and the 06:00 check pass (no red
+alert marker; `backup.log`; the check's new "no standby is fed from this host" line), and did the
+hourly schedule run? Is BAILEY's tree at the same commit as GitHub (`backup_check.py` was copied
+there by hand before it was committed here)? Then the domains still in transit (14:00 entry):
 `curl -s https://rdap.verisign.com/com/v1/domain/<name>` shows the registrar for the four
 Network Solutions names (leaddog.com, whatiship.com, temptalent.com, teamtalent.com), due to
 release by about 15:43 on 2026-12-04. The daily check that did this lived only in the 11-29/30
@@ -14326,10 +14392,10 @@ session. Also check that johnlandry.com, www.johnlandry.com and mail.johnlandry.
 resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`.
 
 **Waiting on the curator.**
-1. THE FLIP TO BAILEY: the hour. Five steps need the curator at the keyboard (backup-drive
-   password on BAILEY; stop BCC and Cloudflared on MARLEY; the `recipes` tunnel token onto BAILEY;
-   three scheduled tasks on BAILEY; later OpenSSH Server on MARLEY). And the Google Drive change
-   belongs in a DPI session first, or the first nights on BAILEY have no off-site copy.
+1. AFTER THE FLIP: save and delete one recipe while signed in on recipes.tbotb.com (not tested).
+   Delete the older `DPI-Backups` folder in Google Drive. Where does development happen now, in a
+   session on BAILEY or here with push and pull? Set time limits and wake-to-run on BAILEY's three
+   tasks? When does the trial week end and MARLEY become the reverse standby?
 2. DPI BRIDGE: a brief for a DPI session, or a read-only export of DPI's leaves run from here.
 3. A name to replace "Versions" in the book ("Takes" offered and held).
 4. Does the shared search block work in use on Authors and Places? Then dishes, domains, users
@@ -14356,8 +14422,11 @@ resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`
 3. The "adapted by" credit is lost at extraction (seen on NYT).
 4. Biographies get no rewrite after a failed check; alternate Wikipedia spellings are not tried.
 5. Site icons (`domains.logo_url`) are still remote addresses, not copies in our image store.
-5a. Reverse standby: BAILEY can now SSH into MARLEY as `johnlandry`; the `marley:` rclone remote
-   on BAILEY and the mirror in that direction are not built (after the flip).
+5a. Reverse standby: BAILEY can SSH into MARLEY as `johnlandry`; the `marley:` rclone remote on
+   BAILEY and the mirror in that direction are not built. Until then BAILEY has no warm standby.
+5b. Flip paperwork: `docs/disaster-recovery.md` and the plan doc still describe MARLEY as live and
+   the tunnel step as a token move. Re-embed the 530 + 10 stale embeddings and 2 product vectors
+   (`scripts.reembed_identity`), a data condition found on both machines.
 6. Saving while signed in is untested in a browser on Authors and Places.
 7. The Postgres ETL does not know `places`, `dish_places`, `chefs`, `recipe_reviews` or
    `system_alerts`.

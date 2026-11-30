@@ -67,6 +67,7 @@ class Report:
         self.lines, self.fails = [], []
         self.damaged = None          # last night's copy, when it failed the structure check
         self.headline_good = None    # the newest copy known to be sound
+        self.sync_skipped = False    # this host feeds no standby (the bat skipped the sync)
 
     def ok(self, msg):
         self.lines.append(f"  ok    {msg}")
@@ -203,6 +204,7 @@ def check_log(r: Report) -> None:
         hit = re.search(r"^" + re.escape(marker) + r"\s*(-?\d+)", body, re.M)
         if marker == "bailey sync exit code:" and "bailey sync skipped" in body:
             r.note("BAILEY sync skipped on this host")
+            r.sync_skipped = True
             continue
         if not hit:
             r.fail(f"stage never finished: no '{marker}' line — the run was cut off before or during it")
@@ -317,7 +319,13 @@ def main() -> int:
         elif title.startswith("C"):
             check_task(r)
         elif title.startswith("D"):
-            check_bailey(r, snap)
+            # 2026-11-30 flip: BAILEY is the live machine. It loads no snapshot, so its
+            # count moves past last night's within the hour and the comparison would
+            # alarm every morning. No sync from this host = no standby to judge.
+            if r.sync_skipped:
+                r.note("no standby is fed from this host; nothing to compare")
+            else:
+                check_bailey(r, snap)
         else:
             check_cloud(r)
     head = (f"BACKUP CHECK {dt.datetime.now():%Y-%m-%d %H:%M} on {__import__('socket').gethostname()}: "
