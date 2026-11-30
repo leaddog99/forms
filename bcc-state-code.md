@@ -13957,6 +13957,21 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-11-30 (17:45) - FOUR NETWORK SOLUTIONS NAMES STILL IN TRANSIT; BAILEY'S TREE BROUGHT TO
+  THE PUSHED COMMIT.** No code change.
+  Registry lookup at 22:45 UTC: leaddog.com, whatiship.com, temptalent.com and teamtalent.com are
+  all still registrar "Network Solutions, LLC", status "pending transfer", last changed
+  2026-11-29 20:43 UTC, name servers alex/erin.ns.cloudflare.com. Nothing to do; they release by
+  about 15:43 on 2026-12-04.
+  BAILEY's tree was fast-forwarded from fe899f6 to 66a4868 over SSH (`git fetch`, then
+  `git merge --ff-only FETCH_HEAD`). Two things stood in the way, both left by the mirror: the
+  hand-copied `backup_check.py` (identical to the commit; checked out first) and an untracked
+  copy of the DPI brief (identical; deleted first). NEAR MISS: the checkout succeeded and the
+  merge then stopped on the brief, so for about a minute BAILEY had the OLD `backup_check.py`.
+  Confirmed afterwards that the edit is present. Next time fetch, compare, and clear both kinds
+  of obstacle before touching a file the live machine depends on.
+  BAILEY's tree also carries the curator's uncommitted working state from the mirror (the two
+  appetizer chapter files modified, two old SEMrush exports deleted). Left alone.
 * **2026-11-30 (17:20) - BCC FLIPPED TO BAILEY. BAILEY IS THE LIVE MACHINE; MARLEY IS FROZEN.**
   One code change: `backup_check.py` (below). Done between about 14:25 and 17:15 from the sheet in
   `docs/bcc-to-bailey-migration-plan.md` section 11. Where the day differed from the sheet is
@@ -14368,10 +14383,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-30 (17:20) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-30 (17:45) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-30 (17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-30 (17:45)", "(17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`. BCC WAS FLIPPED TO BAILEY on 11-30 (17:20 entry).
 BAILEY is the live machine for recipes.tbotb.com, bestcooksclub.com (and www), bestcooks.club (and
@@ -14383,8 +14398,9 @@ Last job id 3821 (on BAILEY). Parallel cap on BAILEY: 4.
 
 **First thing next session.** On BAILEY: did the 01:30 backup and the 06:00 check pass (no red
 alert marker; `backup.log`; the check's new "no standby is fed from this host" line), and did the
-hourly schedule run? Is BAILEY's tree at the same commit as GitHub (`backup_check.py` was copied
-there by hand before it was committed here)? Then the domains still in transit (14:00 entry):
+hourly schedule run? BAILEY's tree was at GitHub's head at 17:45 on 11-30; after any commit made
+here, pull it there (17:45 entry). Then the domains still in transit (14:00 entry; all four
+still "pending transfer" at 17:45 on 11-30):
 `curl -s https://rdap.verisign.com/com/v1/domain/<name>` shows the registrar for the four
 Network Solutions names (leaddog.com, whatiship.com, temptalent.com, teamtalent.com), due to
 release by about 15:43 on 2026-12-04. The daily check that did this lived only in the 11-29/30
