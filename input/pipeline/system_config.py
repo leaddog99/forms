@@ -898,7 +898,7 @@ SYSTEM_DEFAULTS: list[dict] = [
     },
     {
         "key": "poor_publisher_min_samples",
-        "value": 4,
+        "value": 8,
         "type": "int",
         "category": "Harvest",
         "label": "Poor-publisher flag: min classified samples",

@@ -72,6 +72,7 @@ EDITABLE_FIELDS = (
     "search_pages",   # how many SERP pages (~10 results each) to fetch on refresh
     "harvest_source", # discovery source: 'serp' (Google site:) or 'backlinks_file' (SEMrush export)
     "harvestable",    # 0 = no mechanical recipe access; skip publisher refresh
+    "candidate",      # 1 = auto-added by the poor-publisher signal, not promoted yet (see _EDITORIAL_COLUMNS)
     "paywall",        # gated premium publisher (FACT: is it gated — not "is it penalized")
     # R4 — HUMAN CAPTURE ONLY. A publisher whose recipe BODY the server can never
     # obtain, however much we spend: 177milkstreet returns title/hero/headnote and
@@ -319,6 +320,14 @@ _RENDER_COLUMNS = {
 # the base CREATE; ethnicity (cultural origin) is added here so PRE-EXISTING DBs migrate.
 _EDITORIAL_COLUMNS = {
     "ethnicity": "TEXT",
+    # CANDIDATE (2026-11-30). 1 = the row was minted by refresh_poor_publisher_flags
+    # for a host nobody curated: it exists to hold the poor-publisher flag, not as
+    # a publisher. Such rows had been landing in the domain list looking like
+    # publishers awaiting a harvest (45 arrived on 11-28/29 alone). A candidate is
+    # left OUT of list_domains by default, so it is in no sort, no worklist and no
+    # rank; the domains page shows candidates only in their own view, where the
+    # curator promotes one (candidate = 0, harvestable = 1) or leaves it.
+    "candidate": "INTEGER NOT NULL DEFAULT 0",
 }
 
 # Deep-enrich fields (Moz V3 FACTS + LLM-research STORY). The short `story` stays a
@@ -1149,18 +1158,27 @@ def harvest_worklist(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def list_domains(conn: sqlite3.Connection) -> list[dict]:
+def list_domains(conn: sqlite3.Connection, include: str = "publishers") -> list[dict]:
+    """`include`: 'publishers' (default) = every row EXCEPT candidates;
+    'candidates' = only the rows the poor-publisher signal minted and nobody has
+    promoted; 'all' = both (the domains page, which keeps them in separate views).
+    The default leaves candidates out so no caller lists, ranks or schedules them
+    by accident."""
     ensure_domains_table(conn)
     conn.row_factory = sqlite3.Row
+    where = {"publishers": "WHERE COALESCE(candidate, 0) = 0",
+             "candidates": "WHERE COALESCE(candidate, 0) = 1",
+             "all": ""}.get(include, "WHERE COALESCE(candidate, 0) = 0")
     rows = [dict(r) for r in conn.execute(
-        "SELECT * FROM domains ORDER BY domain COLLATE NOCASE"
+        f"SELECT * FROM domains {where} ORDER BY domain COLLATE NOCASE"
     ).fetchall()]
     # Derive bcc_rank = the corpus-relative ordinal ("rank the rank"): order the
     # ALLOWED domains that HAVE a semrush_rank by it asc, assign 1..N. Blocked
     # domains (allowed=0) and null-rank domains get None. Computed here (not
     # stored) so adding/blocking a domain can't leave it stale.
     ranked = sorted(
-        (d for d in rows if d.get("semrush_rank") is not None and d.get("allowed")),
+        (d for d in rows if d.get("semrush_rank") is not None and d.get("allowed")
+         and not d.get("candidate")),
         key=lambda d: d["semrush_rank"],
     )
     for i, d in enumerate(ranked, 1):
@@ -1193,7 +1211,7 @@ def list_domains(conn: sqlite3.Connection) -> list[dict]:
         # are excluded: they will never be extracted BY DESIGN, and the flag
         # is a to-do marker, not a fact sheet (9 of the 61 were blocked).
         d["never_extracted"] = (
-            bool(d.get("allowed"))
+            bool(d.get("allowed")) and not d.get("candidate")
             and m == 0 and u == 0
             and not (d.get("last_harvested_at") or "").strip())
     return rows
@@ -1858,6 +1876,7 @@ def refresh_poor_publisher_flags(conn: Optional[sqlite3.Connection] = None,
     if own:
         conn = _connect(db_path)
     flagged, scored = [], 0
+    minted: list = []
     try:
         ensure_domains_table(conn)
         now = _now()
@@ -1878,12 +1897,18 @@ def refresh_poor_publisher_flags(conn: Optional[sqlite3.Connection] = None,
             if not exists:
                 if not flag:
                     continue   # don't mint rows for unknown hosts that aren't poor
+                # A CANDIDATE, not a publisher (2026-11-30): not harvestable, kept
+                # out of every list but its own, with the default SEMrush link so
+                # the curator can look at the site's pages before promoting it.
                 conn.execute(
                     "INSERT INTO domains (domain, root_domain, display_name, notes, "
-                    "created_at, updated_at) VALUES (?, ?, '', ?, ?, ?)",
+                    "candidate, harvestable, semrush_report_url, created_at, updated_at) "
+                    "VALUES (?, ?, '', ?, 1, 0, ?, ?, ?)",
                     (dom, root_domain(dom) or dom,
-                     "auto-added: poor-publisher signal (is-recipe cascade)", now, now),
+                     "auto-added: poor-publisher signal (is-recipe cascade)",
+                     seed_semrush_pages_url(dom), now, now),
                 )
+                minted.append(dom)
             conn.execute(
                 "UPDATE domains SET poor_quality_flag = ?, poor_quality_rate = ?, "
                 "poor_quality_samples = ?, poor_quality_flagged_at = ? WHERE domain = ?",
@@ -1894,6 +1919,11 @@ def refresh_poor_publisher_flags(conn: Optional[sqlite3.Connection] = None,
                 flagged.append(dom)
         conn.commit()
         invalidate_cache()
+        # A quick authority score for each new candidate, so its row in the
+        # candidates view says how big the site is. After the commit: the lookup
+        # is a network call and must not hold the write open. Best-effort.
+        for dom in minted:
+            stamp_quick_authority(conn, dom)
     except Exception:
         return {}
     finally:
@@ -1901,6 +1931,33 @@ def refresh_poor_publisher_flags(conn: Optional[sqlite3.Connection] = None,
             conn.close()
     return {"flagged": flagged, "exempted_paywall": exempted, "scored": scored,
             "min_samples": min_samples, "threshold": threshold}
+
+
+def stamp_quick_authority(conn, domain: str) -> Optional[float]:
+    """Look up ONE site's Domain Authority (one Moz site-metrics row) and store it
+    with da_last_scored, only where the row has none. For candidate rows: enough
+    to judge whether the site is worth promoting, without the full deep enrich.
+    Returns the score, or None when the lookup gave nothing. Never raises."""
+    try:
+        host = _canon_host(domain)
+        row = conn.execute("SELECT domain_authority FROM domains WHERE domain = ?",
+                           (host,)).fetchone()
+        if row is None or row[0] is not None:
+            return row[0] if row else None
+        from input.pipeline import moz_v3
+        m = moz_v3.site_metrics(root_domain(host) or host) or {}
+        da = m.get("domain_authority")
+        if da is None:
+            return None
+        conn.execute("UPDATE domains SET domain_authority = ?, da_last_scored = ?, "
+                     "updated_at = ? WHERE domain = ? AND domain_authority IS NULL",
+                     (float(da), _now(), _now(), host))
+        conn.commit()
+        invalidate_cache()
+        return float(da)
+    except Exception as e:
+        print(f"[DOMAINS] quick authority for {domain} skipped: {type(e).__name__}: {e}")
+        return None
 
 
 def is_aggregator(conn, domain: str) -> bool:

@@ -7365,15 +7365,17 @@ def delete_channel_endpoint(request: Request, channel_id: str):
 
 
 @app.get("/domains")
-def list_domains_endpoint():
-    """All domain-master rows, seeded from the JSON bootstrap on first call."""
+def list_domains_endpoint(include: str = "publishers"):
+    """Domain-master rows, seeded from the JSON bootstrap on first call.
+    `include`: 'publishers' (default; leaves out the candidates the
+    poor-publisher signal minted), 'candidates' (only those) or 'all'."""
     try:
         from input.pipeline import domains_lib
         with _db() as conn:
             domains_lib.ensure_domains_table(conn)
             if conn.execute("SELECT COUNT(*) FROM domains").fetchone()[0] == 0:
                 domains_lib.seed_domains(conn)
-            return domains_lib.list_domains(conn)
+            return domains_lib.list_domains(conn, include=include)
     except Exception as e:
         print(f"[ERROR] list_domains failed: {e}")
         raise HTTPException(status_code=500, detail=f"Database error: {e}") from e

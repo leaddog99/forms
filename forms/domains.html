@@ -51,6 +51,7 @@
           <option value="poor">Sort: poor publisher first</option>
           <option value="created">Sort: newest added</option>
           <option value="modified">Sort: recently modified</option>
+          <option value="candidates">Flagged sites only (promote from here)</option>
         </select>
         <div class="ed-rank-tools" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
           <button type="button" class="ed-btn" id="refreshRanksBtn" title="Re-import the newest SEMrush rank export (input/ or Downloads) and re-rank every domain">↻ Refresh SEMrush ranks</button>
@@ -139,6 +140,14 @@
     const isPoor = (d) => !!d.poor_quality_flag;   // is-recipe cascade flagged a messy source
     function listMeta(d){
       const bits = [];
+      if (d.candidate){
+        bits.push(d.domain_authority != null ? 'DA ' + Math.round(d.domain_authority) : 'DA not scored');
+        if (d.poor_quality_samples) bits.push(`${Math.round((d.poor_quality_rate || 0) * 100)}% poor of ${d.poor_quality_samples} pages`);
+        const cm = d.master_recipe_count || 0, cu = d.user_recipe_count || 0;
+        if (cm || cu) bits.push(`${cm}m · ${cu}u`);
+        bits.push('added ' + fmtDate(d.created_at));
+        return bits.join(' · ');
+      }
       if (d.display_name) bits.push(d.display_name);
       if (d.country) bits.push(d.country);
       if (d.cuisine_focus) bits.push(d.cuisine_focus);
@@ -156,7 +165,11 @@
     /* ----------------------------- list ----------------------------- */
     function sortedRows(){
       const t = term.toLowerCase();
-      const rows = Object.values(domains).filter(d =>
+      // CANDIDATES (2026-11-30): rows the recipe check added by itself for a site
+      // nobody curated. They appear in ONE view, "Flagged sites only", and in no
+      // other sort, so the publisher list is not padded with them.
+      const wantCand = sortKey === 'candidates';
+      const rows = Object.values(domains).filter(d => !!d.candidate === wantCand).filter(d =>
         !t || d.domain.toLowerCase().includes(t) || (d.display_name || '').toLowerCase().includes(t)
         || (d.cuisine_focus || '').toLowerCase().includes(t));
       const sorters = {
@@ -186,6 +199,9 @@
         // domains table), so a reverse string compare = most-recent first; A–Z tiebreak.
         created:  (a, b) => (b.created_at || '').localeCompare(a.created_at || '') || a.domain.localeCompare(b.domain),
         modified: (a, b) => (b.updated_at || '').localeCompare(a.updated_at || '') || a.domain.localeCompare(b.domain),
+        // The flagged-sites view: biggest site first, so the ones most worth a
+        // second look are at the top; unscored sites last.
+        candidates: (a, b) => (b.domain_authority ?? -1) - (a.domain_authority ?? -1) || a.domain.localeCompare(b.domain),
       };
       return rows.sort(sorters[sortKey] || sorters.domain);
     }
@@ -278,7 +294,7 @@
     // list by "SEMrush due first" so the curator sees exactly what to harvest next.
     function updateDueCount(){
       const el = $('#hvDue'); if (!el) return;
-      const n = Object.values(domains).filter(d => d.harvest_due).length;
+      const n = Object.values(domains).filter(d => d.harvest_due && !d.candidate).length;
       el.textContent = n ? `⏰ ${n} due` : '✓ none due';
       el.style.color = n ? 'var(--accent-dark)' : 'var(--ed-ink-soft)';
       el.style.borderColor = n ? 'var(--accent)' : 'var(--line)';
@@ -449,6 +465,7 @@
 
         <h1 class="ed-title">${escapeHtml(d.domain)}</h1>
         <div class="ed-status-strip">
+          ${d.candidate ? `<span class="ed-pill warn" title="Added automatically because the recipe check kept judging this site's pages poor. It is not treated as a publisher, and is listed only under 'Flagged sites only', until you promote it."><i class="d"></i>Flagged site, not a publisher yet</span>` : ''}
           ${isPoor(d) ? `<span class="ed-pill warn" title="is-recipe cascade flagged a messy source"><i class="d"></i>⚠ Poor publisher</span>` : ''}
           ${(d.site_status === 'parked' || d.site_status === 'unreachable') ? `<span class="ed-pill" style="border-color:#b3261e;color:#b3261e" title="Harvest pre-flight (${escapeHtml(fmtDate(d.site_checked_at))}): ${escapeHtml(d.site_check_detail || '')}"><i class="d" style="background:#b3261e"></i>☠ DEAD — ${escapeHtml(d.site_status)}</span>` : ''}
           ${d.discovery_source ? `<span class="ed-pill" style="border-color:#ff7a00" title="This record was borrowed from a publisher list and has not yet been judged by a harvest of its own"><i class="d" style="background:#ff7a00"></i>via ${escapeHtml(d.discovery_source)}</span>` : ''}
@@ -777,6 +794,7 @@
                save), so there is no accent flash before paintSaveState's first tick. -->
           <button type="button" class="ed-btn ed-save-clean" id="saveBtn" title="No changes to save">Saved</button>
           <button type="button" class="ed-btn" id="deepEnrichBtn" title="Deep research: Moz facts (Brand Authority, referring domains, ranking keywords) + a grounded LLM profile">🔬 Deep enrich</button>
+          ${d.candidate ? `<button type="button" class="ed-btn" id="promoteBtn" title="Make this a normal publisher record: it joins the main list and the harvest worklist. Run Deep enrich afterwards to fill in the rest.">Promote to publisher</button>` : ''}
           <button type="button" class="ed-btn danger" id="deleteBtn">Delete</button>
           <span class="ed-save-hint" id="hint"></span>
         </div>`;
@@ -836,6 +854,7 @@
       // The SEMrush deep-link is a plain stored field now — no live regeneration,
       // no coupling state. It is seeded once at create and owned by the curator.
       $('#deleteBtn').addEventListener('click', () => doDelete(d.domain));
+      $('#promoteBtn')?.addEventListener('click', () => doPromote(d.domain));
       $('#refreshTopBtn').addEventListener('click', () => doRefreshTop(d.domain));
       $('#processSelBtn')?.addEventListener('click', () => processSelected(d.domain));
       $('#queueCapBtn')?.addEventListener('click', () => captureQueue(d.domain));
@@ -1903,7 +1922,8 @@
 
     /* ----------------------------- data + actions ----------------------------- */
     async function loadDomains(){
-      const r = await fetch('/domains');
+      // 'all' = publishers AND the flagged candidates; sortedRows keeps the two apart.
+      const r = await fetch('/domains?include=all');
       if (!r.ok){ console.error('list domains failed', r.status); return; }
       const list = await r.json();
       domains = {};
@@ -1911,6 +1931,28 @@
       if (!selected){ const first = sortedRows()[0]; if (first) selected = first.domain; }
       renderList();
       renderDetail();
+    }
+
+    // Promote a flagged candidate to a normal publisher record. Only the two
+    // fields that make it a candidate change; everything else on the row stays.
+    async function doPromote(domain){
+      if (!confirmDiscard(`Promote ${domain}?`)) return;
+      const btn = $('#promoteBtn'); const hint = $('#hint');
+      if (btn){ btn.disabled = true; btn.textContent = 'Promoting…'; }
+      try {
+        const r = await fetch(`/domains/${encodeURIComponent(domain)}`, {
+          method: 'PATCH', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ candidate: 0, harvestable: 1 }),
+        });
+        if (!r.ok){ const e = await r.json().catch(() => ({})); throw new Error(e.detail || `HTTP ${r.status}`); }
+        domains[domain] = await r.json();
+        renderList(); renderDetail();
+        const h2 = $('#hint');
+        if (h2){ h2.style.color = ''; h2.textContent = 'Promoted. It is now in the main list; run Deep enrich to fill in the rest.'; }
+      } catch (e) {
+        if (btn){ btn.disabled = false; btn.textContent = 'Promote to publisher'; }
+        if (hint){ hint.style.color = 'var(--ed-warn)'; hint.textContent = `Promote failed: ${e.message || e}`; }
+      }
     }
 
     async function doSave(domain){
