@@ -13957,6 +13957,42 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-11-30 (14:15) - JOHNLANDRY.COM STAYS AT NETWORK SOLUTIONS; ITS HOME-ADDRESS RECORDS AND
+  WEB FORWARDING REMOVED.** No code change.
+  DECISION (curator): leave johnlandry.com where it is for now. It is paid to 2030-01-13, which
+  argues neither way (a transfer carries the term and adds a year); the reason to wait is that
+  the curator's Microsoft 365 mail rides on its DNS. Later, on a quiet day, move the DNS to
+  Cloudflare; the registration can follow or stay.
+  THE ZONE AS READ at Network Solutions (Domains, the domain, Advanced Tools, Advanced DNS
+  Records; address `/my-account/domain-center/dns-details?domain=johnlandry.com`), thirteen
+  records. It matched the public lookups, so this is also the inventory for a later move:
+    A      *, @, www                -> 108.20.73.154 (the home address)
+    MX     @                        -> johnlandry-com.mail.protection.outlook.com
+    TXT    @                        -> v=spf1 include:spf.protection.outlook.com -all
+    CNAME  autodiscover             -> autodiscover.outlook.com
+    CNAME  selector1._domainkey     -> selector1-johnlandry-com._domainkey.johnlandry.onmicrosoft.com
+    CNAME  selector2._domainkey     -> selector2-johnlandry-com._domainkey.johnlandry.onmicrosoft.com
+    CNAME  lyncdiscover             -> webdir.online.lync.com
+    CNAME  sip                      -> sipdir.online.lync.com
+    CNAME  msoid                    -> clientconfig.microsoftonline-p.net
+    SRV    _sip._tls                -> sipdir.online.lync.com
+    SRV    _sipfederationtls._tcp   -> sipfed.online.lync.com
+  There is no DMARC record and no Microsoft verification TXT.
+  DONE, in the curator's signed-in browser, after a yes for each step:
+    1. Web Forwarding rule deleted (johnlandry.com -> pluqs.com, 301). It had no effect while the
+       A records pointed home. Deleting it made Network Solutions REWRITE all three A records to
+       its own "under construction page" address, 205.178.189.129.
+    2. Those three A records then deleted one by one. The record list now holds only the ten
+       Microsoft 365 records.
+  VERIFIED on ns53.worldnic.com after each step: MX, SPF, autodiscover, both DKIM selectors, sip,
+  lyncdiscover, msoid and both SRV records answer as before. Mail was not touched.
+  NOT YET PUBLISHED at 14:14: the name server still answers 205.178.189.129 for the bare name
+  and www, and STILL 108.20.73.154 for the catch-all (tested mail.johnlandry.com). Network
+  Solutions says to allow up to 24 hours. CHECK NEXT SESSION that all three stop resolving; if
+  the catch-all still gives the home address, the deletion did not take. Network Solutions may
+  also put its "under construction" records back.
+  STILL TO DO there (curator): two-step sign-in on the account; after the four names in transit
+  have left, confirm Domain Lock is still on for johnlandry.com.
 * **2026-11-30 (14:00) - SQUARESPACE CLEARED; NETWORK SOLUTIONS WILL NOT HURRY ITS FOUR.** No code
   change.
   SQUARESPACE (formerly Google Domains). The curator believed bestcooksclub.com and bestcooks.club
@@ -14248,10 +14284,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-30 (14:00) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-30 (14:15) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-30 (14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-30 (14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`, head 666ec4f plus this log. BCC on MARLEY was restarted
 about 15:30 on 11-29 and runs today's code (alerts, authors, places answer on localhost:8009;
@@ -14264,7 +14300,8 @@ flip to BAILEY can be scheduled. Check the domains still in transit (14:00 entry
 `curl -s https://rdap.verisign.com/com/v1/domain/<name>` shows the registrar for the four
 Network Solutions names (leaddog.com, whatiship.com, temptalent.com, teamtalent.com), due to
 release by about 15:43 on 2026-12-04. The daily check that did this lived only in the 11-29/30
-session.
+session. Also check that johnlandry.com, www.johnlandry.com and mail.johnlandry.com no longer
+resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`.
 
 **Waiting on the curator.**
 1. THE FLIP TO BAILEY: the hour. Five steps need the curator at the keyboard (backup-drive
@@ -14280,9 +14317,9 @@ session.
    (14:00 and 13:50 entries). For the curator: check Cloudflare billing for refunds on the four
    names paid for twice; check GoDaddy billing for a qwkkr.com renewal charge, then close the
    GoDaddy account; check Squarespace billing for a leftover site or subscription. The four at
-   Network Solutions release by themselves about 12-04. johnlandry.com is on hold;
-   its DNS move needs the mail records checked line by line. Is the old "alpha" server to be
-   switched off?
+   Network Solutions release by themselves about 12-04. johnlandry.com STAYS at Network
+   Solutions for now (14:15 entry, which holds its full record list): turn on two-step sign-in
+   there, and keep its Domain Lock on. Is the old "alpha" server to be switched off?
 6. Authors: confirm or reject the six collected photos; Dimitra Khan's biography is held for one
    phrase; two Gastronomos cooks have no source. Then run the top hundred cooks?
 7. Recipe reviews: redo the appetizer chapter in the new form? Which sections stay?
