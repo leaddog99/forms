@@ -13957,6 +13957,28 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-11-30 (14:20) - JOHNLANDRY.COM ZONE BUILT AND VERIFIED ON CLOUDFLARE; NOT SWITCHED.** No
+  code change. Nothing live changed: the registry still lists ns53/ns54.worldnic.com and the
+  domain is still locked at Network Solutions.
+  The curator asked whether I could handle the whole move, mail included. Answer given: yes,
+  except entering the transfer code, any sign-in or verification code, and approving the
+  payment. Mail itself does not move (it stays at Microsoft 365); only the DNS records do.
+  BUILT: johnlandry.com added to the Cloudflare account, free plan, name servers alex.ns /
+  erin.ns. The scan found exactly the ten Microsoft 365 records of the 14:15 entry and no address
+  record. FOUR CAME IN "PROXIED" (autodiscover, lyncdiscover, msoid, sip), which would break
+  Outlook set-up and Teams; all four switched to "DNS only". All ten are DNS only. Stopped at
+  Cloudflare's "update your nameservers" page; "I updated my nameservers" NOT pressed.
+  VERIFIED: every record asked of ns53.worldnic.com and of both Cloudflare servers and compared:
+  MX (10, johnlandry-com.mail.protection.outlook.com), the SPF text, the six CNAMEs, and both
+  SRV records with priority, weight and port (100 1 443 and 100 1 5061) are identical; DMARC is
+  absent on both; no address answers on Cloudflare for the bare name, www, mail or a made-up
+  name. Zero mismatches. (The script was a scratch file; rerun the same comparison with
+  `nslookup -type=<T> <name> <server>` before switching.)
+  Network Solutions was still mid-update at 14:20: nothing for www, its holding-page address for
+  the bare name, and the home address still for mail.
+  NEXT, ONLY AT THE CURATOR'S WORD: change the name servers at Network Solutions to the Cloudflare
+  pair (reversible), test mail in and out, then days later unlock and transfer the registration
+  ($11.17; the curator enters the code). Suggested: after the four in transit land on 12-04.
 * **2026-11-30 (14:15) - JOHNLANDRY.COM STAYS AT NETWORK SOLUTIONS; ITS HOME-ADDRESS RECORDS AND
   WEB FORWARDING REMOVED.** No code change.
   DECISION (curator): leave johnlandry.com where it is for now. It is paid to 2030-01-13, which
@@ -14284,10 +14306,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-30 (14:15) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-30 (14:20) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-30 (14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-30 (14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`, head 666ec4f plus this log. BCC on MARLEY was restarted
 about 15:30 on 11-29 and runs today's code (alerts, authors, places answer on localhost:8009;
@@ -14317,9 +14339,10 @@ resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`
    (14:00 and 13:50 entries). For the curator: check Cloudflare billing for refunds on the four
    names paid for twice; check GoDaddy billing for a qwkkr.com renewal charge, then close the
    GoDaddy account; check Squarespace billing for a leftover site or subscription. The four at
-   Network Solutions release by themselves about 12-04. johnlandry.com STAYS at Network
-   Solutions for now (14:15 entry, which holds its full record list): turn on two-step sign-in
-   there, and keep its Domain Lock on. Is the old "alpha" server to be switched off?
+   Network Solutions release by themselves about 12-04. johnlandry.com is still served and
+   registered at Network Solutions, but its zone is built and verified on Cloudflare (14:20 and
+   14:15 entries): WHEN to switch its name servers? Meanwhile turn on two-step sign-in at
+   Network Solutions and keep its Domain Lock on. Is the old "alpha" server to be switched off?
 6. Authors: confirm or reject the six collected photos; Dimitra Khan's biography is held for one
    phrase; two Gastronomos cooks have no source. Then run the top hundred cooks?
 7. Recipe reviews: redo the appetizer chapter in the new form? Which sections stay?
