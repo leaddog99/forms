@@ -13957,7 +13957,7 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
-* **2026-11-30 (14:15) - SQUARESPACE CLEARED; NETWORK SOLUTIONS WILL NOT HURRY ITS FOUR.** No code
+* **2026-11-30 (14:00) - SQUARESPACE CLEARED; NETWORK SOLUTIONS WILL NOT HURRY ITS FOUR.** No code
   change.
   SQUARESPACE (formerly Google Domains). The curator believed bestcooksclub.com and bestcooks.club
   were still registered there. They are not: the registry lists Cloudflare as registrar for both
@@ -14248,10 +14248,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-30 (14:15) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-11-30 (14:00) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-30 (14:15)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-11-30 (14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`, head 666ec4f plus this log. BCC on MARLEY was restarted
 about 15:30 on 11-29 and runs today's code (alerts, authors, places answer on localhost:8009;
@@ -14260,7 +14260,7 @@ job id 3802). Parallel cap 6 on MARLEY; start BAILEY at 4. A verified backup of 
 on the network drive and holds everything through the authors table.
 
 **First thing next session.** The first unattended backup PASSED on 11-30 (13:30 entry), so the
-flip to BAILEY can be scheduled. Check the domains still in transit (14:15 entry):
+flip to BAILEY can be scheduled. Check the domains still in transit (14:00 entry):
 `curl -s https://rdap.verisign.com/com/v1/domain/<name>` shows the registrar for the four
 Network Solutions names (leaddog.com, whatiship.com, temptalent.com, teamtalent.com), due to
 release by about 15:43 on 2026-12-04. The daily check that did this lived only in the 11-29/30
@@ -14277,7 +14277,7 @@ session.
    and the other editors get it.
 5. Which Greek speciality ingredients the catalog should carry (or leave it to the DPI bridge).
 5a. DOMAINS: all nineteen GoDaddy names are at Cloudflare Registrar and Squarespace is cleared
-   (14:15 and 13:50 entries). For the curator: check Cloudflare billing for refunds on the four
+   (14:00 and 13:50 entries). For the curator: check Cloudflare billing for refunds on the four
    names paid for twice; check GoDaddy billing for a qwkkr.com renewal charge, then close the
    GoDaddy account; check Squarespace billing for a leftover site or subscription. The four at
    Network Solutions release by themselves about 12-04. johnlandry.com is on hold;
