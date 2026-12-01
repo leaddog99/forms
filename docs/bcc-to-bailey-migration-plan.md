@@ -301,6 +301,18 @@ BAILEY, with BCC still serving from SQLite throughout until the last step:
    `DB_BACKEND` back is the whole rollback for the first days, with the same
    "hand-copy anything saved since" caveat.
 
+**`dish_keywords` moves whole (the curator, 2026-12-01).** All of its rows (411,348 on 12-01,
+about 190 MB in Postgres, the largest table by rows) go across, not a dish-only subset or a
+rollup. It filters nothing today (the keyword pre-screen, `keyword_prescreen_default`, is off;
+no run has dropped a page with it); its one reader is the demand hint on `/dish-coverage` (and
+`scripts/export_dish_chapter.py`). Only about half the rows name a dish (28% of rows, 33% of
+traffic, match the library's names, queries or aliases; 48% and 53% with recipes' likely-dish
+names added), but the rest are kept on purpose: a dish added later finds its demand in rows that
+match nothing now, and the non-dish phrases are what the pre-screen would judge pages by if it
+is turned on. For step 4: `/dish-coverage` reads the whole table into Python and builds a word
+index on every request (`save_recipe_api.py`, "Keyword demand: ONE scan"); in Postgres the port
+should let the database do that match instead (a `pg_trgm` or `tsvector` index on `keyword`).
+
 ---
 
 ## 7. Embeddings: text-embedding-3-small → text-embedding-3-large (3,072 d)
