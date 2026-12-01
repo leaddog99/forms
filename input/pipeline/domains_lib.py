@@ -1065,16 +1065,24 @@ def preflight_domain(domain: str, conn: Optional[sqlite3.Connection] = None,
     url = f"https://{host}/"
     try:
         from to_markdown.fetch import fetch_with_ua_fallback, parked_reason, blocked_reason
-        try:
-            resp, _ua = fetch_with_ua_fallback(url, timeout=timeout)
-        except Exception as e1:
-            # Bare-http fallback: some old blogs never got a certificate.
+        # Fallbacks, in order, before a death verdict: the www. host (2026-12-01:
+        # delallo.com's bare name refuses the TLS handshake on its BigCommerce host,
+        # and its http:// redirects straight back to that, while www.delallo.com
+        # answers 200; _canon_host strips www., so the bare name is all we had),
+        # then bare http (some old blogs never got a certificate).
+        resp, e1 = None, None
+        for _try in (url, f"https://www.{host}/", f"http://{host}/"):
             try:
-                resp, _ua = fetch_with_ua_fallback(f"http://{host}/", timeout=timeout)
-            except Exception:
-                resp = getattr(e1, "response", None)
-                if resp is None:
-                    status, detail = "unreachable", f"{type(e1).__name__}: {str(e1)[:160]}"
+                resp, _ua = fetch_with_ua_fallback(_try, timeout=timeout)
+                url = _try
+                break
+            except Exception as e:
+                if e1 is None:
+                    e1 = e
+        if resp is None:
+            resp = getattr(e1, "response", None)
+            if resp is None:
+                status, detail = "unreachable", f"{type(e1).__name__}: {str(e1)[:160]}"
         if status == "ok" and resp is not None:
             p = parked_reason(resp)
             if p:
