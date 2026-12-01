@@ -25,7 +25,7 @@ def cmd_plan(args) -> int:
     print(plan_text(plan))
     if args.ddl:
         with open(args.ddl, "w", encoding="utf-8") as f:
-            f.write("-- functions\n" + load.FUNCTIONS_SQL + "\n")
+            f.write("-- functions\n" + load.functions_sql() + "\n")
             for s in plan.create_tables:
                 f.write(s + ";\n\n")
             for s in plan.create_indexes:

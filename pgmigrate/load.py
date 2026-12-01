@@ -14,7 +14,7 @@ from typing import Callable
 import psycopg
 
 from .sqlite_schema import Schema, Table, introspect
-from .translate import EMBED_DIM, FTS_TABLES, FUNCTIONS_SQL, FTS_SETUP_SQL, Plan, build_plan, is_embedding, q
+from .translate import EMBED_DIM, FTS_TABLES, FUNCTIONS_SQL, FTS_SETUP_SQL, Plan, build_plan, functions_sql, is_embedding, q
 
 Log = Callable[[str], None]
 
@@ -36,6 +36,15 @@ def try_vector(pg: psycopg.Connection) -> bool:
 def reset_schema(pg: psycopg.Connection) -> None:
     pg.execute("DROP SCHEMA public CASCADE")
     pg.execute("CREATE SCHEMA public")
+
+
+def extension_schema(pg: psycopg.Connection, name: str) -> str:
+    """The schema an installed extension lives in (bootstrap_pg.py: `extensions`)."""
+    row = pg.execute("SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace "
+                     "WHERE e.extname = %s", (name,)).fetchone()
+    if row is None:
+        raise RuntimeError(f"extension {name} is not installed")
+    return row[0]
 
 
 def ensure_extensions(pg: psycopg.Connection) -> bool:
@@ -141,7 +150,7 @@ def run(sqlite_path: str, dsn: str, *, drop: bool, only: set[str] | None, log: L
         preflight(src, schema, log)
 
         log("creating functions + tables ...")
-        pg.execute(FUNCTIONS_SQL)
+        pg.execute(functions_sql(extension_schema(pg, "unaccent")))
         for ddl in plan.create_tables:
             pg.execute(ddl)
 

@@ -87,6 +87,8 @@ playwright==1.51.0
 pooch==1.8.2
 propcache==0.2.1
 protobuf==7.35.1
+psycopg==3.3.9
+psycopg-binary==3.3.9
 PyAudio==0.2.14
 pycparser==2.22
 pydantic==2.10.6
@@ -143,6 +145,7 @@ threadpoolctl==3.5.0
 tokenizers==0.23.1
 tomlkit==0.13.2
 tqdm==4.67.1
+truststore==0.10.5
 typer==0.15.3
 typing_extensions==4.15.0
 tzdata==2025.2

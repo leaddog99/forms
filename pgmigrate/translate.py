@@ -147,9 +147,12 @@ $$;
 -- punctuation to ASCII + casefold). unaccent stands in for the NFKD strip; it is
 -- STABLE by declaration but constant in practice, so wrapping it IMMUTABLE is the
 -- usual idiom and lets the function sit in an index later.
+-- @UNACCENT@ is the schema the unaccent extension lives in, filled in by
+-- functions_sql(): `public` on a plain install, `extensions` where BCC's
+-- bootstrap_pg.py put it (2026-12-01, so DROP SCHEMA public cannot take it).
 CREATE OR REPLACE FUNCTION bcc_sortkey(s text) RETURNS text
 LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT lower(public.unaccent('public.unaccent',
+  SELECT lower(@UNACCENT@.unaccent('@UNACCENT@.unaccent',
            translate(s,
                      chr(8216)||chr(8217)||chr(8220)||chr(8221)||chr(8211)||chr(8212)||chr(8722)||chr(160),
                      '''''' || '""---' || ' ')))
@@ -325,3 +328,10 @@ def plan_text(plan: Plan) -> str:
     for w in plan.warnings:
         out.append("WARNING " + w)
     return "\n".join(out)
+
+
+def functions_sql(unaccent_schema: str = "extensions") -> str:
+    """FUNCTIONS_SQL with the unaccent extension's schema filled in."""
+    if not unaccent_schema.isidentifier():
+        raise ValueError(f"odd schema name {unaccent_schema!r}")
+    return FUNCTIONS_SQL.replace("@UNACCENT@", unaccent_schema)
