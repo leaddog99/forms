@@ -1,5 +1,6 @@
 ﻿# =====================================================================
-# bcc_sync_standby.ps1 — ONE-WAY incremental sync MARLEY -> a standby host.
+# bcc_sync_standby.ps1 — ONE-WAY incremental sync, live host -> its standby.
+# (MARLEY_SVR -> BAILEY until the 2026-11-30 flip; BAILEY -> MARLEY_SVR from 12-01.)
 #
 # Was bcc_sync_bailey.ps1 (2026-08-24 → 2026-10-17); parameterised when the
 # new desktop MARLEY2 arrived, so ONE script serves every standby. Keeps a
@@ -39,8 +40,14 @@ param(
 )
 
 $Standby = $Standby.ToUpper()
-$remote  = $Standby.ToLower()          # rclone remote name: bailey, marley2
-$who     = "john@$Standby"             # ssh target; the SSH key is the drill key
+$remote  = $Standby.ToLower()          # rclone remote name: bailey, marley2, marley_svr
+# ssh target per standby; the SSH key is the drill key. 2026-12-01 reverse standby
+# (BAILEY live -> MARLEY_SVR): MARLEY_SVR's account is johnlandry (profile folder
+# C:\Users\john), and only its address passes the host-key check, not its name.
+# Its sshd's sftp SUBSYSTEM exits 1 at once, so the rclone remote marley_svr runs
+# sftp-server as a command instead (rclone config: server_command).
+$logins  = @{ "MARLEY_SVR" = "johnlandry@192.168.1.196" }
+$who     = if ($logins.ContainsKey($Standby)) { $logins[$Standby] } else { "john@$Standby" }
 $rc    = "C:\Users\john\bin\rclone.exe"
 $ssh   = "C:\Windows\System32\OpenSSH\ssh.exe"   # full path: not on PATH in every shell (2026-09-08)
 $src   = "C:/Users/john/PycharmProjects/forms"

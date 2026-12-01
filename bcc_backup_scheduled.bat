@@ -77,15 +77,19 @@ setlocal enabledelayedexpansion
 REM 2026-10-21: the successor box is MARLEY2 (playbook step 6 gives it this
 REM task); it pushes to BAILEY exactly as MARLEY_SVR did. BAILEY itself and any
 REM other host still skip.
-set "BCC_PRIMARY=0"
-if /I "%COMPUTERNAME%"=="MARLEY_SVR" set "BCC_PRIMARY=1"
-if /I "%COMPUTERNAME%"=="MARLEY2" set "BCC_PRIMARY=1"
-if "%BCC_PRIMARY%"=="0" (
-  echo bailey sync skipped: running on %COMPUTERNAME% >> backup.log
+REM 2026-12-01 reverse standby: BAILEY is live since the 11-30 flip and feeds
+REM MARLEY_SVR (warm: its BCC service Manual, no tunnel, no tasks). The markers
+REM are "standby sync ..." now; backup_check.py reads those.
+set "BCC_STANDBY="
+if /I "%COMPUTERNAME%"=="BAILEY" set "BCC_STANDBY=MARLEY_SVR"
+if /I "%COMPUTERNAME%"=="MARLEY_SVR" set "BCC_STANDBY=BAILEY"
+if /I "%COMPUTERNAME%"=="MARLEY2" set "BCC_STANDBY=BAILEY"
+if "%BCC_STANDBY%"=="" (
+  echo standby sync skipped: running on %COMPUTERNAME% >> backup.log
 ) else (
   ipconfig /flushdns >nul 2>&1
-  powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\john\PycharmProjects\forms\bcc_sync_standby.ps1" -Standby BAILEY -WithDbs >> backup.log 2>&1
-  echo bailey sync exit code: !ERRORLEVEL! >> backup.log
+  powershell -NoProfile -ExecutionPolicy Bypass -File "C:\Users\john\PycharmProjects\forms\bcc_sync_standby.ps1" -Standby !BCC_STANDBY! -WithDbs >> backup.log 2>&1
+  echo standby sync exit code: !ERRORLEVEL! >> backup.log
 )
 endlocal
 REM Mirror + media + freshest training copy go OFFSITE too (2026-08-24,

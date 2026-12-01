@@ -1,6 +1,7 @@
-"""backup_check.py — did last night's backup and BAILEY sync ACTUALLY work? Email if not.
-(The sync is bcc_sync_standby.ps1 -Standby BAILEY; its "bailey sync exit code:" marker is
-written by bcc_backup_scheduled.bat.)
+"""backup_check.py — did last night's backup and standby sync ACTUALLY work? Email if not.
+(The sync is bcc_sync_standby.ps1 -Standby <the standby>; its "standby sync exit code:"
+marker is written by bcc_backup_scheduled.bat. Since 2026-12-01 BAILEY is live and feeds
+MARLEY_SVR; until the 11-30 flip MARLEY_SVR fed BAILEY.)
 
 Runs as its OWN scheduled task ("BCC Backup Check", 07:00), four hours after the 03:00
 backup, NOT as the backup's last line: on 2026-09-19 Windows killed the backup task at
@@ -18,9 +19,9 @@ backup wrote about itself:
                verifier's row-count mismatch is a note, not an alarm, when it is tiny:
                jobs writing at 03:00 made it fire on 09-13 and 09-16 (1-19 rows).
   C. the task  Task Scheduler's last result for the backup task is 0.
-  D. BAILEY    answers 200 AND serves exactly the recipe count of the snapshot it was
-               meant to load. "bailey sync exit code: 0" proves the script ended, not
-               that BAILEY has the data.
+  D. standby   answers AND serves exactly the recipe count of the snapshot it was
+               meant to load. "standby sync exit code: 0" proves the script ended, not
+               that the standby has the data.
   E. offsite   Google Drive holds a recipes_*.sql.gz from last night.
 
 Any failure -> one email via input.pipeline.alerts.alert_curator (setting `alert_email`),
@@ -48,6 +49,11 @@ ADAM = Path(r"\\Adam\tbotb\Backups\recipes-db")
 LOG = HERE / "backup.log"
 TASK = "BCC Recipes DB Backup"
 BAILEY = "https://bailey.tbotb.com"
+# The standby each live host feeds, and how to ask it for its recipe count: BAILEY through
+# its tunnel name; MARLEY_SVR (2026-12-01, warm, no tunnel) over SSH to its own port 8009.
+STANDBY_OF = {"BAILEY": "MARLEY_SVR", "MARLEY_SVR": "BAILEY", "MARLEY2": "BAILEY"}
+STANDBY_SSH = {"MARLEY_SVR": "johnlandry@192.168.1.196"}
+SEARCH = "/recipes/search?user_id=0&sort=updated_desc&limit=1&facets=0"
 RCLONE = r"C:\Users\john\bin\rclone.exe"
 CLOUD = "gdrive:BCC-Backups/recipes-db"
 MAX_AGE_H = 26
@@ -56,7 +62,7 @@ STAGES = [  # (marker in backup.log, acceptable exit codes; None = robocopy 0-7)
     ("cloud sync exit code:", {0}),
     ("project mirror exit code:", None),
     ("recipe-core mirror exit code:", None),
-    ("bailey sync exit code:", {0}),
+    ("standby sync exit code:", {0}),
     ("cloud mirror exit code:", {0}),
     ("cloud media/training exit code:", {0}),
 ]
@@ -202,8 +208,8 @@ def check_log(r: Report) -> None:
         r.ok(f"last run started {stamp}")
     for marker, okcodes in STAGES:
         hit = re.search(r"^" + re.escape(marker) + r"\s*(-?\d+)", body, re.M)
-        if marker == "bailey sync exit code:" and "bailey sync skipped" in body:
-            r.note("BAILEY sync skipped on this host")
+        if marker == "standby sync exit code:" and "standby sync skipped" in body:
+            r.note("standby sync skipped on this host")
             r.sync_skipped = True
             continue
         if not hit:
@@ -233,14 +239,14 @@ def check_log(r: Report) -> None:
     # the whole night's log was searched, so prune's "deleted 27 files, 0 failed"
     # alarmed on 2026-10-29. No heading means no sync section to judge.
     _, found, rest = body.partition("code + assets")
-    sync = rest.split("bailey sync exit code", 1)[0] if found else ""
+    sync = rest.split("standby sync exit code", 1)[0] if found else ""
     bad = [ln for ln in re.findall(
         r"(?im)^.*(?:permission denied|rename failed|FAILED|not recognized as).*$", sync)
         if not re.search(r"(?i)\b0 failed\b", ln)]          # a zero count is not a failure
     if bad:
-        r.fail(f"BAILEY sync log has {len(bad)} error line(s), e.g. {bad[0].strip()[:110]}")
+        r.fail(f"standby sync log has {len(bad)} error line(s), e.g. {bad[0].strip()[:110]}")
     elif "== sync done ==" in sync:
-        r.ok("BAILEY sync section clean, reached 'sync done'")
+        r.ok("standby sync section clean, reached 'sync done'")
 
 
 def check_task(r: Report) -> None:
@@ -262,23 +268,38 @@ def check_task(r: Report) -> None:
         r.fail(f"could not query Task Scheduler: {type(e).__name__}: {e}")
 
 
+def _standby_search(name: str) -> dict:
+    """The standby's answer to SEARCH: over SSH to its own port when it has no tunnel."""
+    if name in STANDBY_SSH:
+        ps = (f"(Invoke-WebRequest -Uri 'http://127.0.0.1:8009{SEARCH}' -UseBasicParsing "
+              f"-TimeoutSec 45).Content")
+        out = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", STANDBY_SSH[name],
+                              f'powershell -NoProfile -Command "{ps}"'],
+                             capture_output=True, text=True, timeout=90)
+        if out.returncode != 0:
+            raise RuntimeError((out.stderr or out.stdout).strip().splitlines()[-1][:160])
+        return json.loads(out.stdout)
+    with urllib.request.urlopen(f"{BAILEY}{SEARCH}", timeout=45) as resp:
+        return json.load(resp)
+
+
 def check_bailey(r: Report, snapshot_count: int | None) -> None:
+    host = __import__("socket").gethostname().upper()
+    name = STANDBY_OF.get(host, "BAILEY")
     try:
-        url = f"{BAILEY}/recipes/search?user_id=0&sort=updated_desc&limit=1&facets=0"
-        with urllib.request.urlopen(url, timeout=45) as resp:
-            d = json.load(resp)
+        d = _standby_search(name)
         total = int(d.get("total") or 0)
         newest = ((d.get("rows") or [{}])[0].get("updated_at") or "")[:19]
     except Exception as e:
-        r.fail(f"BAILEY is not answering ({BAILEY}): {type(e).__name__}: {e}")
+        r.fail(f"{name} (the standby) is not answering: {type(e).__name__}: {e}")
         return
     if snapshot_count is None:
-        r.note(f"BAILEY answers ({total:,} recipes) but there is no snapshot count to compare with")
+        r.note(f"{name} answers ({total:,} recipes) but there is no snapshot count to compare with")
     elif total == snapshot_count:
-        r.ok(f"BAILEY serves last night's snapshot exactly: {total:,} recipes (newest change {newest})")
+        r.ok(f"{name} serves last night's snapshot exactly: {total:,} recipes (newest change {newest})")
     else:
-        r.fail(f"BAILEY is NOT on last night's snapshot: it serves {total:,} recipes, "
-               f"the snapshot holds {snapshot_count:,} (BAILEY's newest change: {newest})")
+        r.fail(f"{name} is NOT on last night's snapshot: it serves {total:,} recipes, "
+               f"the snapshot holds {snapshot_count:,} ({name}'s newest change: {newest})")
 
 
 def check_cloud(r: Report) -> None:
@@ -310,7 +331,7 @@ def main() -> int:
         pass
     r = Report()
     for title, fn in (("A. ADAM backup files", lambda: check_adam(r)), ("B. last night's run", None),
-                      ("C. scheduled task", None), ("D. BAILEY", None), ("E. offsite", None)):
+                      ("C. scheduled task", None), ("D. standby", None), ("E. offsite", None)):
         r.lines.append(title)
         if fn:
             snap = fn()
