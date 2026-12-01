@@ -454,6 +454,7 @@ is either a nightly `pg_restore` on the standby host or streaming replication
 | p | **A service restarts on whatever is in its working tree.** f2n broke on today's 18:13 reboot because uncommitted work (migration 0049) loaded against its 0048 database | BCC session: before every restart on BAILEY the forms tree is on a committed revision; the state-log rule "commit before restart" | — |
 | q | **ADAM credential on BAILEY** rides on the session login (no cmdkey entry); a task with john logged off may fail silently | curator: `cmdkey /add:Adam /user:… /pass:…` as john, then the logged-off test run in §4.6 | — |
 | r | **BCC's backup at 01:30 instead of 02:00** for margin ahead of DPI's 02:30 | curator | 01:30 (recommended) or keep 02:00 |
+| s | **`/dish-coverage` reads all of `dish_keywords` on every page load** (2026-12-01): a full scan of ~412k rows into Python plus an in-memory word index rebuilt per request, about 0.9 s on BAILEY (the table's B-tree indexes on `keyword`/`traffic` cannot answer a substring match). Fine on SQLite; in the port (§6 step 4) a `pg_trgm` GIN index on `keyword` lets Postgres do the match (`keyword ILIKE '%name%'` per uncovered name, or one join) and the Python index goes. All rows move (§6 note) | BCC session, in the §6 step-4 port | none (decided: keep all rows, index in Postgres) |
 
 ---
 
