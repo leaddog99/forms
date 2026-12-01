@@ -13957,6 +13957,37 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-12-01 (13:40) - FIRST NIGHT ON BAILEY PASSED; SAVED NOTES COPIED TO BAILEY; MARLEY IS NOW THE
+  WARM STANDBY (DONE BY A SESSION ON BAILEY).** No code change in this entry. Written from the
+  11-29/30 session, still on MARLEY.
+  FIRST NIGHT. On BAILEY the 01:30 backup ended with task result 0 (mirror and both cloud steps
+  exit code 0) and the 06:00 check said "all good": snapshot sound, 19,981 master recipes, 496
+  personal, offsite dump on Google Drive. The `sync_skipped` branch of 66a4868 ran for the first
+  time ("no standby is fed from this host; nothing to compare") and passed; a843c3b has since
+  replaced it with a real standby comparison, which has NOT yet had a night. The hourly dish
+  schedule ran (09:00, result 0). Not checked: open in-app alerts; whether page screenshots now
+  succeed on BAILEY; which recipes saved 16:05-18:38 on 11-30 lack one.
+  DOMAIN TRANSFERS (09:17). leaddog.com, whatiship.com, temptalent.com, teamtalent.com: all four
+  still Network Solutions, "pending transfer". temptalent.com and teamtalent.com show the
+  Cloudflare name servers. Network Solutions sent two notices per name on 11-30 at 16:08; they
+  hold a CANCEL link only, no approve link, so nothing speeds this up and nothing in them is to
+  be clicked. They give the release as 2026-12-04 16:08 (I had estimated 15:43). Cloudflare has
+  sent "transfer initiated" for all four, no "complete" yet. The daily check job still lives
+  only in this MARLEY session.
+  SAVED NOTES. At the curator's yes (about 13:30) the notes folder was copied to BAILEY, same
+  path: `C:\Users\john\.claude\projects\C--Users-john-PycharmProjects-forms\memory\`, 163 files,
+  same total size, index file identical. No folder existed there before. BAILEY's copy is the
+  live set from now; MARLEY's will go stale. Not checked: that a session on BAILEY loads them.
+  WHAT A SESSION ON BAILEY DID TODAY (read from `git log`, not done or verified by me; it wrote
+  no state log entry): 3851b6c pre-flight tries the www. host before calling a domain dead;
+  a843c3b REVERSE STANDBY, BAILEY feeds MARLEY_SVR nightly, markers renamed "standby sync ...";
+  ceb19bd, b58edd6, 9841cd5, 47d8cc4 Postgres plan steps 1-3 on BAILEY and plan notes. The
+  commit messages are the record. Seen on MARLEY at 13:37: BCC service Running with start type
+  Manual, Cloudflared Stopped and Disabled, `recipes.db` written 09:40 today. So MARLEY is no
+  longer frozen and its 11-30 15:39 ROLLBACK COPY IS GONE; it holds this morning's verified
+  snapshot instead. MARLEY's tree was behind by five commits with three backup files modified
+  (the standby sync had copied the newer files in); they matched the pushed head exactly, so the
+  tree was fast-forwarded to 47d8cc4 before this entry.
 * **2026-11-30 (18:40) - RATE-LIMIT CHANGE LIVE ON BAILEY; SCREENSHOTS WERE FAILING THERE (NO MATCHING
   BROWSER); CODE CHANGES TO MOVE TO BAILEY.** No code change; one doc edit.
   DEPLOYED: BAILEY fast-forwarded to 858e1ed and BCC ON BAILEY restarted at about 18:37, after
@@ -14458,36 +14489,36 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-11-30 (18:40) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-12-01 (13:40) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-11-30 (18:40)", "(18:35)", "(17:45)", "(17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-12-01 (13:40)", then "2026-11-30 (18:40)", "(18:35)", "(17:45)", "(17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`. BCC WAS FLIPPED TO BAILEY on 11-30 (17:20 entry).
 BAILEY is the live machine for recipes.tbotb.com, bestcooksclub.com (and www), bestcooks.club (and
 www) and bailey.tbotb.com, all through tunnel `bestcooksclub`. "Restart BCC" = `bcc_restart.bat`
-ON BAILEY. MARLEY is frozen: BCC and Cloudflared services stopped and Disabled, its three BCC
-tasks disabled, its `recipes.db` the rollback copy of 15:39 on 11-30. This project folder on
-MARLEY no longer feeds the live app: change code on BAILEY, or commit, push and pull there.
-Last job id 3821 (on BAILEY). Parallel cap on BAILEY: 4.
+ON BAILEY. MARLEY is the WARM STANDBY since 12-01 (a843c3b, done by a session on BAILEY; 12-01
+13:40 entry): fed nightly from BAILEY, BCC service Manual, Cloudflared Disabled, its three BCC
+tasks disabled; the 11-30 rollback copy of `recipes.db` is gone. This project folder on MARLEY
+does not feed the live app and the nightly sync overwrites it: change code ON BAILEY. The saved
+notes are on BAILEY too (12-01 13:40 entry). Parallel cap on BAILEY: 4.
 
 **First thing next session.** WHICH MACHINE IS THIS SESSION ON? Code changes are to be made on
 BAILEY only (18:40 entry); if this is MARLEY, do not edit code here. Has a real harvest shown the
 403 pause and its countdown lines (18:35 entry; live since 18:37, unproven on a real site)? Do
-page screenshots work on BAILEY now (18:40 entry)? On BAILEY: did the 01:30 backup and the 06:00 check pass (no red
-alert marker; `backup.log`; the check's new "no standby is fed from this host" line), and did the
-hourly schedule run? BAILEY's tree was at GitHub's head at 17:45 on 11-30; after any commit made
-here, pull it there (17:45 entry). Then the domains still in transit (14:00 entry; all four
-still "pending transfer" at 17:45 on 11-30):
+page screenshots work on BAILEY now (18:40 entry)? On BAILEY: the first night passed (12-01 13:40
+entry); did the NEXT 01:30 backup and 06:00 check pass with the reverse standby in it (section D
+now compares MARLEY_SVR's recipe count with the snapshot; first night for that is 12-02)? Then
+the domains still in transit (14:00 entry; all four still "pending transfer" at 09:17 on 12-01):
 `curl -s https://rdap.verisign.com/com/v1/domain/<name>` shows the registrar for the four
 Network Solutions names (leaddog.com, whatiship.com, temptalent.com, teamtalent.com), due to
-release by about 15:43 on 2026-12-04. The daily check that did this lived only in the 11-29/30
-session. Also check that johnlandry.com, www.johnlandry.com and mail.johnlandry.com no longer
+release at 16:08 on 2026-12-04 by Network Solutions' own notices. The daily check that does this
+lives only in the 11-29/30 session on MARLEY. Also check that johnlandry.com, www.johnlandry.com and mail.johnlandry.com no longer
 resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`.
 
 **Waiting on the curator.**
-0a. MOVE THE WORK TO BAILEY (18:40 entry): say yes and the saved notes are copied there; then
-   open the recipes project in a session on BAILEY.
+0a. MOVE THE WORK TO BAILEY: notes copied 12-01; a session on BAILEY is already at work there.
+   That session has written no state log entry for its 12-01 commits.
 0. DOMAINS (18:35 entry): the "Flagged sites only" view holds 74 candidates to promote or leave;
    Promote has not been pressed on a real record. The nine new domains have no display names.
    liquor.com is sized 50 / 300 as an ordinary publisher: lower it or mark it not harvestable?
