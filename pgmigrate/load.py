@@ -14,7 +14,7 @@ from typing import Callable
 import psycopg
 
 from .sqlite_schema import Schema, Table, introspect
-from .translate import EMBED_DIM, FTS_TABLES, FUNCTIONS_SQL, FTS_SETUP_SQL, Plan, build_plan, functions_sql, is_embedding, q
+from .translate import EMBED_DIM, FTS_TABLES, FTS_SETUP_SQL, Plan, build_plan, functions_sql, is_embedding, q
 
 Log = Callable[[str], None]
 
