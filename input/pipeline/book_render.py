@@ -65,6 +65,8 @@ STR = {
     "read_review": "Read our review",
     "look": "A closer look",
     "show_more": lambda n: f"Show the other {n} versions",
+    "more_title": lambda n: f"{n} more versions, ranked and reviewed",
+    "more_body": "The whole ranking, and our review of every version, are for members.",
     "rank_aria": lambda r: f"Number {r} in our ranking",
     "prev": "Previous dish",
     "next": "Next dish",
@@ -119,6 +121,31 @@ def _card(r: dict, i: int) -> str:
             f'{_e(btn)}</button></div></div></article>')
 
 
+def list_html(recipes: list) -> str:
+    """The ranked cards plus "Show the other N". Also sent to a member by
+    GET /book/dishes/{name} (as `list_html`) to replace the visitor's short list."""
+    rest = max(0, len(recipes) - SHOWN_FIRST)
+    more = (f'<button type="button" class="btn more" id="showMore">{_e(STR["show_more"](rest))}</button>'
+            if rest else "")
+    return f'<div class="recs">{"".join(_card(r, i) for i, r in enumerate(recipes))}</div>{more}'
+
+
+def _haze(n: int, shown: int) -> str:
+    """What a visitor sees past the free versions: placeholder cards under a haze
+    and the way in. The placeholders hold NO data (a blur over real text would
+    still ship the text), only the next rank numbers."""
+    if n <= 0:
+        return ""
+    ghosts = "".join(
+        f'<div class="card ghost"><div class="row"><div class="rank">{shown + k + 1}</div>'
+        f'<div class="thumb"></div><div class="who-block"><i></i><i></i><i></i></div></div></div>'
+        for k in range(min(n, 2)))
+    return (f'<div class="haze" id="bk-haze"><div class="haze-cards" aria-hidden="true">{ghosts}</div>'
+            f'<div class="haze-cta"><strong>{_e(STR["more_title"](n))}</strong>'
+            f'<span>{_e(STR["more_body"])}</span>'
+            f'<a class="cta" href="{JOIN_URL}">{_e(STR["join"])}</a></div></div>')
+
+
 def render(payload: dict, *, canonical_url: str, brand: str, dish_url) -> str:
     """The whole page. `payload` is book_page.build(..., full=False) — the visitor
     cut, never the member one, because this HTML goes to everybody. `dish_url`
@@ -135,11 +162,12 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url) -> str:
         if r.get("author") and r["author"] not in cooks:
             cooks.append(r["author"])
     cook_list = ", ".join(cooks[:3])
-    meta_desc = (STR["meta"](len(recipes), name, cook_list) + (d.get("description") or ""))[:300]
+    total = payload.get("total") or len(recipes)
+    meta_desc = (STR["meta"](total, name, cook_list) + (d.get("description") or ""))[:300]
 
     chips = "".join(f'<span class="chip">{_e(c)}</span>' for c in (
         d.get("origin_region") and STR["from"](d["origin_region"]),
-        STR["versions"](len(recipes)),
+        STR["versions"](total),
         payload.get("reviewed") and STR["reviewed"](payload["reviewed"]),
     ) if c)
     story = _e(d.get("story_lead"))
@@ -155,9 +183,6 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url) -> str:
     image = (f'<img class="hero-img" src="{_e(d["image"])}" alt="{_e(name)}" width="800" height="600" '
              f'fetchpriority="high" decoding="async">' if d.get("image") else "")
 
-    rest = max(0, len(recipes) - SHOWN_FIRST)
-    more = (f'<button type="button" class="btn more" id="showMore">{_e(STR["show_more"](rest))}</button>'
-            if rest else "")
     nb = payload.get("neighbours") or {}
     nb_html = ""
     for key, label in (("prev", STR["prev"]), ("next", STR["next"])):
@@ -224,8 +249,8 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url) -> str:
   </section>
   <section aria-label="The recipes" class="recipes">
     <div class="rec-head"><h2>{_e(STR["rec_title"])}</h2><div>{_e(STR["rec_sub"])}</div></div>
-    <div class="recs">{"".join(_card(r, i) for i, r in enumerate(recipes))}</div>
-    {more}
+    <div id="bk-list">{list_html(recipes)}</div>
+    {_haze(payload.get("more_locked") or 0, len(recipes))}
   </section>
   {f'<nav class="next" aria-label="More dishes">{nb_html}</nav>' if nb_html else ""}
 </main>

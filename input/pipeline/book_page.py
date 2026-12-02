@@ -46,10 +46,15 @@ FULL_TIERS: frozenset[str] = frozenset({"premium", "admin"})
 # How many sentences of the dish story a visitor sees.
 TEASER_STORY_SENTENCES = 2
 
-# Review fields, in reading order. Only `sets_apart` is in the teaser.
+# How many of the ranked versions a visitor sees (curator 2026-12-02: "the
+# public are getting way too much"). The rest are counted, never listed.
+TEASER_RECIPES = 2
+
+# Review fields, in reading order. Our reviews are for members only (curator
+# 2026-12-02), so no review text is in the teaser, not even the one-line hook.
 REVIEW_FIELDS = ("summary", "tradition", "why_changed", "our_notes", "wobbles",
                  "best_for", "hint", "analytics", "key_tools")
-TEASER_REVIEW_FIELDS = ("sets_apart",)
+TEASER_REVIEW_FIELDS: tuple = ()
 
 
 def can_read_full(user: Optional[dict], is_staff) -> bool:
@@ -278,10 +283,16 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
                                            "bio_locked": bool(bio.get("bio_short"))})
         recipes.append(entry)
 
+    total = len(recipes)
+    reviewed = sum(1 for x in recipes if x["has_review"])
+    if not full:
+        recipes = recipes[:TEASER_RECIPES]
     return {
         "dish": out_dish,
         "recipes": recipes,
-        "reviewed": sum(1 for x in recipes if x["has_review"]),
+        "total": total,
+        "more_locked": total - len(recipes),
+        "reviewed": reviewed,
         "neighbours": _neighbours(conn, dish),
         "full": full,
     }

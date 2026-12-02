@@ -6345,6 +6345,9 @@ def book_dish_page(name: str, request: Request, view: str = ""):
         "staff": staff,
         "can_read_full": book_page.can_read_full(user, auth_lib.is_staff),
     }
+    if full:   # the whole ranked list, drawn by the same template as the page's
+        from input.pipeline import book_render
+        payload["list_html"] = book_render.list_html(payload["recipes"])
     return payload
 
 

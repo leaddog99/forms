@@ -51,7 +51,7 @@
 
   // ---- opening a review in place
   function reviewHtml(r) {
-    const n = data.recipes.length, v = r.review;
+    const n = data.total || data.recipes.length, v = r.review;
     const go = r.source_url ? `<a class="go" href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(STR.getAt(r.site))}${LAUNCH}</a>` : '';
     const shot = r.page_image ? `<div class="shot-wide"><a class="page-shot" href="${esc(r.source_url)}" target="_blank" rel="noopener" aria-label="${esc(STR.getAt(r.site))}"><img src="${esc(r.page_image)}" alt="" width="800" height="427" loading="lazy" decoding="async"></a><div class="caption">${esc(STR.pageCaption)}${LAUNCH}</div></div>` : '';
     const nums = `<div class="nums">${r.rating && r.rating.value ? `<div><b>${r.rating.value.toFixed(1)}</b> ${esc(STR.of5)}<div>${esc(STR.readersRatings(r.rating.count))}</div></div>` : ''}<div><b>${esc(STR.rankOf(r.rank, n))}</b><div>${esc(STR.ourRank)}</div></div></div>`;
@@ -82,17 +82,19 @@
     btn.textContent = open ? STR.closeReview : (r.has_review ? STR.readReview : STR.look);
   }
 
-  document.querySelector('.recs')?.addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-toggle]');
+  // Delegated on the page: a member's upgrade replaces the whole list.
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('#showMore')) {
+      document.querySelectorAll('.card.extra[hidden]').forEach(c => c.hidden = false);
+      e.target.closest('#showMore').remove();
+      return;
+    }
+    const btn = e.target.closest('.recs [data-toggle]');
     if (!btn) return;
     const card = btn.closest('.card');
     const willOpen = !card.classList.contains('open');
     document.querySelectorAll('.card.open').forEach(c => setOpen(c, false));
     if (willOpen) { setOpen(card, true); card.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
-  });
-  document.getElementById('showMore')?.addEventListener('click', (e) => {
-    document.querySelectorAll('.card.extra[hidden]').forEach(c => c.hidden = false);
-    e.target.remove();
   });
   // A link to #v<rank> (e.g. from search) shows and opens that version, on load
   // and when the hash changes on an already-open page.
@@ -120,6 +122,9 @@
     const col = (label, items) => items.length ? `<div><div class="label">${esc(label)}</div>${items.map(t => `<div>${esc(t)}</div>`).join('')}</div>` : '';
     if (notes) notes.innerHTML = col(STR.turnsOn, d.turns_on) + col(STR.tips, d.tips) + col(STR.goesWrong, d.goes_wrong);
     data = full;
+    // The visitor's list is the first few only; a member gets every version.
+    const list = document.getElementById('bk-list');
+    if (list && full.list_html) { list.innerHTML = full.list_html; document.getElementById('bk-haze')?.remove(); openFromHash(); }
     document.querySelectorAll('.card.open').forEach(c => setOpen(c, true));   // redraw an open one
   }
   function staffBar(viewer) {
