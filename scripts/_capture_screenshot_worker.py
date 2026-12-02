@@ -89,6 +89,12 @@ _CONSENT_CONTAINERS = (
     "#onetrust-consent-sdk", "#onetrust-banner-sdk", "#CybotCookiebotDialog",
     ".fc-consent-root", ".qc-cmp2-container", "#didomi-host", "#usercentrics-root",
     "#truste-consent-track", ".cmp-container", "#cmpbox", "#cmpbox2",
+    # Ad slots: in a headless capture they are reserved boxes that never fill,
+    # so the page photographs as a blank band above the recipe (BBC Good Food,
+    # 2026-12-02). Removing them lets the recipe rise into the frame.
+    "[id^='div-gpt-ad']", "[id^='google_ads']", "ins.adsbygoogle", "[data-ad-slot]",
+    "[class*='ad-slot']", "[id*='ad-slot']", "[class*='leaderboard']", "[class*='ad-container']",
+    "[class*='advert']", "[id*='advert']", "[data-ad]", "[data-testid*='ad-slot']",
 )
 
 
