@@ -13957,6 +13957,28 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-12-02 (17:08) - THE BOOK PAGE, SHAPED WITH THE CURATOR ON THE LIVE SITE. ALL LIVE.**
+  A long afternoon of look-and-adjust on /book/moussaka, each step screenshotted live.
+  WHAT A VISITOR GETS NOW (book_page.TEASER_* constants hold every cut):
+  the top 2 versions (TEASER_RECIPES); the next 2 as card face only under a gradient overlay
+  (TEASER_HAZED; no link, no review; readable in page source - the curator's trade); the
+  rest counted, never listed, with Join below. The first reviewed version's WHOLE review is
+  free "for now" (TEASER_SAMPLE_FULL=True; False = opening + hazed outline). Every card has a
+  two-line opening: our summary where reviewed (2 sentences if members-only), else the
+  publisher's description; "more..." opens the review / goes to Join / goes to the publisher.
+  LIST LAYOUT (wide screens): rank top-left small, page screenshot 318x170 full card height,
+  summary spanning under the grade (CSS grid, who-block display:contents). Clicking the
+  screenshot opens the review in place; the review's big screenshot links out. Reviews grow
+  open over 900 ms, fold in 450 ms.
+  PLUMBING: /book/media/<key> serves our S3 pictures from our origin (input/pipeline/
+  book_media.py, disk copy under cache/book_media/, keys only - not a proxy); book.css/js
+  versions come from file mtimes (Cloudflare had served a stale book.css under an unchanged
+  ?v=). Capture worker now dismisses consent banners, removes big pinned overlays and
+  unfilled ad slots; all 14 Moussaka pages recaptured clean (Guardian was a privacy sheet,
+  BBC Good Food a blank ad band).
+  OPEN: members' upgrade (full list via list_html) never checked in a browser - needs a
+  signed-in look; no subscribe flow (JOIN_URL "/"); click capture to instrument before public
+  (memory project_recipe_activity_engagement); book not on the public host gate yet.
 * **2026-12-02 (14:23) - THE TEASER IS SERVER-RENDERED: GET /book/<slug>. NEEDS A BCC RESTART.**
   Curator: "do the teaser". `input/pipeline/book_render.py` draws the whole page (hero, notes,
   ranked cards, prev/next) from the VISITOR cut, with title, meta description (dish + count +
