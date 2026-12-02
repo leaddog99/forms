@@ -27,7 +27,7 @@ from html import escape
 from typing import Optional
 
 SHOWN_FIRST = 5          # cards drawn open to view before "Show the other N"
-ASSET_V = "20261202d"    # cache-bust for book.css / book.js; bump when they change
+ASSET_V = "20261202e"    # cache-bust for book.css / book.js; bump when they change
 
 _LAUNCH = ('<svg class="launch" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
            'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5H3v9.5h9.5V9.5"/>'
@@ -97,7 +97,7 @@ def _card(r: dict, i: int) -> str:
     if r.get("page_image"):
         thumb = (f'<a class="thumb-link" href="{_e(r.get("source_url"))}" target="_blank" rel="noopener" '
                  f'tabindex="-1" aria-hidden="true"><img class="thumb" src="{_e(r["page_image"])}" alt="" '
-                 f'width="168" height="112" loading="lazy" decoding="async"></a>')
+                 f'width="800" height="427" loading="lazy" decoding="async"></a>')
     hook = f'<div class="hook">{_e(r["sets_apart"])}</div>' if r.get("sets_apart") else ""
     btn = STR["read_review"] if r.get("has_review") else STR["look"]
     extra = ' extra" hidden' if i >= SHOWN_FIRST else '"'

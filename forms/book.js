@@ -53,7 +53,7 @@
   function reviewHtml(r) {
     const n = data.recipes.length, v = r.review;
     const go = r.source_url ? `<a class="go" href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(STR.getAt(r.site))}${LAUNCH}</a>` : '';
-    const shot = r.page_image ? `<a class="page-shot" href="${esc(r.source_url)}" target="_blank" rel="noopener" aria-label="${esc(STR.getAt(r.site))}"><img src="${esc(r.page_image)}" alt="" width="400" height="500" loading="lazy" decoding="async"></a><div class="caption">${esc(STR.pageCaption)}${LAUNCH}</div>` : '';
+    const shot = r.page_image ? `<a class="page-shot" href="${esc(r.source_url)}" target="_blank" rel="noopener" aria-label="${esc(STR.getAt(r.site))}"><img src="${esc(r.page_image)}" alt="" width="800" height="427" loading="lazy" decoding="async"></a><div class="caption">${esc(STR.pageCaption)}${LAUNCH}</div>` : '';
     const nums = `<div class="nums">${r.rating && r.rating.value ? `<div><b>${r.rating.value.toFixed(1)}</b> ${esc(STR.of5)}<div>${esc(STR.readersRatings(r.rating.count))}</div></div>` : ''}<div><b>${esc(STR.rankOf(r.rank, n))}</b><div>${esc(STR.ourRank)}</div></div></div>`;
     if (!v) {
       const parts = (r.review_locked || []).map(k => STR.sections[k]).filter(Boolean);
