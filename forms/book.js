@@ -27,6 +27,8 @@
     rankOf: (r, n) => `${ordinal(r)} of ${n}`,
     readersRatings: (n) => n ? `${n.toLocaleString()} readers’ ratings` : 'readers’ rating',
     lockedTitle: 'Our full review is for members.',
+    sampleTitle: 'The rest of this review is for members.',
+    sampleBody: 'Every version is reviewed like this one: how it sits against the tradition, where it wobbles, who it suits, and the cook’s tip.',
     lockedHas: (parts) => `It covers ${parts}.`,
     noReview: 'We have not written our review of this version yet.',
     join: 'Join Best Cooks Club',
@@ -55,6 +57,7 @@
     const go = r.source_url ? `<a class="go" href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(STR.getAt(r.site))}${LAUNCH}</a>` : '';
     const shot = r.page_image ? `<div class="shot-wide"><a class="page-shot" href="${esc(r.source_url)}" target="_blank" rel="noopener" aria-label="${esc(STR.getAt(r.site))}"><img src="${esc(r.page_image)}" alt="" width="800" height="427" loading="lazy" decoding="async"></a><div class="caption">${esc(STR.pageCaption)}${LAUNCH}</div></div>` : '';
     const nums = `<div class="nums">${r.rating && r.rating.value ? `<div><b>${r.rating.value.toFixed(1)}</b> ${esc(STR.of5)}<div>${esc(STR.readersRatings(r.rating.count))}</div></div>` : ''}<div><b>${esc(STR.rankOf(r.rank, n))}</b><div>${esc(STR.ourRank)}</div></div></div>`;
+    if (!v && r.review_preview) return sampleHtml(r, go, shot, nums);
     if (!v) {
       const parts = (r.review_locked || []).map(k => STR.sections[k]).filter(Boolean);
       const body = r.has_review
@@ -71,6 +74,19 @@
       ${sec(STR.tradition, v.tradition, v.why_changed ? `<p class="guess">${esc(STR.guess)} ${esc(v.why_changed)}</p>` : '')}
       ${sec(STR.wobbles, v.wobbles)}<div class="pair">${sec(STR.bestFor, v.best_for)}${sec(STR.tip, v.hint)}</div><div>${go}</div></div>
       <aside class="review-side"><div class="box"><div class="label">${esc(STR.analytics)}</div>${nums}${v.analytics ? `<p style="margin:0">${esc(v.analytics)}</p>` : ''}</div>${tools}</aside></div>`;
+  }
+
+  // A visitor's one sample: our opening sentences, then the review's real
+  // shape under a haze. The hazed sections are placeholders; their text was
+  // never sent (book_page.TEASER_PREVIEW_SENTENCES).
+  function sampleHtml(r, go, shot, nums) {
+    const ghost = (label, w) => `<div><div class="label">${esc(label)}</div><i style="width:${w[0]}%"></i><i style="width:${w[1]}%"></i><i style="width:${w[2]}%"></i></div>`;
+    const sections = ghost(STR.tradition, [96, 88, 70]) + ghost(STR.wobbles, [92, 60, 0])
+      + `<div class="pair">${ghost(STR.bestFor, [90, 75, 0])}${ghost(STR.tip, [94, 66, 0])}</div>`;
+    return `<div class="review">${shot}<div class="review-main"><p class="summary">${esc(r.review_preview.lead)}</p>
+      <div class="haze sample"><div class="haze-cards" aria-hidden="true">${sections}</div>
+      <div class="haze-cta"><strong>${esc(STR.sampleTitle)}</strong><span>${esc(STR.sampleBody)}</span><a class="cta" href="${JOIN_URL}">${esc(STR.join)}</a></div></div>
+      <div>${go}</div></div><aside class="review-side"><div class="box"><div class="label">${esc(STR.analytics)}</div>${nums}</div></aside></div>`;
   }
 
   function setOpen(card, open) {

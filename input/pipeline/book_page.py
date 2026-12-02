@@ -55,6 +55,11 @@ TEASER_RECIPES = 2
 REVIEW_FIELDS = ("summary", "tradition", "why_changed", "our_notes", "wobbles",
                  "best_for", "hint", "analytics", "key_tools")
 TEASER_REVIEW_FIELDS: tuple = ()
+# ...except ONE sample (curator 2026-12-02): the first reviewed version a visitor
+# can see opens a representative review - the opening sentences of our summary,
+# then the rest hazed. The hazed part is drawn from placeholders in the browser;
+# its text is never sent.
+TEASER_PREVIEW_SENTENCES = 2
 
 
 def can_read_full(user: Optional[dict], is_staff) -> bool:
@@ -244,6 +249,7 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
     index = chefs_lib.author_index(conn)
     domain_cache: dict = {}
     recipes = []
+    sample_given = False
     for r in ranked:
         url_norm, d = rows.get(r["id"], (None, {}))
         src = d.get("_source") or {}
@@ -274,6 +280,11 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
             else:
                 # Say WHAT is locked (which sections exist), never what they say.
                 entry["review_locked"] = [f for f in REVIEW_FIELDS if rv.get(f)]
+                if not sample_given and len(recipes) < TEASER_RECIPES:
+                    lead, _ = _sentences(rv.get("summary") or "", TEASER_PREVIEW_SENTENCES)
+                    if lead:
+                        entry["review_preview"] = {"lead": lead}
+                        sample_given = True
         chef = chefs_lib.chef_for_author(conn, author, index) if author else None
         if chef:
             bio = chefs_lib.shown_bio(chef)
