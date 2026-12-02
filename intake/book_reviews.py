@@ -23,14 +23,22 @@ How one dish is reviewed:
      recipe text does not support.
   2. GUARDS (code). An entry containing a number or a counted amount ("two eggs",
      "a cup of"), one over its word limit, or one claiming to be "the only" version
-     fails without asking a model.
+     fails without asking a model. Such a fault sits in ONE field, so that field
+     alone is sent to be mended (`repair_entries`: no recipes, a few hundred
+     tokens) before the check, instead of costing a full rewrite.
   3. CHECK. A SEPARATE model call reads each entry against its recipe and looks for
      five faults: a statement the recipe does not support; a summary that follows
      the method in order; a "sets it apart" claim that is untrue, widely shared or
      repeated by another entry; a "best for" that contradicts the recipe; a hint
      whose advice or reasoning the recipe does not itself give. A second opinion, like the video method check.
-  4. One REWRITE of the entries that failed, with the checker's notes; then checked
-     again. An entry that still fails is stored as `needs_review` and is not shown.
+  4. REWRITE the entries that failed, with the checker's notes and the earlier
+     entry; a fault named for one field takes only that field from the rewrite
+     (`_merge_rewrite`). Checked again, up to `_REWRITES` rounds. An entry that
+     still fails is stored as `needs_review` and is not shown.
+
+Cost (2026-12-02): the dish, reference and every recipe (~23k tokens) open every
+write and check prompt, marked for the prompt cache; calls get a 5-minute limit
+and one retry. Moussaka, 9 entries: $1.11 for 2 passes before, $0.78 for 9 after.
 
 Stored in `recipe_reviews`, keyed by dish + the recipe's normalised address, NOT on
 the recipe row: a dish refresh deletes and re-creates its recipe rows, and a review
@@ -349,6 +357,100 @@ def style_fault(entry: dict) -> Optional[str]:
     return None
 
 
+def _style_field(entry: dict) -> Optional[str]:
+    for f, limit in WORD_LIMITS.items():
+        if len((entry.get(f) or "").split()) > limit:
+            return f
+    return None
+
+
+def guard_fault(entry: dict, recipe: dict) -> Optional[tuple]:
+    """The first fault the CODE guards find -> (field, kind, note), or None.
+    kind is 'leak' (a number or amount) or 'style' (over a word ceiling)."""
+    names = (recipe.get("author"), recipe.get("site"), recipe.get("title"), recipe.get("host"))
+    for f in FIELDS:
+        if f not in NUMBERS_OK:
+            why = leak(entry.get(f) or "", names)
+            if why:
+                return f, "leak", f"it states {why}; entries carry no numbers or amounts"
+    for k in _tools(entry):
+        why = leak(k.get("why") or "", names)
+        if why:
+            return "key_tools", "leak", f"it states {why}; entries carry no numbers or amounts"
+    why = style_fault(entry)
+    if why:
+        return _style_field(entry), "style", why
+    return None
+
+
+# ------------------------------------------------------------- guard repairs
+# A number or an over-long field is a fault in ONE sentence, found by code. It used
+# to cost a full rewrite (every recipe re-sent, ~23k tokens) and a recheck, and the
+# rewrite often broke something else (2026-12-02 Moussaka: four of four entries
+# failed again). Now the one field is sent, alone, to be mended; the code guard then
+# judges the result. Nothing about the recipe is needed to drop a figure or to cut
+# a paragraph down.
+
+_REPAIR_TOOL = {"name": "report_repairs", "description": "The mended fields.",
+                "input_schema": {"type": "object", "properties": {"repairs": {"type": "array", "items": {
+                    "type": "object", "properties": {
+                        "number": {"type": "integer"},
+                        "text": {"type": "string", "description": "The field rewritten."}},
+                    "required": ["number", "text"]}}}, "required": ["repairs"]}}
+_REPAIR_SYSTEM = (
+    "You mend single fields of cookbook review entries. Each comes with the fault code found in it. Rewrite "
+    "ONLY that field, keeping its meaning, its facts and its voice, and change as little as you can.\n"
+    "- A number or amount fault: the entry may not give any count, quantity, time, temperature or size, "
+    "written in digits or in words ('three eggplants', 'two hours', 'a cup of'). Replace each with a loose "
+    "word ('several eggplants', 'a long simmer', 'some') or drop it. Do not add any other figure.\n"
+    "- A length fault: say the same thing in about half the words. Keep the facts; drop repetition and "
+    "padding.\n"
+    "Never add a claim the field did not make.")
+_REPAIR_ROUNDS = 2
+
+
+def repair_entries(entries: dict, recipes: list[dict], *, create: Callable[..., Any],
+                   log: Callable[[str], None] = print) -> dict:
+    """Mend in place the entries whose only trouble is a code-guard fault. -> the
+    {number: (field, kind)} faults met, for the log. A leaking 'what you may need'
+    reason drops that item instead (the list is optional)."""
+    met = {}
+    for _ in range(_REPAIR_ROUNDS):
+        todo = {}
+        for n, e in entries.items():
+            g = guard_fault(e, recipes[n - 1])
+            if not g:
+                continue
+            met.setdefault(n, (g[0], g[1]))
+            if g[0] == "key_tools":
+                names = tuple(recipes[n - 1].get(k) for k in ("author", "site", "title", "host"))
+                e["key_tools"] = json.dumps([k for k in _tools(e) if not leak(k.get("why") or "", names)],
+                                            ensure_ascii=False)
+                continue
+            todo[n] = g
+        if not todo:
+            break
+        user = "\n\n".join(f"ENTRY {n}, FIELD '{f}', FAULT: {note}\nTEXT: {entries[n][f]}"
+                           for n, (f, _, note) in sorted(todo.items()))
+        try:
+            data = _call(create, operation="book_review_repair", model=WRITE_MODEL, max_tokens=4000,
+                         system=_REPAIR_SYSTEM, tools=[_REPAIR_TOOL],
+                         tool_choice={"type": "tool", "name": "report_repairs"},
+                         messages=[{"role": "user", "content": user}])
+        except Exception as e:                   # noqa: BLE001 - unmended entries go on to fail the guard
+            log(f"[BOOK-REVIEW] repair call failed: {type(e).__name__}: {str(e)[:160]}")
+            break
+        for r in data.get("repairs") or []:
+            try:
+                n = int(r.get("number"))
+            except Exception:
+                continue
+            text = str(r.get("text") or "").strip()
+            if n in todo and text:
+                entries[n][todo[n][0]] = text
+    return met
+
+
 # --------------------------------------------------------------------- writing
 
 _ENTRY = {"type": "object", "properties": {
@@ -385,8 +487,10 @@ _WRITE_SYSTEM = (
     "THE FACTS ARE THE GATE. These are hard rules:\n"
     "1. Our own words. Never lift a phrase from the recipe.\n"
     "2. No numbers and no amounts from the recipe: no quantities, counts, temperatures, times, pan sizes or "
-    "yields. A loose word ('a little', 'generous', 'long') is fine. (The analytics field quotes OUR figures; "
-    "that is the only place a number appears.)\n"
+    "yields. That includes numbers written as WORDS: not 'three eggplants', 'two hours', 'four layers', 'a cup "
+    "of'. Code checks every field for these and rejects the entry. A loose word ('several', 'a little', "
+    "'generous', 'long', 'slow') is fine. (The analytics field quotes OUR figures; that is the only place a "
+    "number appears.)\n"
     "3. Not the method. Do not follow the cooking from stage to stage; a reader must not be able to cook from "
     "the entry. Describe the version through its choices.\n"
     "4. Every statement about the recipe must be borne out by its text: which ingredient goes into which "
@@ -438,13 +542,41 @@ _WRITE_SYSTEM = (
     "- hint: the cook's own tip, a warning or note the recipe itself gives, passed on in our words. A short "
     "reason is fine when it is plain good cooking sense or the recipe gives it. Empty if the recipe gives no tip.\n\n"
     "FORM IS GUIDANCE. Write full sentences in plain, specific, confident prose, at the natural length for what "
-    "there is to say; do not pad a plain recipe or cram a rich one. No hype (best, ultimate, perfect, "
+    "there is to say; do not pad a plain recipe or cram a rich one. Hard ceilings, checked in code: no field "
+    "over 100 words, best_for under 30, sets_apart and why_changed under 60. No hype (best, ultimate, perfect, "
     "delicious). No exclamation marks.")
 
 
+# A write for five entries runs well over a minute; the gateway's 2-minute default
+# timed one out on 2026-12-02 and its five entries were lost (Moussaka). Calls get a
+# longer limit and ONE retry on a timeout, a dropped connection, a 429 or a 5xx.
+_TIMEOUT = 300.0
+_RETRYABLE = ("APITimeoutError", "APIConnectionError", "RateLimitError", "InternalServerError", "OverloadedError")
+
+
+def _retryable(e: Exception) -> bool:
+    code = getattr(e, "status_code", None)
+    return type(e).__name__ in _RETRYABLE or (isinstance(code, int) and (code == 429 or code >= 500))
+
+
 def _call(create, **kw):
-    resp = create(**kw)
+    for attempt in (1, 2):
+        try:
+            resp = create(timeout=_TIMEOUT, **kw)
+            break
+        except Exception as e:                   # noqa: BLE001
+            if attempt == 2 or not _retryable(e):
+                raise
     return next((b.input for b in resp.content if getattr(b, "type", None) == "tool_use"), None) or {}
+
+
+def _content(shared: str, rest: str) -> list[dict]:
+    """The user turn as two blocks: the SHARED part (dish, reference, every recipe:
+    identical in every call of one kind for one dish) marked for the prompt cache,
+    then the part that changes per call. Cached input bills at a tenth after the
+    first call writes it (2026-12-02: every call re-sent ~23k identical tokens)."""
+    return [{"type": "text", "text": shared, "cache_control": {"type": "ephemeral"}},
+            {"type": "text", "text": rest}]
 
 
 def _own_tools(recipe: dict, picked, catalog: Optional[dict] = None) -> list[dict]:
@@ -485,21 +617,32 @@ def _tools(entry: dict) -> list[dict]:
 
 def write_entries(dish_label: str, about: str, recipes: list[dict], *, create: Callable[..., Any],
                   redo: Optional[dict] = None, log: Callable[[str], None] = print,
-                  catalog: Optional[dict] = None) -> dict:
+                  catalog: Optional[dict] = None, earlier: Optional[dict] = None) -> dict:
     """-> {number: {summary, sets_apart, best_for, hint}}. `redo` = {number: note}
-    asks for only those entries again, with why each failed."""
-    user = (f"DISH: {dish_label}\n\nREFERENCE FOR THE DISH\n{about or '(nothing held)'}\n\nTHE RECIPES\n\n"
-            + "\n\n".join(_recipe_block(i, r) for i, r in enumerate(recipes, 1)))
+    asks for only those entries again, with why each failed. `earlier` = {number:
+    entry}: the failed entry itself, shown so a rewrite EDITS it (fix the named
+    fault, keep the rest) instead of writing a fresh one that fails somewhere new
+    (2026-12-02: every Moussaka entry went two full rewrite rounds)."""
+    shared = (f"DISH: {dish_label}\n\nREFERENCE FOR THE DISH\n{about or '(nothing held)'}\n\nTHE RECIPES\n\n"
+              + "\n\n".join(_recipe_block(i, r) for i, r in enumerate(recipes, 1)))
+    kw = dict(model=WRITE_MODEL, system=_WRITE_SYSTEM, tools=[_WRITE_TOOL],
+              tool_choice={"type": "tool", "name": "report_entries"})
+    rest = "Write one entry for every recipe."
     if redo:
-        user += ("\n\nWRITE ENTRIES ONLY FOR THESE RECIPES (the others are shown so you can compare). The note "
-                 "beside each says why it is asked for; where it names a fault, fix exactly that and keep every "
-                 "rule:\n"
-                 + "\n".join(f"- RECIPE {n}: {why}" for n, why in sorted(redo.items())))
+        rest = ("WRITE ENTRIES ONLY FOR THESE RECIPES (the others are shown so you can compare). The note "
+                "beside each says why it is asked for; where it names a fault, fix exactly that and keep every "
+                "rule:\n"
+                + "\n".join(f"- RECIPE {n}: {why}" for n, why in sorted(redo.items())))
+        shown = {n: e for n, e in (earlier or {}).items() if n in redo}
+        if shown:
+            rest += ("\n\nYOUR EARLIER ENTRIES for those recipes. Change ONLY what the note faults; copy every "
+                     "other field back word for word:\n\n"
+                     + "\n\n".join(f"EARLIER ENTRY FOR RECIPE {n}\n"
+                                   + "\n".join(f"{f}: {e.get(f) or ''}" for f in FIELDS)
+                                   + f"\nkey_tools: {e.get('key_tools') or '[]'}" for n, e in sorted(shown.items())))
     try:
-        data = _call(create, operation="book_review_write", model=WRITE_MODEL, max_tokens=14000,
-                     system=_WRITE_SYSTEM, tools=[_WRITE_TOOL],
-                     tool_choice={"type": "tool", "name": "report_entries"},
-                     messages=[{"role": "user", "content": user}])
+        data = _call(create, operation="book_review_write", max_tokens=14000,
+                     messages=[{"role": "user", "content": _content(shared, rest)}], **kw)
     except Exception as e:                       # noqa: BLE001 - a failed call writes nothing
         log(f"[BOOK-REVIEW] write call failed for {dish_label!r}: {type(e).__name__}: {str(e)[:160]}")
         return {}
@@ -591,26 +734,22 @@ def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create
                   reference: str = "") -> dict:
     """-> {number: {ok, failed: [...], note}} for each entry given. The leak guard
     runs first, in code; an entry that leaks is failed without asking the model.
-    A check that could not be run fails the entry: an unchecked review is not shown."""
+    A check that could not be run fails the entry: an unchecked review is not shown.
+    Every recipe stays in the prompt (a sets-apart claim is judged against all of
+    them); it is the cached part, so it costs a tenth after the first call."""
+    shared = (f"DISH: {dish_label}\n\nREFERENCE FOR THE DISH\n{reference or '(nothing held)'}\n\nTHE RECIPES:\n\n"
+              + "\n\n".join(_recipe_block(i, r) for i, r in enumerate(recipes, 1)))
+    kw = dict(model=CHECK_MODEL, system=_CHECK_SYSTEM, tools=[_CHECK_TOOL],
+              tool_choice={"type": "tool", "name": "report_checks"})
     out = {}
     for n, e in entries.items():
-        r = recipes[n - 1]
-        names = (r.get("author"), r.get("site"), r.get("title"), r.get("host"))
-        why = next((w for w in (leak(x, names) for x in [e[f] for f in FIELDS if f not in NUMBERS_OK]
-                                               + [k["why"] for k in _tools(e)]) if w),
-                   None)
-        if why:
-            out[n] = {"ok": False, "failed": ["leak"], "note": f"it states {why}; entries carry no numbers or amounts"}
-            continue
-        why = style_fault(e)
-        if why:
-            out[n] = {"ok": False, "failed": ["style"], "note": why}
+        g = guard_fault(e, recipes[n - 1])
+        if g:
+            out[n] = {"ok": False, "failed": [g[1]], "note": g[2]}
     ask = [n for n in entries if n not in out]
     if not ask:
         return out
-    user = (f"DISH: {dish_label}\n\nREFERENCE FOR THE DISH\n{reference or '(nothing held)'}\n\nTHE RECIPES:\n\n"
-            + "\n\n".join(_recipe_block(i, r) for i, r in enumerate(recipes, 1))
-            + "\n\nALL SETS-APART CLAIMS (every entry for this dish, for spotting repeats):\n"
+    user = ("ALL SETS-APART CLAIMS (every entry for this dish, for spotting repeats):\n"
             + "\n".join(f"- recipe {n}: {c}" for n, c in sorted((all_claims or {k: v["sets_apart"] for k, v in entries.items()}).items()))
             + "\n\nTHE ENTRIES TO CHECK:\n\n"
             + "\n\n".join(
@@ -623,10 +762,8 @@ def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create
                 f"sets apart: {entries[n]['sets_apart']}\n"
                 f"best for: {entries[n]['best_for']}\nhint: {entries[n]['hint'] or '(none)'}" for n in sorted(ask)))
     try:
-        data = _call(create, operation="book_review_check", model=CHECK_MODEL, max_tokens=16000,
-                     system=_CHECK_SYSTEM, tools=[_CHECK_TOOL],
-                     tool_choice={"type": "tool", "name": "report_checks"},
-                     messages=[{"role": "user", "content": user}])
+        data = _call(create, operation="book_review_check", max_tokens=16000,
+                     messages=[{"role": "user", "content": _content(shared, user)}], **kw)
     except Exception as e:                       # noqa: BLE001
         log(f"[BOOK-REVIEW] check call failed for {dish_label!r}: {type(e).__name__}: {str(e)[:160]}")
         data = {}
@@ -648,9 +785,28 @@ def check_entries(dish_label: str, recipes: list[dict], entries: dict, *, create
 
 # -------------------------------------------------------------------- one dish
 
+# The check flags that name ONE field. A rewrite for one of these takes only that
+# field from the new entry; every other field keeps its checked wording, so a fix
+# cannot break what already passed. A fault not listed here (a wrong statement, a
+# method walk-through, a code-guard fault) may sit anywhere: the whole entry is taken.
+FAULT_FIELDS = {"tradition_wrong": ("tradition",), "guess_stated_as_fact": ("why_changed",),
+                "notes_wrong": ("our_notes",), "wobble_wrong": ("wobbles",), "analytics_wrong": ("analytics",),
+                "tool_wrong": ("key_tools",), "apart_claim_false": ("sets_apart",),
+                "best_for_wrong": ("best_for",), "hint_wrong": ("hint",)}
+
+
+def _merge_rewrite(old: dict, new: dict, failed: list) -> dict:
+    if not failed or any(k not in FAULT_FIELDS for k in failed):
+        return new
+    take = {f for k in failed for f in FAULT_FIELDS[k]}
+    return {f: (new.get(f) if f in take else old.get(f)) for f in STORED}
+
+
 def _in_chunks(numbers, fn) -> dict:
     """Run `fn(chunk_of_numbers) -> dict` over the numbers a few at a time, in
-    parallel, and merge the results."""
+    parallel, and merge the results. Parallel calls each write the prompt cache
+    (a warm-up call cannot help: the API refuses max_tokens=0 with a forced tool,
+    and the tool choice is part of the cached prefix); every later call reads it."""
     import concurrent.futures as cf
     nums = sorted(numbers)
     chunks = [nums[i:i + _CHUNK] for i in range(0, len(nums), _CHUNK)]
@@ -696,15 +852,30 @@ def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False, onl
     # the entries in `todo` are written.
     about = dish_reference(conn, dish) or (about or "")
     catalog = catalog_classes(conn) or None
-    def _write(nums, notes=None):
+    def _write(nums, notes=None, earlier=None):
         if len(nums) == len(recipes) and not notes:
             got = write_entries(label, about, recipes, create=create, log=log, catalog=catalog)
         else:
             got = write_entries(label, about, recipes, create=create, log=log, catalog=catalog,
-                                redo={n: (notes or {}).get(n, "to be written") for n in nums})
+                                redo={n: (notes or {}).get(n, "to be written") for n in nums}, earlier=earlier)
         return {n: e for n, e in got.items() if n in nums}
 
+    def _faults(what, got):
+        kinds = {}
+        for c in got.values():
+            for k in c["failed"]:
+                kinds[k] = kinds.get(k, 0) + 1
+        log(f"[BOOK-REVIEW] {label} {what}: {sum(1 for c in got.values() if c['ok'])}/{len(got)} passed"
+            + (f"; faults {kinds}" if kinds else ""))
+
     entries = _in_chunks(todo, _write)
+    lost = [n for n in todo if n not in entries]
+    if lost:                                     # a whole chunk can still fail after its retry: one more go
+        log(f"[BOOK-REVIEW] {label}: no entry came back for {lost}; asking again")
+        entries.update(_in_chunks(lost, _write))
+    met = repair_entries(entries, recipes, create=create, log=log)
+    if met:
+        log(f"[BOOK-REVIEW] {label}: mended in code-guard repair {met}")
     by_url = {r["url"]: i for i, r in enumerate(recipes, 1)}
     claims = {by_url[u]: a for u, a in conn.execute(
         "SELECT url_normalized, sets_apart FROM recipe_reviews WHERE dish_name = ? AND method = ? AND status = 'ok'",
@@ -715,15 +886,20 @@ def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False, onl
                                           all_claims=claims, reference=about)
 
     checks = _in_chunks(entries, _check(entries))
+    _faults("first check", checks)
     for round_no in range(1, _REWRITES + 1):
         bad = {n: (c["note"] or ", ".join(c["failed"])) for n, c in checks.items() if not c["ok"]}
         if not bad:
             break
-        again = _in_chunks(bad, lambda nums: _write(nums, bad))
+        again = _in_chunks(bad, lambda nums: _write(nums, bad, entries))
         if not again:
             break
+        for n, e in again.items():               # a fault named for one field changes only that field
+            again[n] = _merge_rewrite(entries[n], e, checks[n]["failed"])
+        repair_entries(again, recipes, create=create, log=log)
         claims.update({n: e["sets_apart"] for n, e in again.items()})
         rechecks = _in_chunks(again, _check(again))
+        _faults(f"recheck {round_no}", rechecks)
         for n, e in again.items():
             entries[n] = e
             checks[n] = dict(rechecks.get(n) or {"ok": False, "failed": ["unchecked"], "note": ""}, rewritten=round_no)

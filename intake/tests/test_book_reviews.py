@@ -61,8 +61,11 @@ def _conn():
 def _fake(write_rounds, check_rounds, calls):
     """A stand-in for llm.create: hands out the queued tool inputs in order."""
     def create(*, operation, **kw):
-        calls.append((operation, kw["messages"][0]["content"]))
-        q = write_rounds if operation == "book_review_write" else check_rounds
+        body = kw["messages"][0]["content"]
+        if isinstance(body, list):
+            body = "\n\n".join(b["text"] for b in body)
+        calls.append((operation, body))
+        q = write_rounds if operation in ("book_review_write", "book_review_repair") else check_rounds
         return SimpleNamespace(content=[SimpleNamespace(type="tool_use", input=q.pop(0))])
     return create
 
@@ -88,26 +91,48 @@ def test_only_web_recipes_with_a_method_are_reviewed():
     assert got[1]["author"] == "" and got[1]["site"] == "s2.com" and got[0]["source_url"] == "https://www.s1.com/fava"
 
 
-def test_a_failed_entry_is_rewritten_once_and_a_second_failure_is_held_back():
+def test_a_number_is_mended_alone_and_a_factual_failure_is_rewritten_once_then_held():
     c = _conn()
     calls = []
     bad = dict(_ok(2), wrong_statement=True, note="'finished with raw onion' is not in recipe 2")
     create = _fake(
         write_rounds=[{"entries": [_entry(1), _entry(2), _entry(3, summary="Uses 3 onions.")]},      # 3 leaks a number
-                      {"entries": [_entry(2, summary="Rewritten two."), _entry(3, summary="Rewritten three.")]}],
-        check_rounds=[{"checks": [_ok(1), bad]},                 # the leaking entry is never sent to the checker
-                      {"checks": [dict(bad, number=2), _ok(3)]}],
+                      {"repairs": [{"number": 3, "text": "Uses plenty of onion."}]},                # mended alone
+                      {"entries": [_entry(2, summary="Rewritten two.")]}],
+        check_rounds=[{"checks": [_ok(1), bad, _ok(3)]},
+                      {"checks": [dict(bad, number=2)]}],
         calls=calls)
     out = br.review_dish(c, "Fava", create=create, log=lambda *_: None)
     assert out == {"dish": "Fava", "recipes": 3, "written": 3, "ok": 2, "needs_review": 1, "skipped": 0}
-    assert [op for op, _ in calls][:4] == ["book_review_write", "book_review_check", "book_review_write", "book_review_check"]
-    assert "ENTRY FOR RECIPE 3" not in calls[1][1]                       # failed in code, not asked
-    assert "RECIPE 2: 'finished with raw onion'" in calls[2][1] and "RECIPE 3: it states a number" in calls[2][1]
+    assert [op for op, _ in calls][:5] == ["book_review_write", "book_review_repair", "book_review_check",
+                                       "book_review_write", "book_review_check"]
+    assert "RECIPE" not in calls[1][1] and "Uses 3 onions." in calls[1][1]       # the repair sees one field, no recipes
+    assert "RECIPE 2: 'finished with raw onion'" in calls[3][1] and "EARLIER ENTRY FOR RECIPE 2" in calls[3][1]
     shown = br.reviews_for_dish(c, "Fava")
     assert set(shown) == {"https://s1.com/fava", "https://s3.com/fava"}
-    assert shown["https://s3.com/fava"]["summary"] == "Rewritten three."
+    assert shown["https://s3.com/fava"]["summary"] == "Uses plenty of onion."
     held = br.reviews_for_dish(c, "Fava", shown_only=False)["https://s2.com/fava"]
     assert held["status"] == "needs_review" and json.loads(held["check_json"])["rewritten"] == 1
+
+
+def test_a_one_field_fault_takes_only_that_field_from_the_rewrite():
+    old = {f: f"old {f}" for f in br.STORED}
+    new = {f: f"new {f}" for f in br.STORED}
+    got = br._merge_rewrite(old, new, ["notes_wrong"])
+    assert got["our_notes"] == "new our_notes" and got["summary"] == "old summary"
+    assert br._merge_rewrite(old, new, ["notes_wrong", "wrong_statement"]) == new
+
+
+def test_a_timed_out_call_is_tried_once_more():
+    class APITimeoutError(Exception):
+        pass
+    tries = []
+    def create(**kw):
+        tries.append(kw["timeout"])
+        if len(tries) == 1:
+            raise APITimeoutError("slow")
+        return SimpleNamespace(content=[SimpleNamespace(type="tool_use", input={"x": 1})])
+    assert br._call(create, operation="t") == {"x": 1} and tries == [br._TIMEOUT, br._TIMEOUT]
 
 
 def test_a_second_run_leaves_passed_reviews_alone_and_retries_the_held_one():
