@@ -6317,6 +6317,37 @@ def list_dish_top_recipes(name: str):
         raise HTTPException(status_code=500, detail=f"Database error: {e}") from e
 
 
+@app.get("/book/dishes/{name}")
+def book_dish_page(name: str, request: Request, view: str = ""):
+    """The data for one dish page of the book (forms/book-dish.html).
+
+    The ranking is list_dish_top_recipes' own, called rather than copied (one
+    ranking, never two). Subscribers and staff get the whole page; everyone else
+    gets the teaser, cut HERE on the server by book_page.build (what is in each
+    is written at the top of input/pipeline/book_page.py).
+
+    `view=teaser` lets a full reader see exactly what a visitor receives. It
+    can only narrow, never widen, so it needs no permission of its own."""
+    from input.pipeline import book_page
+    user = _resolve_caller(request)
+    staff = auth_lib.is_staff(user or {})
+    full = book_page.can_read_full(user, auth_lib.is_staff) and view != "teaser"
+    ranked = list_dish_top_recipes(name)          # 404s for an unknown dish
+    try:
+        with _db() as conn:
+            dish = dishes_lib.get_dish(conn, ranked["dish"])
+            payload = book_page.build(conn, dish, ranked["recipes"], full=full)
+    except Exception as e:
+        print(f"[ERROR] book_dish_page({name!r}) failed: {e}")
+        raise HTTPException(status_code=500, detail="The page could not be built.") from e
+    payload["viewer"] = {
+        "signed_in": bool(user),
+        "staff": staff,
+        "can_read_full": book_page.can_read_full(user, auth_lib.is_staff),
+    }
+    return payload
+
+
 # Editor's Choice — a curator AWARD over a (dish, url) membership. Ingested to
 # master_recipes at pin time as kind='editors_choice': exempt from the min-OU gate,
 # never ranked against the algorithmic winners, preserved across refreshes (which

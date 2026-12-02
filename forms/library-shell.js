@@ -1097,6 +1097,9 @@
     // the dish links to it: input/pipeline/places.py.
     { page: 'places',    label: 'Places',    href: '/forms/places.html', perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
     { page: 'chefs',     label: 'Authors',   href: '/forms/chefs.html',  perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
+    // The book's dish page (one template, any dish), staff preview until the
+    // public host serves it; it has a Member/Visitor switch. input/pipeline/book_page.py.
+    { page: 'book',      label: 'Book (preview)', href: '/forms/book-dish.html?dish=Moussaka', perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
     { page: 'cook-kb',   label: 'Tips/Checks', href: '/forms/cook_kb.html', perm: 'edit_master', group: 'admin', section: 'Corpus' },
     // — Commerce: products, reviews, money links —
     { page: 'affiliates', label: 'Affiliates', href: '/forms/affiliates.html', perm: 'edit_master', group: 'admin', section: 'Commerce' },

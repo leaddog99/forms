@@ -13957,6 +13957,29 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-12-02 (14:12) - THE BOOK'S DISH PAGE, ONE TEMPLATE, REAL DATA, WITH A SERVER-SIDE TEASER.
+  NEEDS A BCC RESTART TO GO LIVE (my restart was refused by the permission check).** Curator: "build
+  it, start with Moussaka.. this should be built as a template", then the teaser question (show
+  searchers enough to want a subscription without giving the page away), then "performance of this
+  page is critical".
+  BUILT: `forms/book-dish.html?dish=<name>` (any dish; staff menu Corpus > "Book (preview)") from
+  the canvas GxfTAxg9EPXdG39kMCins1 with the 11-29 rulings; `GET /book/dishes/{name}`;
+  `input/pipeline/book_page.py`. The ranking is list_dish_top_recipes, called not copied. The cut is
+  made ON THE SERVER: visitor = dish, description, first two sentences of the story, "what it turns
+  on", the ranked list (rank, title, cook, site + icon, grade, readers' rating, page image, link out)
+  and each review's `sets_apart` line as the hook, plus the NAMES of the locked review sections.
+  Member (tiers premium/admin, `FULL_TIERS`) or staff = everything. `?view=teaser` lets a full reader
+  see the visitor cut (can only narrow). Proven: an anonymous request through the real app carried
+  none of 44 locked strings (review sections, tips, landmines, story tail, bios); unknown dish 404.
+  PERFORMANCE: server 37-45 ms (ranked 11, dish 5, build 22), 9 KB visitor / 22 KB member; no web
+  fonts (the canvas's Google fonts dropped, tokens' serif); one data request; image boxes reserved
+  (CLS ~0.0002); dish photo eager + fetchpriority high, the rest lazy; reviews built on open;
+  `content-visibility` on cards; a toggle redraws two cards, not the page. Headless on a local test
+  server: laptop 19 requests / 217 KB, phone 10 / 51 KB.
+  NOT on the public hosts (no host_gate entry); "Join" goes to "/" (no subscribe flow exists). Author
+  names are not links (no cook page yet). Site icons are still remote 512px touch icons (open item
+  5). Data seen: the Guardian #2 page image is a cookie-banner capture; Moussaka has 4 reviews in
+  v6 of 14 ranked; prev/next is alphabetical within chapter + ethnicity (no stored book order).
 * **2026-12-02 (13:52) - REVERSE STANDBY'S FIRST NIGHT PASSED; SCREENSHOTS WORK ON BAILEY; THE REFRESH
   JOB'S "CAPTURED" COUNT NO LONGER HIDES FAILURES.** First session ON BAILEY (saved notes load here).
   NIGHT. 01:30 backup task result 0; the 06:00 check "all good": 20,103 master recipes, 496
