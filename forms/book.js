@@ -1,0 +1,147 @@
+/* book.js — behaviour for the book's dish page (GET /book/<slug>).
+ *
+ * The server draws the page (input/pipeline/book_render.py) with the VISITOR cut
+ * and embeds that same data as #bk-data. This file only adds:
+ *   - opening a review in place (built on open, never up front);
+ *   - "Show the other N versions";
+ *   - for a signed-in reader: one request to GET /book/dishes/<name>; if the
+ *     server says they read the full book, the story, the notes and every review
+ *     upgrade, and staff get the Member/Visitor preview bar;
+ *   - ?view=teaser keeps a full reader on the visitor cut (what the world sees).
+ * An anonymous reader makes NO data request at all.
+ */
+(function () {
+  'use strict';
+  if (window.LibraryShell) LibraryShell.initNav({ currentPage: 'book' });
+
+  // User-facing strings in one place (no catalog runtime yet).
+  const STR = {
+    tips: 'Tips', goesWrong: 'Where it goes wrong', turnsOn: 'What it turns on',
+    readReview: 'Read our review', closeReview: 'Close review', look: 'A closer look',
+    aboutCook: 'About the cook.',
+    tradition: 'Against tradition', guess: 'Our guess:', wobbles: 'Where it wobbles',
+    bestFor: 'Best for', tip: 'The cook’s tip', analytics: 'The analytics', tools: 'Tools worth having',
+    getAt: (s) => `Get the recipe at ${s}`,
+    pageCaption: 'Their page, as published. Select it to open the recipe',
+    of5: 'of 5', ourRank: 'our ranking',
+    rankOf: (r, n) => `${ordinal(r)} of ${n}`,
+    readersRatings: (n) => n ? `${n.toLocaleString()} readers’ ratings` : 'readers’ rating',
+    lockedTitle: 'Our full review is for members.',
+    lockedHas: (parts) => `It covers ${parts}.`,
+    noReview: 'We have not written our review of this version yet.',
+    join: 'Join Best Cooks Club',
+    viewing: 'Staff preview. Viewing as:', asMember: 'Member', asVisitor: 'Visitor',
+    openDish: 'Open', dishPh: 'another dish',
+    sections: { summary: 'a summary', tradition: 'how it sits against tradition', why_changed: 'why it changed',
+      our_notes: 'how it follows our notes', wobbles: 'where it wobbles', best_for: 'who it suits',
+      hint: 'the cook’s tip', analytics: 'the analytics', key_tools: 'tools worth having' },
+  };
+  const JOIN_URL = '/';   // no subscribe flow yet; see book_render.JOIN_URL
+
+  const el = document.getElementById('bk-data');
+  if (!el) return;
+  let data = JSON.parse(el.textContent);
+  const params = new URLSearchParams(location.search);
+  const teaserView = params.get('view') === 'teaser';
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  function ordinal(n) { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); }
+  const LAUNCH = '<svg class="launch" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5H3v9.5h9.5V9.5"/><path d="M9.5 2.5h4v4"/><path d="M13.5 2.5L7.5 8.5"/></svg>';
+  const listSentence = (a) => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+
+  // ---- opening a review in place
+  function reviewHtml(r) {
+    const n = data.recipes.length, v = r.review;
+    const go = r.source_url ? `<a class="go" href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(STR.getAt(r.site))}${LAUNCH}</a>` : '';
+    const shot = r.page_image ? `<a class="page-shot" href="${esc(r.source_url)}" target="_blank" rel="noopener" aria-label="${esc(STR.getAt(r.site))}"><img src="${esc(r.page_image)}" alt="" width="400" height="500" loading="lazy" decoding="async"></a><div class="caption">${esc(STR.pageCaption)}${LAUNCH}</div>` : '';
+    const nums = `<div class="nums">${r.rating && r.rating.value ? `<div><b>${r.rating.value.toFixed(1)}</b> ${esc(STR.of5)}<div>${esc(STR.readersRatings(r.rating.count))}</div></div>` : ''}<div><b>${esc(STR.rankOf(r.rank, n))}</b><div>${esc(STR.ourRank)}</div></div></div>`;
+    if (!v) {
+      const parts = (r.review_locked || []).map(k => STR.sections[k]).filter(Boolean);
+      const body = r.has_review
+        ? `<div class="locked"><strong>${esc(STR.lockedTitle)}</strong>${parts.length ? esc(STR.lockedHas(listSentence(parts))) : ''}<br><a class="cta" href="${JOIN_URL}">${esc(STR.join)}</a></div>`
+        : `<p>${esc(STR.noReview)}</p>`;
+      return `<div class="review"><div class="review-main">${r.sets_apart ? `<p class="summary">${esc(r.sets_apart)}</p>` : ''}${body}<div>${go}</div></div><aside class="review-side">${shot}<div class="box"><div class="label">${esc(STR.analytics)}</div>${nums}</div></aside></div>`;
+    }
+    const sec = (label, text, extra = '') => text ? `<div><div class="label">${esc(label)}</div><p>${esc(text)}</p>${extra}</div>` : '';
+    const cook = r.cook && (r.cook.bio_short || r.cook.photo_url)
+      ? `<div class="cook">${r.cook.photo_url ? `<img src="${esc(r.cook.photo_url)}" alt="${esc(r.cook.name)}" width="96" height="96" loading="lazy" decoding="async">` : ''}<div><strong>${esc(STR.aboutCook)}</strong> ${esc(r.cook.bio_short || '')}</div></div>` : '';
+    const tools = (v.key_tools || []).length
+      ? `<div class="box"><div class="label">${esc(STR.tools)}</div>${v.key_tools.map(t => `<div><strong>${esc(t.name)}.</strong> ${esc(t.why)}</div>`).join('')}</div>` : '';
+    return `<div class="review"><div class="review-main">${cook}${v.summary ? `<p class="summary">${esc(v.summary)}</p>` : ''}
+      ${sec(STR.tradition, v.tradition, v.why_changed ? `<p class="guess">${esc(STR.guess)} ${esc(v.why_changed)}</p>` : '')}
+      ${sec(STR.wobbles, v.wobbles)}<div class="pair">${sec(STR.bestFor, v.best_for)}${sec(STR.tip, v.hint)}</div><div>${go}</div></div>
+      <aside class="review-side">${shot}<div class="box"><div class="label">${esc(STR.analytics)}</div>${nums}${v.analytics ? `<p style="margin:0">${esc(v.analytics)}</p>` : ''}</div>${tools}</aside></div>`;
+  }
+
+  function setOpen(card, open) {
+    const i = +card.dataset.i, r = data.recipes[i], btn = card.querySelector('[data-toggle]');
+    card.classList.toggle('open', open);
+    card.querySelector('.review')?.remove();
+    if (open) card.insertAdjacentHTML('beforeend', reviewHtml(r));
+    btn.setAttribute('aria-expanded', String(open));
+    btn.textContent = open ? STR.closeReview : (r.has_review ? STR.readReview : STR.look);
+  }
+
+  document.querySelector('.recs')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-toggle]');
+    if (!btn) return;
+    const card = btn.closest('.card');
+    const willOpen = !card.classList.contains('open');
+    document.querySelectorAll('.card.open').forEach(c => setOpen(c, false));
+    if (willOpen) { setOpen(card, true); card.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+  });
+  document.getElementById('showMore')?.addEventListener('click', (e) => {
+    document.querySelectorAll('.card.extra[hidden]').forEach(c => c.hidden = false);
+    e.target.remove();
+  });
+  // A link to #v<rank> (e.g. from search) shows and opens that version, on load
+  // and when the hash changes on an already-open page.
+  function openFromHash() {
+    if (!/^#v\d+$/.test(location.hash)) return;
+    const card = document.querySelector(location.hash);
+    if (!card) return;
+    card.hidden = false;
+    document.querySelectorAll('.card.open').forEach(c => { if (c !== card) setOpen(c, false); });
+    if (!card.classList.contains('open')) setOpen(card, true);
+    card.scrollIntoView({ block: 'start' });
+  }
+  openFromHash();
+  window.addEventListener('hashchange', openFromHash);
+
+  // ---- the full book, for readers who have it
+  function signedIn() {
+    try { const v = localStorage.getItem('app:self_user_id'); return v != null && v !== ''; } catch (e) { return false; }
+  }
+  function upgrade(full) {
+    const d = full.dish;
+    const story = document.getElementById('bk-story');
+    if (story && d.story.length) story.innerHTML = d.story.map(p => `<p>${esc(p)}</p>`).join('');
+    const notes = document.getElementById('bk-notes');
+    const col = (label, items) => items.length ? `<div><div class="label">${esc(label)}</div>${items.map(t => `<div>${esc(t)}</div>`).join('')}</div>` : '';
+    if (notes) notes.innerHTML = col(STR.turnsOn, d.turns_on) + col(STR.tips, d.tips) + col(STR.goesWrong, d.goes_wrong);
+    data = full;
+    document.querySelectorAll('.card.open').forEach(c => setOpen(c, true));   // redraw an open one
+  }
+  function staffBar(viewer) {
+    if (!viewer || !viewer.can_read_full) return;
+    const base = location.pathname;
+    document.getElementById('bk-staff').innerHTML = `<div class="bk-staff"><span>${esc(STR.viewing)}</span>
+      <span class="seg"><a href="${base}" aria-current="${!teaserView}">${esc(STR.asMember)}</a><a href="${base}?view=teaser" aria-current="${teaserView}">${esc(STR.asVisitor)}</a></span>
+      <form id="dishForm"><input name="d" placeholder="${esc(STR.dishPh)}" aria-label="${esc(STR.dishPh)}"><button type="submit">${esc(STR.openDish)}</button></form></div>`;
+    document.getElementById('dishForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const v = new FormData(e.target).get('d')?.toString().trim();
+      if (v) location.href = `/book/${encodeURIComponent(v)}${teaserView ? '?view=teaser' : ''}`;
+    });
+  }
+  if (signedIn()) {
+    fetch(`/book/dishes/${encodeURIComponent(data.dish.name)}${teaserView ? '?view=teaser' : ''}`)
+      .then(r => r.ok ? r.json() : null)
+      .then(full => {
+        if (!full) return;
+        staffBar(full.viewer);
+        if (full.full) upgrade(full);
+      })
+      .catch(() => { /* the teaser already on the page stands */ });
+  }
+})();

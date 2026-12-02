@@ -1,0 +1,237 @@
+"""book_render.py — the book's dish page as server-rendered HTML (GET /book/<slug>).
+
+WHY ON THE SERVER. Two readers cannot run our JavaScript: search engines (Google
+renders JS late and sparingly) and AI assistants' fetch tools (they never do —
+docs/public-recipe-pages.md §13). The teaser is what we want them to read, so it
+must be in the HTML itself. It is also the fastest first paint: the dish photo
+is discoverable in the first bytes, and nothing waits on a data request.
+
+ONE RENDERER. This module is the only place the page's structure is drawn —
+hero, notes, ranked cards, neighbours. forms/book.js only adds behaviour:
+opening a review in place, "show the others", the staff preview bar, and, for a
+signed-in member, swapping the teaser's story and notes for the full ones from
+GET /book/dishes/<name>. Everyone receives the same HTML (the visitor cut from
+book_page.build); auth travels in request headers, not cookies, so the server
+cannot tell who is reading at render time, and does not need to.
+
+No Recipe markup (the 2026-08-10 ruling: the recipe is the publisher's). The
+page carries an ItemList of the ranked versions, which describes exactly what is
+visible. Indexing stays off site-wide (X-Robots-Tag) until the public-pages
+plan's P3; nothing here changes that.
+"""
+from __future__ import annotations
+
+import json
+import re
+from html import escape
+from typing import Optional
+
+SHOWN_FIRST = 5          # cards drawn open to view before "Show the other N"
+ASSET_V = "20261202c"    # cache-bust for book.css / book.js; bump when they change
+
+_LAUNCH = ('<svg class="launch" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
+           'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5H3v9.5h9.5V9.5"/>'
+           '<path d="M9.5 2.5h4v4"/><path d="M13.5 2.5L7.5 8.5"/></svg>')
+
+# User-facing strings in one place (no catalog runtime yet; see forms/book.js STR).
+STR = {
+    "book": lambda eth: f"The {eth} Cookbook" if eth else "The Cookbook",
+    "title": lambda dish, book: f"{dish}: the best recipes, ranked and reviewed · {book}",
+    "meta": lambda n, dish, cooks: (f"{n} {dish} recipes" + (f" from {cooks}" if cooks else "")
+                                    + ", ranked and reviewed against the tradition. "),
+    "from": lambda p: f"From {p}",
+    "versions": lambda n: f"{n} versions ranked",
+    "reviewed": lambda n: f"{n} reviewed",
+    "read_story": "Read the whole story",
+    "notes_title": "Our cooking notes for this dish",
+    "turns_on": "What it turns on",
+    "notes_locked": "Our tips, and where this dish goes wrong, are for members.",
+    "join": "Join Best Cooks Club",
+    "rec_title": "The best versions, reviewed",
+    "rec_sub": "In our order. We describe and compare; the recipe itself is on the cook’s own page.",
+    "grade": "our grade",
+    "ratings": lambda n: f"{n:,} ratings" if n else "readers’ rating",
+    "read_review": "Read our review",
+    "look": "A closer look",
+    "show_more": lambda n: f"Show the other {n} versions",
+    "rank_aria": lambda r: f"Number {r} in our ranking",
+    "prev": "Previous dish",
+    "next": "Next dish",
+    "list_name": lambda dish: f"The best {dish} recipes, ranked",
+}
+JOIN_URL = "/"           # no subscribe flow yet; the front door is the nearest real place
+
+
+def _e(s) -> str:
+    return escape(str(s or ""), quote=True)
+
+
+def _link_out(url: str, inner_html: str, cls: str = "") -> str:
+    if not url:
+        return inner_html
+    c = f' class="{cls}"' if cls else ""
+    return f'<a href="{_e(url)}" target="_blank" rel="noopener"{c}>{inner_html}{_LAUNCH}</a>'
+
+
+def _json_for_script(obj) -> str:
+    """JSON safe inside a <script> element: no '</' can close it early."""
+    return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+
+
+def _card(r: dict, i: int) -> str:
+    rating = r.get("rating") or {}
+    stats = ""
+    if r.get("grade"):
+        stats += f'<div class="stat"><b>{_e(r["grade"])}</b><span>{_e(STR["grade"])}</span></div>'
+    if rating.get("value"):
+        stats += (f'<div class="stat"><b class="ink">{rating["value"]:.1f}</b>'
+                  f'<span>{_e(STR["ratings"](rating.get("count")))}</span></div>')
+    icon = (f'<img class="icon" src="{_e(r["site_icon"])}" alt="" width="20" height="20" '
+            f'loading="lazy" decoding="async" referrerpolicy="no-referrer">' if r.get("site_icon") else "")
+    who = []
+    if r.get("author"):
+        who.append(f"<span>{_e(r['author'])}</span>")
+    who.append(_link_out(r.get("source_url"), icon + _e(r.get("site"))))
+    who_html = '<span class="sep"> &nbsp;·&nbsp; </span>'.join(who)
+    thumb = ""
+    if r.get("page_image"):
+        thumb = (f'<a class="thumb-link" href="{_e(r.get("source_url"))}" target="_blank" rel="noopener" '
+                 f'tabindex="-1" aria-hidden="true"><img class="thumb" src="{_e(r["page_image"])}" alt="" '
+                 f'width="240" height="160" loading="lazy" decoding="async"></a>')
+    hook = f'<div class="hook">{_e(r["sets_apart"])}</div>' if r.get("sets_apart") else ""
+    btn = STR["read_review"] if r.get("has_review") else STR["look"]
+    extra = ' extra" hidden' if i >= SHOWN_FIRST else '"'
+    return (f'<article class="card{extra} data-i="{i}" id="v{r["rank"]}">'
+            f'<div class="row"><div class="rank" aria-label="{_e(STR["rank_aria"](r["rank"]))}">{r["rank"]}</div>'
+            f'{thumb}<div class="who-block"><h3>{_e(r.get("title"))}</h3><div class="who">{who_html}</div>{hook}</div>'
+            f'<div class="stats">{stats}<button type="button" class="btn" data-toggle="{i}" aria-expanded="false">'
+            f'{_e(btn)}</button></div></div></article>')
+
+
+def render(payload: dict, *, canonical_url: str, brand: str, dish_url) -> str:
+    """The whole page. `payload` is book_page.build(..., full=False) — the visitor
+    cut, never the member one, because this HTML goes to everybody. `dish_url`
+    maps a dish name to its page path (for previous/next)."""
+    if payload.get("full"):
+        raise ValueError("book_render.render takes the visitor cut only")
+    d = payload["dish"]
+    recipes = payload["recipes"]
+    book = STR["book"](d.get("ethnicity"))
+    name = d.get("display_name") or d["name"]
+
+    cooks = []
+    for r in recipes:
+        if r.get("author") and r["author"] not in cooks:
+            cooks.append(r["author"])
+    cook_list = ", ".join(cooks[:3])
+    meta_desc = (STR["meta"](len(recipes), name, cook_list) + (d.get("description") or ""))[:300]
+
+    chips = "".join(f'<span class="chip">{_e(c)}</span>' for c in (
+        d.get("origin_region") and STR["from"](d["origin_region"]),
+        STR["versions"](len(recipes)),
+        payload.get("reviewed") and STR["reviewed"](payload["reviewed"]),
+    ) if c)
+    story = _e(d.get("story_lead"))
+    if d.get("story_locked"):
+        story += f' <a href="{JOIN_URL}" data-more-story>{_e(STR["read_story"])}</a>'
+    turns_on = "".join(f"<div>{_e(t)}</div>" for t in d.get("turns_on") or [])
+    notes_cols = (f'<div><div class="label">{_e(STR["turns_on"])}</div>{turns_on}</div>' if turns_on else "")
+    if d.get("notes_locked"):
+        notes_cols += (f'<div class="locked" data-locked-notes><strong>{_e(STR["notes_locked"])}</strong>'
+                       f'<a class="cta" href="{JOIN_URL}">{_e(STR["join"])}</a></div>')
+    notes = (f'<div class="notes"><h2>{_e(STR["notes_title"])}</h2>'
+             f'<div class="notes-grid" id="bk-notes">{notes_cols}</div></div>') if notes_cols else ""
+    image = (f'<img class="hero-img" src="{_e(d["image"])}" alt="{_e(name)}" width="800" height="600" '
+             f'fetchpriority="high" decoding="async">' if d.get("image") else "")
+
+    rest = max(0, len(recipes) - SHOWN_FIRST)
+    more = (f'<button type="button" class="btn more" id="showMore">{_e(STR["show_more"](rest))}</button>'
+            if rest else "")
+    nb = payload.get("neighbours") or {}
+    nb_html = ""
+    for key, label in (("prev", STR["prev"]), ("next", STR["next"])):
+        x = nb.get(key)
+        if x:
+            nb_html += f'<a href="{_e(dish_url(x["name"]))}"><span>{_e(label)}</span>{_e(x["display_name"])}</a>'
+
+    item_list = {
+        "@context": "https://schema.org", "@type": "ItemList",
+        "name": STR["list_name"](name), "numberOfItems": len(recipes),
+        "itemListElement": [
+            {"@type": "ListItem", "position": r["rank"], "name": r.get("title") or "",
+             "url": r.get("source_url") or ""} for r in recipes if r.get("source_url")],
+    }
+    og_image = f'<meta property="og:image" content="{_e(d["image"])}">' if d.get("image") else ""
+    # The dish photo is the largest paint and usually lives on another host (the
+    # image store); open that connection while the HTML is still arriving.
+    m = re.match(r"https?://[^/]+", d.get("image") or "")
+    if m:
+        og_image = f'<link rel="preconnect" href="{_e(m.group(0))}">\n' + og_image
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{_e(STR["title"](name, book))}</title>
+<meta name="description" content="{_e(meta_desc)}">
+<link rel="canonical" href="{_e(canonical_url)}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{_e(STR["title"](name, book))}">
+<meta property="og:description" content="{_e(meta_desc)}">
+<meta property="og:url" content="{_e(canonical_url)}">
+{og_image}
+<link rel="stylesheet" href="/forms/book.css?v={ASSET_V}">
+<link rel="stylesheet" href="/forms/library-shell.css?v=20261202a">
+<link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
+<script src="/forms/library-shell.js?v=20261202b" defer></script>
+<script src="/forms/book.js?v={ASSET_V}" defer></script>
+<script type="application/ld+json">{_json_for_script(item_list)}</script>
+</head>
+<body>
+<header class="app-header"><div class="header-inner"><h1>{_e(brand)}</h1></div></header>
+<main class="bk" id="bk">
+  <div id="bk-staff"></div>
+  <section aria-label="The dish" class="dish">
+    <div class="crumb">{_e(book)}{(' › ' + _e(d.get("chapter"))) if d.get("chapter") else ""}</div>
+    <div class="hero">
+      <div class="hero-text">
+        <h1>{_e(name)}</h1>
+        {f'<div class="desc">{_e(d["description"])}</div>' if d.get("description") else ""}
+        <div class="chips">{chips}</div>
+        <div id="bk-story"><p>{story}</p></div>
+      </div>
+      {image}
+    </div>
+    {notes}
+  </section>
+  <section aria-label="The recipes" class="recipes">
+    <div class="rec-head"><h2>{_e(STR["rec_title"])}</h2><div>{_e(STR["rec_sub"])}</div></div>
+    <div class="recs">{"".join(_card(r, i) for i, r in enumerate(recipes))}</div>
+    {more}
+  </section>
+  {f'<nav class="next" aria-label="More dishes">{nb_html}</nav>' if nb_html else ""}
+</main>
+<script type="application/json" id="bk-data">{_json_for_script(payload)}</script>
+</body>
+</html>"""
+
+
+def slug(name: str) -> str:
+    """The URL form of a dish name: lower case, runs of anything that is not a
+    letter or digit become one hyphen. Unicode letters survive (\\w is Unicode)."""
+    return re.sub(r"[^\w]+|_", "-", (name or "").lower()).strip("-")
+
+
+def resolve(conn, key: str) -> Optional[str]:
+    """The dish name a URL segment means: an exact name (case-insensitive) or a
+    slug. A scan of ~900 names costs about a millisecond; no cache to go stale."""
+    row = conn.execute("SELECT name FROM dishes WHERE name = ?", (key,)).fetchone()
+    if row:
+        return row[0]
+    want = slug(key)
+    for (name,) in conn.execute("SELECT name FROM dishes"):
+        if slug(name) == want:
+            return name
+    return None
+

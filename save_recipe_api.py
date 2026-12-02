@@ -6348,6 +6348,43 @@ def book_dish_page(name: str, request: Request, view: str = ""):
     return payload
 
 
+@app.get("/book/{key}", response_class=HTMLResponse)
+def book_dish_html(key: str, request: Request):
+    """The book's dish page, server-rendered (input/pipeline/book_render.py).
+
+    Everyone receives the VISITOR cut in the HTML: it is what search engines and
+    assistants read, and auth here is in request headers, so the server cannot
+    know the reader at render time. forms/book.js upgrades a signed-in member
+    from /book/dishes/{name}. `key` is a dish name or its slug; anything but the
+    canonical slug is redirected there (301), so each dish has ONE address."""
+    from urllib.parse import quote
+    from input.pipeline import book_page, book_render
+    from input.pipeline.config import BRAND_NAME
+    with _db() as conn:
+        name = book_render.resolve(conn, key)
+    if not name:
+        raise HTTPException(status_code=404, detail="We have no page for that dish yet.")
+    canon = book_render.slug(name)
+    if key != canon:
+        q = f"?{request.url.query}" if request.url.query else ""
+        return RedirectResponse(f"/book/{quote(canon)}{q}", status_code=301)
+    ranked = list_dish_top_recipes(name)
+    try:
+        with _db() as conn:
+            dish = dishes_lib.get_dish(conn, name)
+            payload = book_page.build(conn, dish, ranked["recipes"], full=False)
+        html = book_render.render(
+            payload,
+            canonical_url=f"{str(request.base_url).rstrip('/')}/book/{quote(canon)}",
+            brand=BRAND_NAME,
+            dish_url=lambda n: f"/book/{quote(book_render.slug(n))}",
+        )
+    except Exception as e:
+        print(f"[ERROR] book_dish_html({key!r}) failed: {e}")
+        raise HTTPException(status_code=500, detail="The page could not be built.") from e
+    return HTMLResponse(html)
+
+
 # Editor's Choice — a curator AWARD over a (dish, url) membership. Ingested to
 # master_recipes at pin time as kind='editors_choice': exempt from the min-OU gate,
 # never ranked against the algorithmic winners, preserved across refreshes (which

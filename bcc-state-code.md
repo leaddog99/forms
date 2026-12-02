@@ -13957,6 +13957,26 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-12-02 (14:23) - THE TEASER IS SERVER-RENDERED: GET /book/<slug>. NEEDS A BCC RESTART.**
+  Curator: "do the teaser". `input/pipeline/book_render.py` draws the whole page (hero, notes,
+  ranked cards, prev/next) from the VISITOR cut, with title, meta description (dish + count +
+  cook names + description), canonical, og tags and an ItemList (no Recipe markup, per the
+  08-10 ruling). `forms/book.js` + `forms/book.css` (shared, cached) only add behaviour: open a
+  review in place, show the others, #v<rank> deep links, and for a signed-in reader one fetch of
+  /book/dishes/<name> that upgrades story, notes and reviews (members) and draws the staff
+  Member/Visitor bar. Anonymous readers make NO data request. Any name or spelling 301s to the
+  slug; unknown 404. forms/book-dish.html now only forwards; the menu points at /book/moussaka.
+  PROVEN on a test server (:8019): 33 KB HTML in 32-44 ms; no-JS HTML holds the h1, all four
+  hooks, cook names, ld+json, canonical, and none of the 44 locked strings; member upgrade, show
+  more and deep link work; no JS errors; CLS 0.0001-0.002; first paint 0.2-0.4 s.
+  FOUND, NOT FIXED: the dish photo (S3 og-thumb, 86 KB, cached a year) stalls ~10.2 s in 2 of 6
+  cold headless-Chromium loads (and 2.9 s once); curl to every S3 address is 0.15-0.35 s, never
+  stalls. Cause not pinned. Remedy offered: serve the dish photo from our own origin (fetch once
+  from S3, cache locally, immutable headers) so it rides the page's connection and Cloudflare's
+  edge. Also seen: library-shell.js fires /auth/me twice, /branding, /alerts/open and
+  /jobs?status=queued for an anonymous reader after load.
+  NOTE TAKEN (memory project_recipe_activity_engagement): capture all customer clicks, for
+  preferences AND journey analysis; instrument the book page before it goes public.
 * **2026-12-02 (14:12) - THE BOOK'S DISH PAGE, ONE TEMPLATE, REAL DATA, WITH A SERVER-SIDE TEASER.
   NEEDS A BCC RESTART TO GO LIVE (my restart was refused by the permission check).** Curator: "build
   it, start with Moussaka.. this should be built as a template", then the teaser question (show
