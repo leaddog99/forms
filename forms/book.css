@@ -102,25 +102,32 @@ a:hover { color: var(--accent-dark); }
 /* The publisher's page, full width above the review (curator 12-02). */
 .shot-wide { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; }
 .shot-wide .caption { margin-top: 0; }
-/* Past the free versions, for visitors: placeholder cards seen through a light
-   haze, and the way in over them. The placeholders carry no data. */
-.haze { position: relative; border-radius: 16px; overflow: hidden; }
-.haze-cards { display: flex; flex-direction: column; gap: 14px; filter: blur(.6px); pointer-events: none; user-select: none; }
+/* Past the free versions, for visitors (curator 12-02). Three layers in one box:
+   1. the placeholder cards (no data, only the next rank numbers);
+   2. an overlay (::after) in the page colour, CLEAR at the top of the first
+      placeholder and turning OPAQUE toward the bottom, so the list fades out;
+   3. the way in, in its own band at the bottom where the overlay is solid
+      (the padding below the cards), never printed on top of them. */
+.haze { position: relative; padding-bottom: 150px; }
+.haze-cards { display: flex; flex-direction: column; gap: 14px; pointer-events: none; user-select: none; }
+.haze::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(to bottom,
+    color-mix(in srgb, var(--bg) 0%, transparent) 0%,
+    color-mix(in srgb, var(--bg) 35%, transparent) 25%,
+    color-mix(in srgb, var(--bg) 75%, transparent) 50%,
+    var(--bg) 72%); }
 .card.ghost .thumb { height: 90px; background: #e6dacb; }
-.card.ghost .rank { color: color-mix(in srgb, var(--accent) 55%, transparent); }
 .card.ghost .who-block i { display: block; height: 12px; border-radius: 6px; background: #e1d3c2; margin: 6px 0; }
 .card.ghost .who-block i:nth-child(1) { width: 60%; height: 16px; background: #d8c7b3; }
 .card.ghost .who-block i:nth-child(2) { width: 35%; }
 .card.ghost .who-block i:nth-child(3) { width: 80%; }
-/* No wash over the placeholders (curator: "not transparent enough"); the text
-   keeps a soft halo of page colour so it reads over the lines. */
-.haze-cta { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 16px; background: transparent; text-shadow: 0 0 6px var(--card), 0 0 12px var(--card), 0 0 18px var(--card); }
+.haze-cta { position: absolute; left: 0; right: 0; bottom: 0; height: 150px; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 0 16px; }
 .haze-cta strong { font-size: 19px; }
-.haze-cta .cta { text-shadow: none; }
 .haze-cta span { color: var(--muted); font-size: 15px; }
 
 /* The visitor's one sample review: real opening, then the shape under a haze. */
-.haze.sample { min-height: 260px; border-radius: 10px; }
+.haze.sample { padding-bottom: 150px; }
+.haze.sample::after { background: linear-gradient(to bottom, color-mix(in srgb, var(--card) 0%, transparent) 0%, color-mix(in srgb, var(--card) 45%, transparent) 30%, var(--card) 70%); }
 .haze.sample .haze-cards { gap: 16px; padding: 4px 2px; }
 .haze.sample i { display: block; height: 11px; border-radius: 6px; background: #e1d3c2; margin: 7px 0; }
 .haze.sample i[style="width:0%"] { display: none; }
