@@ -103,7 +103,7 @@
         old.classList.add('review-closing');
         old.style.overflow = 'hidden';
         old.animate([{ height: old.offsetHeight + 'px', opacity: 1 }, { height: '0px', opacity: 0 }],
-          { duration: 220, easing: 'ease-in' }).onfinish = () => old.remove();
+          { duration: 450, easing: 'cubic-bezier(.4,0,.2,1)' }).onfinish = () => old.remove();
       } else old.remove();
     }
     if (open) {
@@ -112,7 +112,7 @@
       if (animate && MOTION) {
         el.style.overflow = 'hidden';
         el.animate([{ height: '0px', opacity: 0 }, { height: el.scrollHeight + 'px', opacity: 1 }],
-          { duration: 450, easing: 'cubic-bezier(.3,.6,.3,1)' }).onfinish = () => { el.style.overflow = ''; };
+          { duration: 900, easing: 'cubic-bezier(.4,0,.2,1)' }).onfinish = () => { el.style.overflow = ''; };
       }
     }
     btn.setAttribute('aria-expanded', String(open));
