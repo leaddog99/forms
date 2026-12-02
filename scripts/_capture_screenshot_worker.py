@@ -18,6 +18,7 @@ recipe: nothing is written, so no screenshot is stored - see _is_interstitial.
 """
 from __future__ import annotations
 
+import re
 import sys
 
 
@@ -73,6 +74,59 @@ def _is_interstitial(page) -> str:
     if len(body) < _INTERSTITIAL_MIN_CHARS:
         return f"almost no text ({len(body)} chars)"
     return ""
+
+
+# Consent banners (2026-12-02: the Guardian's "Your privacy" sheet was the whole
+# stored capture). First try the banner's own dismiss button, in every frame -
+# the big consent platforms draw inside an iframe - then remove the known
+# platform containers outright. Best-effort: nothing here may fail a capture.
+_CONSENT_BUTTON = re.compile(
+    r"^\s*(accept( all( cookies)?)?|i accept|agree|i agree|allow( all)?( cookies)?|"
+    r"yes,? i'?m happy|got it|ok(ay)?|continue|close|dismiss|reject( all)?|"
+    r"accept and continue|accept & close)\s*$", re.I)
+_CONSENT_CONTAINERS = (
+    "[id^='sp_message_container']", "iframe[id^='sp_message_iframe']",
+    "#onetrust-consent-sdk", "#onetrust-banner-sdk", "#CybotCookiebotDialog",
+    ".fc-consent-root", ".qc-cmp2-container", "#didomi-host", "#usercentrics-root",
+    "#truste-consent-track", ".cmp-container", "#cmpbox", "#cmpbox2",
+)
+
+
+def _dismiss_consent(page) -> None:
+    for frame in page.frames:
+        try:
+            for btn in frame.get_by_role("button").all()[:60]:
+                try:
+                    label = (btn.inner_text(timeout=300) or btn.get_attribute("aria-label") or "").strip()
+                except Exception:
+                    continue
+                if label and _CONSENT_BUTTON.match(label) and btn.is_visible():
+                    btn.click(timeout=1500)
+                    page.wait_for_timeout(600)
+                    break
+        except Exception:
+            continue
+    try:
+        page.evaluate("""(sels) => {
+            for (const s of sels) document.querySelectorAll(s).forEach(e => e.remove());
+            // Then any pinned overlay big enough to hide the page (a donation
+            // or newsletter sheet): fixed/sticky and over a quarter of the
+            // viewport. A site's own slim header bar is left alone.
+            const vw = innerWidth, vh = innerHeight;
+            for (const e of document.querySelectorAll('body *')) {
+                const cs = getComputedStyle(e);
+                if (cs.position !== 'fixed' && cs.position !== 'sticky') continue;
+                const r = e.getBoundingClientRect();
+                const w = Math.min(r.right, vw) - Math.max(r.left, 0);
+                const h = Math.min(r.bottom, vh) - Math.max(r.top, 0);
+                if (w > 0 && h > 0 && (w * h) / (vw * vh) > 0.25) e.remove();
+            }
+            for (const el of [document.documentElement, document.body]) {
+                if (el) { el.style.overflow = ''; el.classList.remove('sp-message-open'); }
+            }
+        }""", list(_CONSENT_CONTAINERS))
+    except Exception:
+        pass
 
 
 def main() -> int:
@@ -135,6 +189,7 @@ def main() -> int:
                 page.goto(url, wait_until="domcontentloaded",
                           timeout=nav_timeout_ms)
                 page.wait_for_timeout(settle_ms)
+                _dismiss_consent(page)
                 hit = _is_interstitial(page)
                 if hit:
                     # A bot check sometimes clears itself given a few more
