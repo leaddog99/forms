@@ -92,7 +92,7 @@ def _json_for_script(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
 
-def _card(r: dict, i: int, teaser: bool = False) -> str:
+def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False) -> str:
     rating = r.get("rating") or {}
     stats = ""
     if r.get("grade"):
@@ -108,7 +108,10 @@ def _card(r: dict, i: int, teaser: bool = False) -> str:
     who.append(_link_out(r.get("source_url"), icon + _e(r.get("site"))))
     who_html = '<span class="sep"> &nbsp;·&nbsp; </span>'.join(who)
     thumb = ""
-    if r.get("page_image"):
+    if r.get("page_image") and hazed:   # under the haze: a picture, not a link
+        thumb = (f'<span class="thumb-link"><img class="thumb" src="{_e(r["page_image"])}" alt="" '
+                 f'width="800" height="427" loading="lazy" decoding="async"></span>')
+    elif r.get("page_image"):
         thumb = (f'<a class="thumb-link" href="{_e(r.get("source_url"))}" target="_blank" rel="noopener" '
                  f'tabindex="-1" aria-hidden="true"><img class="thumb" src="{_e(r["page_image"])}" alt="" '
                  f'width="800" height="427" loading="lazy" decoding="async"></a>')
@@ -116,14 +119,19 @@ def _card(r: dict, i: int, teaser: bool = False) -> str:
     btn = STR["read_review"] if r.get("has_review") else STR["look"]
     # A visitor opens ONE sample review (book_page.TEASER_PREVIEW_SENTENCES);
     # every other card points at membership instead.
-    if teaser and not r.get("review_preview"):
+    if hazed:
+        control = ""
+    elif teaser and not r.get("review_preview"):
         control = (f'<a class="btn members" href="{JOIN_URL}">{_e(STR["members_review"])}</a>'
                    if r.get("has_review") else "")   # never promise a review we have not written
     else:
         control = (f'<button type="button" class="btn" data-toggle="{i}" aria-expanded="false">'
                    f'{_e(btn)}</button>')
     extra = ' extra" hidden' if i >= SHOWN_FIRST else '"'
-    return (f'<article class="card{extra} data-i="{i}" id="v{r["rank"]}">'
+    if hazed:
+        extra = ' hazed"'
+    ident = "" if hazed else f' data-i="{i}" id="v{r["rank"]}"'
+    return (f'<article class="card{extra}{ident}>'
             f'<div class="row"><div class="rank" aria-label="{_e(STR["rank_aria"](r["rank"]))}">{r["rank"]}</div>'
             f'{thumb}<div class="who-block"><h3>{_e(r.get("title"))}</h3><div class="who">{who_html}</div>{hook}</div>'
             f'<div class="stats">{stats}{control}</div></div></article>')
@@ -138,12 +146,18 @@ def list_html(recipes: list, teaser: bool = False) -> str:
     return f'<div class="recs">{"".join(_card(r, i, teaser) for i, r in enumerate(recipes))}</div>{more}'
 
 
-def _haze(n: int, shown: int) -> str:
+def _haze(n: int, shown: int, hazed: list | None = None) -> str:
     """What a visitor sees past the free versions: placeholder cards under a haze
     and the way in. The placeholders hold NO data (a blur over real text would
     still ship the text), only the next rank numbers."""
     if n <= 0:
         return ""
+    if hazed:   # the real next versions, card face only (book_page.TEASER_HAZED)
+        cards = "".join(_card(r, -1, teaser=True, hazed=True) for r in hazed)
+        return (f'<div class="haze" id="bk-haze"><div class="haze-cards" aria-hidden="true" inert>{cards}</div>'
+                f'<div class="haze-cta"><strong>{_e(STR["more_title"](n))}</strong>'
+                f'<span>{_e(STR["more_body"])}</span>'
+                f'<a class="cta" href="{JOIN_URL}">{_e(STR["join"])}</a></div></div>')
     ghosts = "".join(
         f'<div class="card ghost"><div class="row"><div class="rank">{shown + k + 1}</div>'
         f'<div class="thumb"></div><div class="who-block"><i></i><i></i><i></i></div></div></div>'
@@ -258,7 +272,7 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url) -> str:
   <section aria-label="The recipes" class="recipes">
     <div class="rec-head"><h2>{_e(STR["rec_title"])}</h2><div>{_e(STR["rec_sub"])}</div></div>
     <div id="bk-list">{list_html(recipes, teaser=True)}</div>
-    {_haze(payload.get("more_locked") or 0, len(recipes))}
+    {_haze(payload.get("more_locked") or 0, len(recipes), payload.get("hazed"))}
   </section>
   {f'<nav class="next" aria-label="More dishes">{nb_html}</nav>' if nb_html else ""}
 </main>

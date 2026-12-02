@@ -49,6 +49,13 @@ TEASER_STORY_SENTENCES = 2
 # How many of the ranked versions a visitor sees (curator 2026-12-02: "the
 # public are getting way too much"). The rest are counted, never listed.
 TEASER_RECIPES = 2
+# ...and the next few are SHOWN UNDER THE HAZE (curator 2026-12-02: the haze
+# should cover the real recipes 3 and 4, not placeholders). Card face only -
+# title, cook, site, grade, rating, page image - with no link out and nothing
+# of the review. A reader of the page source can read these few; that is the
+# trade the curator chose. The rest stay counted, never listed.
+TEASER_HAZED = 2
+HAZED_FIELDS = ("rank", "title", "author", "site", "site_icon", "grade", "rating", "page_image")
 
 # Review fields, in reading order. Our reviews are for members only (curator
 # 2026-12-02), so no review text is in the teaser, not even the one-line hook.
@@ -296,9 +303,13 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
 
     total = len(recipes)
     reviewed = sum(1 for x in recipes if x["has_review"])
+    hazed = []
     if not full:
+        hazed = [{k: x.get(k) for k in HAZED_FIELDS}
+                 for x in recipes[TEASER_RECIPES:TEASER_RECIPES + TEASER_HAZED]]
         recipes = recipes[:TEASER_RECIPES]
     return {
+        "hazed": hazed,
         "dish": out_dish,
         "recipes": recipes,
         "total": total,
