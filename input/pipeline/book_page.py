@@ -36,6 +36,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from input.pipeline import chefs as chefs_lib
+from input.pipeline.book_media import local_url
 
 # Tiers that read the whole book. `users.subscription_tier` holds 'Free' |
 # 'Premium' | 'Admin' | NULL today (see _AUTO_ENRICH_TIERS in save_recipe_api.py
@@ -206,7 +207,7 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
         "ethnicity": dish.get("ethnicity") or "",
         "origin_region": dish.get("origin_region") or "",
         "description": _description(dish),
-        "image": dish.get("preview_image") or "",
+        "image": local_url(dish.get("preview_image") or ""),
         "story_lead": lead,
         "story": story_paras if full else [],
         "story_locked": (not full) and (story_cut or len(story_paras) > 1),
@@ -255,7 +256,7 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
             "source_url": source_url,
             "grade": r.get("grade"),
             "rating": _rating(d),
-            "page_image": src.get("pageScreenshot") or "",
+            "page_image": local_url(src.get("pageScreenshot") or ""),
             "has_review": bool(rv),
         }
         if rv:
@@ -272,7 +273,7 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
         if chef:
             bio = chefs_lib.shown_bio(chef)
             entry["cook"] = ({"name": bio.get("name"), "bio_short": bio.get("bio_short"),
-                              "photo_url": bio.get("photo_url")}
+                              "photo_url": local_url(bio.get("photo_url") or "")}
                              if full else {"name": bio.get("name"),
                                            "bio_locked": bool(bio.get("bio_short"))})
         recipes.append(entry)

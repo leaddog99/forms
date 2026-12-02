@@ -161,9 +161,15 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url) -> str:
             {"@type": "ListItem", "position": r["rank"], "name": r.get("title") or "",
              "url": r.get("source_url") or ""} for r in recipes if r.get("source_url")],
     }
-    og_image = f'<meta property="og:image" content="{_e(d["image"])}">' if d.get("image") else ""
-    # The dish photo is the largest paint and usually lives on another host (the
-    # image store); open that connection while the HTML is still arriving.
+    # og:image must be absolute; the photo is normally ours (/book/media/...,
+    # input/pipeline/book_media.py), so it is made absolute on the page's origin.
+    origin = re.match(r"https?://[^/]+", canonical_url)
+    img_abs = d.get("image") or ""
+    if img_abs.startswith("/") and origin:
+        img_abs = origin.group(0) + img_abs
+    og_image = f'<meta property="og:image" content="{_e(img_abs)}">' if img_abs else ""
+    # Should the photo still live on another host, open that connection while
+    # the HTML is still arriving. (Ours needs none: it rides the page's own.)
     m = re.match(r"https?://[^/]+", d.get("image") or "")
     if m:
         og_image = f'<link rel="preconnect" href="{_e(m.group(0))}">\n' + og_image

@@ -6348,6 +6348,21 @@ def book_dish_page(name: str, request: Request, view: str = ""):
     return payload
 
 
+@app.get("/book/media/{key:path}")
+def book_media_file(key: str):
+    """The book's pictures on our own origin (input/pipeline/book_media.py): a
+    disk copy of the store object, fetched from the bucket once. Keys only,
+    our prefixes only - not a proxy."""
+    from input.pipeline import book_media
+    if not book_media.allowed(key):
+        raise HTTPException(status_code=404, detail="No such picture.")
+    data = book_media.read(key)
+    if not data:
+        raise HTTPException(status_code=404, detail="No such picture.")
+    return Response(content=data, media_type=book_media.content_type(key),
+                    headers={"Cache-Control": book_media.CACHE_CONTROL})
+
+
 @app.get("/book/{key}", response_class=HTMLResponse)
 def book_dish_html(key: str, request: Request):
     """The book's dish page, server-rendered (input/pipeline/book_render.py).
