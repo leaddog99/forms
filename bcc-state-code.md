@@ -13957,6 +13957,29 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-12-02 (13:52) - REVERSE STANDBY'S FIRST NIGHT PASSED; SCREENSHOTS WORK ON BAILEY; THE REFRESH
+  JOB'S "CAPTURED" COUNT NO LONGER HIDES FAILURES.** First session ON BAILEY (saved notes load here).
+  NIGHT. 01:30 backup task result 0; the 06:00 check "all good": 20,103 master recipes, 496
+  personal, and section D for real the first time: "MARLEY_SVR serves last night's snapshot
+  exactly: 20,103 recipes". Standby sync exit 0, offsite dump on Drive.
+  SCREENSHOTS. Working since the 11-30 18:38 browser install: the 12-01 20:16 refresh (job 3862)
+  stored 99 blobs, one failure (mennonitegirlscancook.ca, which also failed on MARLEY in August);
+  all 100 master saves today have one, the newest served 200 image/jpeg. Of the 223 saves in the
+  flip window (11-30 16:05-18:38) 222 had one by today. The three gaps since 11-30 re-run by host
+  (jobs 3872-3874): laurafuentes.com #29999 and kitchensanctuary.com #29967 captured; xiangha.com
+  #30339 refused as an interstitial (19 chars of text), honestly a failure.
+  COUNTER BUG FIXED (save_recipe_api.py). The screenshot_refresh job judged success by "does the row
+  hold a pageScreenshot afterwards", but the blob key comes from url_normalized, so a failed
+  recapture of a row that already had one still shows the old URL. That is how the 11-30 18:00 run
+  on BAILEY logged 100 "Executable doesn't exist" failures and reported "captured 100, failed 0".
+  `_attach_page_screenshot` now returns True (stored), False (tried, none) or None (did not try);
+  the job counts and latches on that. Compiled, ruff clean, proven on the three re-runs above (a
+  success and a failure each counted right). Not proven: a failed recapture of a row that ALREADY
+  had a shot (needs a broken browser). No restart needed: the scheduled refresh loads code fresh.
+  BCC's Python here is `C:\Users\john\PyCharm\venv\Scripts\python.exe`; bare `python` is the
+  Microsoft Store stub (it hung a Bash call).
+  BOOK DESIGN: the Claude Design canvas (GxfTAxg9EPXdG39kMCins1, 11-29) is account-side and opens
+  from BAILEY; only MARLEY's scratchpad source copy did not come over, and the canvas holds it.
 * **2026-12-01 (13:40) - FIRST NIGHT ON BAILEY PASSED; SAVED NOTES COPIED TO BAILEY; MARLEY IS NOW THE
   WARM STANDBY (DONE BY A SESSION ON BAILEY).** No code change in this entry. Written from the
   11-29/30 session, still on MARLEY.
@@ -14489,10 +14512,10 @@ a scheduled job is added, name folding changes.
 * **2026-11-25 - Dish taxonomy: the seven Part 6 calls settled** (delegated to Claude by the curator);
   recorded in docs/dish-taxonomy-pilot-soups-stews.md section 0a. Draft tree files not regenerated.
 
-## START HERE — 2026-12-01 (13:40) — SUPERSEDES every earlier START HERE
+## START HERE — 2026-12-02 (13:52) — SUPERSEDES every earlier START HERE
 
 Newest log entries are the `* **2026-11-2x (...)` bullets above, under the 2026-11-21 heading
-(search "2026-12-01 (13:40)", then "2026-11-30 (18:40)", "(18:35)", "(17:45)", "(17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
+(search "2026-12-02 (13:52)", then "2026-12-01 (13:40)", then "2026-11-30 (18:40)", "(18:35)", "(17:45)", "(17:20)", "(14:20)", "(14:15)", "(14:00)", "(13:50)", "(13:45)" and "(13:30)", then "2026-11-29 (19:30)", "(17:00)" and "(16:00)", then "2026-11-28 (18:45)"); they are NOT at the end of the file.
 
 **State.** Branch `split/enrichment-api`. BCC WAS FLIPPED TO BAILEY on 11-30 (17:20 entry).
 BAILEY is the live machine for recipes.tbotb.com, bestcooksclub.com (and www), bestcooks.club (and
@@ -14505,10 +14528,8 @@ notes are on BAILEY too (12-01 13:40 entry). Parallel cap on BAILEY: 4.
 
 **First thing next session.** WHICH MACHINE IS THIS SESSION ON? Code changes are to be made on
 BAILEY only (18:40 entry); if this is MARLEY, do not edit code here. Has a real harvest shown the
-403 pause and its countdown lines (18:35 entry; live since 18:37, unproven on a real site)? Do
-page screenshots work on BAILEY now (18:40 entry)? On BAILEY: the first night passed (12-01 13:40
-entry); did the NEXT 01:30 backup and 06:00 check pass with the reverse standby in it (section D
-now compares MARLEY_SVR's recipe count with the snapshot; first night for that is 12-02)? Then
+403 pause and its countdown lines (18:35 entry; live since 18:37, unproven on a real site)?
+Screenshots and the reverse standby's first night are DONE (12-02 13:52 entry). Then
 the domains still in transit (14:00 entry; all four still "pending transfer" at 09:17 on 12-01):
 `curl -s https://rdap.verisign.com/com/v1/domain/<name>` shows the registrar for the four
 Network Solutions names (leaddog.com, whatiship.com, temptalent.com, teamtalent.com), due to
@@ -14552,8 +14573,7 @@ resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`
 3. The "adapted by" credit is lost at extraction (seen on NYT).
 4. Biographies get no rewrite after a failed check; alternate Wikipedia spellings are not tried.
 5. Site icons (`domains.logo_url`) are still remote addresses, not copies in our image store.
-5a. Reverse standby: BAILEY can SSH into MARLEY as `johnlandry`; the `marley:` rclone remote on
-   BAILEY and the mirror in that direction are not built. Until then BAILEY has no warm standby.
+5a. (Reverse standby DONE: a843c3b, first night passed 12-02.)
 5b. Flip paperwork: `docs/disaster-recovery.md` and the plan doc still describe MARLEY as live and
    the tunnel step as a token move. Re-embed the 530 + 10 stale embeddings and 2 product vectors
    (`scripts.reembed_identity`), a data condition found on both machines.

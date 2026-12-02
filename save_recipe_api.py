@@ -11626,9 +11626,15 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
                     counts[reason] += 1
 
                     before = (d.get("_source") or {}).get("pageScreenshot")
-                    _attach_page_screenshot(d, url, key, None, force=True)
+                    # Judge by what the capture REPORTS, not by whether the row
+                    # holds a URL afterwards. The blob key is derived from the
+                    # url, so a failed recapture of a row that already had a shot
+                    # still shows the old URL: on 2026-11-30 at 18:00 on BAILEY
+                    # (no matching Chromium build) all 100 recaptures failed and
+                    # the job reported "captured 100, failed 0".
+                    shot_ok = _attach_page_screenshot(d, url, key, None, force=True)
                     after = (d.get("_source") or {}).get("pageScreenshot")
-                    if not after:
+                    if not shot_ok:
                         counts["failed"] += 1
                         # LATCH IT. Measured 2026-08-14: the SAME 45 rows failed on
                         # six consecutive nights (jobs 778->835) — 45 attempted, 45
@@ -12462,8 +12468,13 @@ def _stored_screenshot_url(url_norm: str) -> Optional[str]:
 
 
 def _attach_page_screenshot(recipe, url: str, url_norm: str, timings=None,
-                            *, force: bool = False, defer: bool = False) -> None:
+                            *, force: bool = False, defer: bool = False) -> bool | None:
     """Capture the source page and stamp `_source.pageScreenshot`.
+
+    Returns True when THIS call stored a fresh capture, False when it tried and
+    got none, None when it did not try (skipped, already held, or deferred).
+    The refresh job needs that: the blob key is derived from url_normalized, so
+    a recapture leaves `pageScreenshot` the same string whether it worked or not.
 
     Stored as a compact JPEG BLOB in media.db keyed by url_normalized; the
     recipe carries only the short `/screenshot/<id>` URL the blob endpoint
@@ -12555,10 +12566,12 @@ def _attach_page_screenshot(recipe, url: str, url_norm: str, timings=None,
             src["pageScreenshot"] = shot_url
             recipe["_source"] = src
             print(f"[SCREENSHOT] stored blob: {shot_url}")
-        else:
-            print(f"[SCREENSHOT] no capture for {url_norm}")
+            return True
+        print(f"[SCREENSHOT] no capture for {url_norm}")
+        return False
     except Exception as e:
         print(f"[SCREENSHOT] capture failed (continuing): {e}")
+        return False
 
 
 def _stamp_translation_provenance(recipe, meta) -> None:
