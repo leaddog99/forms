@@ -55,7 +55,8 @@ TEASER_RECIPES = 2
 # of the review. A reader of the page source can read these few; that is the
 # trade the curator chose. The rest stay counted, never listed.
 TEASER_HAZED = 2
-HAZED_FIELDS = ("rank", "title", "author", "site", "site_icon", "grade", "rating", "page_image")
+HAZED_FIELDS = ("rank", "title", "author", "site", "site_icon", "grade", "rating", "page_image",
+                "snippet", "snippet_from")
 
 # Review fields, in reading order. Our reviews are for members only (curator
 # 2026-12-02), so no review text is in the teaser, not even the one-line hook.
@@ -73,6 +74,12 @@ TEASER_SAMPLE_FULL = True
 # The list shows the opening of our summary under each version a reader can open
 # the review of (clamped to two lines in the browser, ending "more...").
 SNIPPET_SENTENCES = 3
+# Every card carries a two-line opening (curator 2026-12-02: "it should be for
+# all of them"). Where the review is members-only, a visitor gets just its
+# first SNIPPET_LOCKED_SENTENCES; where we have no review, the publisher's own
+# description stands in (snippet_from = "publisher").
+SNIPPET_LOCKED_SENTENCES = 2
+_PUBLISHER_JUNK = re.compile(r"(recipe video above|jump to recipe|print recipe|scroll down)[^.!?]*[.!?]?\s*", re.I)
 
 
 def can_read_full(user: Optional[dict], is_staff) -> bool:
@@ -303,6 +310,14 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
                     if lead:
                         entry["review_preview"] = {"lead": lead}
                         sample_given = True
+        if not entry.get("snippet"):
+            if rv and rv.get("summary"):
+                entry["snippet"], _ = _sentences(rv["summary"], SNIPPET_LOCKED_SENTENCES)
+            else:
+                desc = _PUBLISHER_JUNK.sub("", (d.get("description") or "").replace(" ", " ")).strip()
+                if desc:
+                    entry["snippet"], _ = _sentences(desc, SNIPPET_SENTENCES)
+                    entry["snippet_from"] = "publisher"
         chef = chefs_lib.chef_for_author(conn, author, index) if author else None
         if chef:
             bio = chefs_lib.shown_bio(chef)

@@ -130,10 +130,20 @@ def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False) -> str:
                    f'{_e(btn)}</button>')
     extra = ' extra" hidden' if i >= SHOWN_FIRST else '"'
     # The opening of our summary, wherever this reader can open the review.
+    # "more..." goes wherever this card leads: our review if it opens here, Join
+    # if the review is members-only, else the publisher's own page.
     snip = ""
-    if r.get("snippet") and not hazed and "data-toggle" in control:
-        snip = (f'<div class="snip"><p>{_e(r["snippet"])}</p>'
-                f'<button type="button" class="snip-more" data-open>{_e(STR["more"])}</button></div>')
+    if r.get("snippet"):
+        if hazed:
+            more = f'<span class="snip-more">{_e(STR["more"])}</span>'
+        elif "data-toggle" in control:
+            more = f'<button type="button" class="snip-more" data-open>{_e(STR["more"])}</button>'
+        elif r.get("has_review"):
+            more = f'<a class="snip-more" href="{JOIN_URL}">{_e(STR["more"])}</a>'
+        else:
+            more = (f'<a class="snip-more" href="{_e(r.get("source_url"))}" target="_blank" '
+                    f'rel="noopener">{_e(STR["more"])}</a>')
+        snip = f'<div class="snip"><p>{_e(r["snippet"])}</p>{more}</div>'
     if hazed:
         extra = ' hazed"'
     ident = "" if hazed else f' data-i="{i}" id="v{r["rank"]}"'
