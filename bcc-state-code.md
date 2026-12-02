@@ -14574,8 +14574,8 @@ resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`
 4. Biographies get no rewrite after a failed check; alternate Wikipedia spellings are not tried.
 5. Site icons (`domains.logo_url`) are still remote addresses, not copies in our image store.
 5a. (Reverse standby DONE: a843c3b, first night passed 12-02.)
-5b. Flip paperwork: `docs/disaster-recovery.md` and the plan doc still describe MARLEY as live and
-   the tunnel step as a token move. Re-embed the 530 + 10 stale embeddings and 2 product vectors
+5b. (Flip paperwork DONE 12-02: DR doc §7 rewritten for BAILEY live / MARLEY_SVR standby, with
+   the failover steps; plan doc's two rollback notes corrected.) Re-embed the 530 + 10 stale embeddings and 2 product vectors
    (`scripts.reembed_identity`), a data condition found on both machines.
 6. Saving while signed in is untested in a browser on Authors and Places.
 7. The Postgres ETL does not know `places`, `dish_places`, `chefs`, `recipe_reviews` or

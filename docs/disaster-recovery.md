@@ -1,5 +1,8 @@
 # Disaster Recovery — the whole scheme
 
+> **Current state: §7 (2026-12-02, BAILEY live, MARLEY_SVR warm standby).** §1–§6
+> and §8 are the history; times and hosts in them are as they were then.
+
 **Written 2026-08-24**, the day the scheme was completed: the git-side dump was
 retired (repo 1.6GB → 31MB), the offsite tier moved to Google Drive, the nightly
 gained `--verify`, and the DR audit found and closed two unprotected assets
@@ -151,9 +154,10 @@ password manager (keys — if maintained, see G3).
 | part | recreation |
 |---|---|
 | NSSM service **BCC** | nssm binary at `C:\tools\nssm\...\win64\nssm.exe`; `nssm install BCC` pointing at the venv python + uvicorn on :8009 (inspect current config anytime: `nssm dump BCC`); StartMode=Auto. `bcc_restart.bat` / `bcc_start.bat` in the repo encode the runtime invocation. |
-| Task **"BCC Recipes DB Backup"** | `schtasks /Create /TN "BCC Recipes DB Backup" /TR "C:\...\forms\bcc_backup_scheduled.bat" /SC DAILY /ST 03:00` |
+| Task **"BCC Recipes DB Backup"** | `schtasks /Create /TN "BCC Recipes DB Backup" /TR "C:\...\forms\bcc_backup_scheduled.bat" /SC DAILY /ST 01:30` (on BAILEY since 11-30, run whether or not john is logged on; needs his password once). With it: **"BCC Backup Check"** (`bcc_backup_check.bat`, daily 06:00) and **"BCC Dish Schedule"** (`bcc_schedule.bat`, hourly). Also `cmdkey /add:Adam ...` as john, or the nightly cannot reach ADAM. |
 | rclone remote **gdrive** | Since 2026-10-29 the remote runs on OUR OWN OAuth client (Google Cloud project "BCC Backups", Desktop client "rclone BCC nightly"); its client JSON lives in the password manager. Recreate: `rclone config create gdrive drive scope drive.file client_id=<id> client_secret=<secret>` + browser OAuth (2 min). Without the JSON, make a new Desktop client in that project (console → Google Auth Platform → Clients). Binary: winget `Rclone.Rclone`, copy at `C:\Users\john\bin\rclone.exe`. **`drive.file` means a new client cannot see the old client's folder** — re-seed from ADAM (`bcc_rclone_client_id.ps1` does exactly that). |
-| Cloudflare tunnel | `cloudflared` service mapping recipes.tbotb.com → localhost:8009 ([[project_cloudflare_tunnel]]); config lives with cloudflared, NOT in this repo. |
+| Cloudflare tunnel | Since 11-30 the BCC hostnames ride BAILEY's `bestcooksclub` tunnel (shared with f2n, mbg, DPI), all → `http://127.0.0.1:8009`; MARLEY_SVR's `recipes` tunnel is kept, empty, for failover (§7). Hostnames are moved between tunnels in the Cloudflare dashboard, not by reinstalling cloudflared ([[project_cloudflare_tunnel]]); config lives with cloudflared, NOT in this repo. |
+| Playwright browser | `python -m playwright install chromium` inside BCC's venv; the build must match BCC's playwright version (1161 for 1.51.0), whatever other apps installed. |
 | ADAM share | `\\Adam\tbotb` reachable (Z: mapping is per-session; the bat uses UNC on purpose). |
 | Windows watchdog bits | `kernel_power_check.bat`, `bcc_schedule.bat` — see docs/host-stability-and-watchdog.md. |
 
@@ -245,7 +249,138 @@ password manager (keys — if maintained, see G3).
 
 ---
 
-## 7. The scheme as it stands — 2026-10-29 (read this first; §1–§6 are the history)
+## 7. The scheme as it stands — 2026-12-02, BAILEY live (read this first; §1–§6 and §8 are the history)
+
+**BCC moved to BAILEY on 2026-11-30.** The roles of the two machines swapped: BAILEY
+is the primary, MARLEY_SVR is the warm standby. The plan and the flip day are in
+`docs/bcc-to-bailey-migration-plan.md`; the generic steps for any new host are in
+`docs/new-host-cutover-playbook.md`.
+
+**Five places hold state.**
+- **BAILEY** (primary). It runs the recipes app (NSSM service `BCC`, :8009), the
+  three BCC tasks and the Cloudflare tunnel `bestcooksclub`. That one tunnel carries
+  recipes.tbotb.com, bestcooksclub.com, www.bestcooksclub.com, bestcooks.club,
+  www.bestcooks.club and bailey.tbotb.com (all to `http://127.0.0.1:8009`), plus
+  f2n, mbg and DPI. BAILEY also owns the kits (llmkit, imagekit) and holds the
+  Postgres databases `bcc` and `bcc_test` (migration steps 1–3; nothing reads them
+  yet, so they carry no production data).
+- **MARLEY_SVR** (warm standby, 192.168.1.196, Windows login `johnlandry`). Fed
+  nightly from BAILEY. Its `BCC` service is set to Manual and is running, its
+  Cloudflared service is Disabled, and its three BCC tasks are disabled. Its own
+  tunnel, `recipes`, still exists in Cloudflare but carries no routes.
+- **ADAM**, the NAS (`\\Adam\tbotb`): every nightly set, both mirrors.
+- **Google Drive** (offsite), shared sign-in with DPI on BCC's own OAuth client.
+- **GitHub** (code).
+
+MARLEY-OLD is off the LAN until its decommission list is done.
+
+**What protects what:**
+
+| asset | where it lives | protection | cadence | proof |
+|---|---|---|---|---|
+| recipes.db, training.db | BAILEY | `backup_db.py --verify` → ADAM dated sets: an online-backup snapshot with a full integrity check, a SHA-256 match and a `.verified` note, and a dump replayed statement by statement and row-counted | 01:30 nightly | `RESTORE OK` in backup.log; 06:00 check A/B/C |
+| media.db, .env | BAILEY | rolling single copies on ADAM (`media_latest.db` snapshotted like the others, `env.backup`); the .env offsite copy is the password manager (G3) | nightly / human | check A |
+| generated/ (hero uploads), input/, docs, bats, .git | BAILEY | robocopy `/MIR` → ADAM `forms-mirror`; rclone → Drive `BCC-Backups/forms-mirror/` | nightly | mirror exit codes; check E |
+| recipes dumps offsite | — | rclone → Drive `BCC-Backups/recipes-db/` (14 days) + `db-latest/` (media + newest training) | nightly | check E |
+| ADAM retention | ADAM | `prune_backups.py` (14 days all / weekly to 90 / monthly after; training 7 days then monthly) + `#recycle` emptied | nightly, after the backup | `prune exit code: 0` |
+| warm standby | MARLEY_SVR | `bcc_sync_standby.ps1 -Standby MARLEY_SVR -WithDbs`: code and assets, then the newest VERIFIED ADAM set, stopping and restarting its server | nightly in the bat | check D: MARLEY_SVR answers 200 and serves exactly the snapshot's recipe count |
+| code | GitHub `leaddog99/forms` | push on every substantive commit, made ON BAILEY (MARLEY_SVR's tree only receives) | continuous | — |
+| the kits (llmkit, imagekit) | BAILEY owns, commits, pushes | GitHub (`leaddog99/llmkit`, `leaddog99/imagekit`); never mirrored between machines | per commit | — |
+| recipe-core | BAILEY, **no git repo anywhere** | ADAM `recipe-core-mirror` (nightly) + carried to MARLEY_SVR by the standby script | nightly | mirror exit code |
+| f2n, mbg, DPI | BAILEY only | GitHub; DPI has its own nightly (`DPI DB Backup` 02:30, `DPI Backup Check` 07:00); f2n has `F2N DB Backup` 04:00. These are those apps' own business, not covered here. | — | — |
+| whole machine | — | **no image of BAILEY exists.** The only image is MARLEY's one-off Veeam image of 2026-10-22. | — | — |
+
+**The nightly chain on BAILEY** (`bcc_backup_scheduled.bat`, task "BCC Recipes DB
+Backup", 01:30, runs whether or not john is logged on). The steps run in this
+order: backup with verify → prune → Drive `recipes-db` → robocopy project mirror →
+robocopy recipe-core mirror → standby sync → Drive `forms-mirror` → Drive
+`db-latest`. The bat picks the standby by host name: on BAILEY it feeds
+MARLEY_SVR, and on MARLEY_SVR or MARLEY2 it feeds BAILEY. So the same bat is
+right on either machine after a failover. It writes "standby sync ..." markers
+to backup.log.
+
+The task is not visible to a non-elevated `schtasks /Query` from a session; the
+check task reads it fine.
+
+**The morning check** (`backup_check.py`, task "BCC Backup Check", 06:00) judges
+OUTCOMES, not exit codes:
+- A: the ADAM files are fresh, and the newest snapshot passes a structure check.
+- B: last night's log block is complete with no failed stage, and the standby
+  section reached "sync done".
+- C: the task's result is 0.
+- D: the standby (MARLEY_SVR, reached over SSH to its own port 8009) serves the
+  snapshot's exact recipe count.
+- E: last night's dump is on Drive.
+
+Any failure sends one email to the curator. First fully green night with the
+reverse standby: 2026-12-02 ("MARLEY_SVR serves last night's snapshot exactly:
+20,103 recipes").
+
+**How BAILEY reaches MARLEY_SVR.** SSH as `johnlandry@192.168.1.196`. MARLEY_SVR's
+sshd sftp subsystem exits 1, so the rclone remote `marley_svr` uses
+`server_command` instead. BAILEY reaches ADAM with the password stored by
+`cmdkey`. A task started over SSH (`schtasks /Run`) reaches ADAM; an SSH session
+itself does not. rclone remotes on BAILEY: `gdrive:`, `marley_svr:`, and
+`bailey:`. `bailey:` is a leftover that points at BAILEY itself; nothing uses it
+now and it can be deleted.
+
+**Recovery, by what died:**
+- **Bad code** → git revert (on BAILEY), restart `BCC` on BAILEY.
+- **Bad DB** → playbook A (ADAM `.db`, newest with a `.verified` note) or playbook
+  B (dump replay), on BAILEY.
+- **BAILEY dies → fail over to MARLEY_SVR**, which already serves last night's
+  snapshot:
+  1. In the Cloudflare dashboard (Zero Trust → Networks → Tunnels), move the five
+     BCC hostnames from `bestcooksclub` to `recipes`. Do NOT stop Cloudflared on
+     BAILEY as a way to fail over: that tunnel also carries f2n, mbg and DPI.
+  2. On MARLEY_SVR, elevated: set Cloudflared to Automatic and start it; make
+     sure `BCC` is running and set it to Automatic.
+  3. Re-enable MARLEY_SVR's three BCC tasks. Its bat then tries to feed BAILEY
+     and will fail loudly until BAILEY is back.
+  4. Loss: anything saved on BAILEY after last night's 01:30 set.
+  5. Prove it by content and process, not by a 200 alone (cutover playbook step 8).
+  6. Then rebuild BAILEY per playbook C. f2n, mbg and DPI come back from GitHub
+     and their own backups.
+- **MARLEY_SVR dies** → nothing is down. Check D fails each morning until a new
+  standby exists: point the bat's host mapping at another machine and give it an
+  rclone remote (see the header of `bcc_sync_standby.ps1`).
+- **BAILEY and ADAM die** → fail over to MARLEY_SVR as above (it holds its own
+  copy of last night's set), then re-seed ADAM. If MARLEY_SVR is gone too, use
+  playbook D from Drive + GitHub + the password manager. That loses the page
+  cache and up to one day.
+- **Everything dies** → GitHub + Drive + the password manager still hold the
+  code, 14 days of verified dumps, the mirror, media/training, the keys and the
+  Drive client JSON.
+
+**Standing rules.**
+- The dump is verified by replay every night, or it is a hypothesis.
+- A standby is loaded only from a set with a `.verified` note.
+- `.env` and the Drive client JSON go offsite only through the password manager,
+  never the cloud tiers.
+- The kits are pulled from GitHub, never mirrored between machines.
+- The standby sync is one-way and overwrites the standby: never save work on
+  MARLEY_SVR.
+- Playwright's browser build is per Python environment and per playwright
+  version. BCC wants 1161; a rebuilt host must run
+  `python -m playwright install chromium` in BCC's own venv
+  (`C:\Users\john\PyCharm\venv`), or page screenshots fail. They did on BAILEY
+  from 16:05 to 18:38 on 11-30.
+- Drive runs on our own OAuth client (G4): if `rclone lsd gdrive:` ever prints
+  the "shared client_id" NOTICE again, the remote has regressed.
+
+**Open at this writing.**
+- The older `DPI-Backups` folder in Google Drive is to be deleted (curator).
+- Whether the Drive client JSON has left Downloads for the password manager was
+  not re-checked after the move.
+- MARLEY-OLD decommission list.
+- The Postgres databases on BAILEY get a backup tier when the app starts writing
+  to them (migration plan step 4 onward); today `backup_db.py` covers SQLite only.
+- No machine image of BAILEY.
+- BAILEY's three tasks have no time limit or wake-to-run set (asked, not decided).
+
+---
+
+## 8. The scheme on 2026-10-29 (superseded by §7; MARLEY_SVR was primary)
 
 **Five places hold state.** MARLEY_SVR (the restored clone, primary: recipes app,
 the three BCC tasks, the tunnel), BAILEY (warm standby of recipes AND the home of

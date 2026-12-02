@@ -237,7 +237,11 @@ reversible until step 5.
 ## 5. After the flip: the soak on SQLite (one week) and what MARLEY_SVR becomes
 
 MARLEY_SVR is the frozen rollback for seven days: `BCC`, `Cloudflared` and
-the tasks disabled, box on. Rollback = stop `Cloudflared` on BAILEY, start it
+the tasks disabled, box on. (AS DONE: since 12-01 MARLEY_SVR is the warm standby,
+fed nightly; the failover steps are in `docs/disaster-recovery.md` §7. Do NOT stop
+`Cloudflared` on BAILEY: the hostnames were moved onto BAILEY's `bestcooksclub`
+tunnel, which also carries f2n, mbg and DPI. Move the BCC hostnames back to the
+`recipes` tunnel in the dashboard instead.) Rollback as first written = stop `Cloudflared` on BAILEY, start it
 and `BCC` on MARLEY_SVR, re-enable its tasks; any recipe saved on BAILEY in
 between is copied back by hand, so the honest rollback window is the first day
 or two. MARLEY_SVR is not to run the long ETL or any unattended batch — it
@@ -535,6 +539,9 @@ or a token), **A** = the assistant over SSH.
 
 Rollback during the first day or two: stop Cloudflared on BAILEY, start it and BCC on MARLEY,
 re-enable MARLEY's tasks, and copy back by hand anything saved on BAILEY in between.
+**Superseded (12-02):** the flip moved the hostnames onto BAILEY's shared `bestcooksclub`
+tunnel instead of step 8's reinstall, so stopping Cloudflared on BAILEY would also take
+down f2n, mbg and DPI. Fail over per `docs/disaster-recovery.md` §7.
 
 Separate from the day, in a DPI session on BAILEY: move DPI's backup onto the shared Google
 sign-in. Until then BCC's off-site copy from BAILEY has no working remote of its own, so
