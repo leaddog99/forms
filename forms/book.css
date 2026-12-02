@@ -132,11 +132,13 @@ a:hover { color: var(--accent-dark); }
 .haze.sample i { display: block; height: 11px; border-radius: 6px; background: #e1d3c2; margin: 7px 0; }
 .haze.sample i[style="width:0%"] { display: none; }
 .btn.members { display: inline-flex; align-items: center; text-decoration: none; color: var(--muted); border-style: dashed; font-weight: 400; }
-/* Trial (curator 12-02): the page screenshot as the card's left edge, full row
-   height, the rank to its right. 140 px tall at the capture's own 800:427, so
-   nothing is cropped. Wider screens only; phones keep the stacked card. */
+/* Trial (curator 12-02): rank at the far left, top-aligned and smaller; then
+   the page screenshot running the card's full height (top to bottom border),
+   170 px tall at the capture's own 800:427, so nothing is cropped. Wider
+   screens only; phones keep the stacked card. */
 @media (min-width: 641px) {
   .card:not(.open) .row { align-items: center; }
-  .card .thumb-link { order: -1; flex: 0 0 262px; align-self: stretch; margin: -14px 0 -14px -18px; display: block; }
-  .card .thumb-link .thumb { width: 262px; height: 140px; flex: none; border: 0; border-right: 1px solid var(--line); border-radius: 16px 0 0 16px; object-fit: cover; object-position: 0 0; }
+  .card:not(.open) .rank { align-self: flex-start; flex: 0 0 26px; font-size: 24px; text-align: left; padding-top: 2px; }
+  .card .thumb-link { flex: 0 0 318px; align-self: stretch; margin: -14px 0; display: block; }
+  .card .thumb-link .thumb { width: 318px; height: 170px; flex: none; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-radius: 0; object-fit: cover; object-position: 0 0; }
 }
