@@ -23,11 +23,22 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from html import escape
 from typing import Optional
 
 SHOWN_FIRST = 5          # cards drawn open to view before "Show the other N"
-ASSET_V = "20261202e"    # cache-bust for book.css / book.js; bump when they change
+_FORMS = Path(__file__).resolve().parents[2] / "forms"
+
+
+def asset_v(name: str) -> str:
+    """Cache-bust for book.css / book.js from the file itself (its mtime), so an
+    edit reaches readers - and gets past Cloudflare's cached copy - without a
+    hand-bumped constant or a service restart."""
+    try:
+        return format(int((_FORMS / name).stat().st_mtime), "x")
+    except OSError:
+        return "0"
 
 _LAUNCH = ('<svg class="launch" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" '
            'stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5H3v9.5h9.5V9.5"/>'
@@ -187,11 +198,11 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url) -> str:
 <meta property="og:description" content="{_e(meta_desc)}">
 <meta property="og:url" content="{_e(canonical_url)}">
 {og_image}
-<link rel="stylesheet" href="/forms/book.css?v={ASSET_V}">
+<link rel="stylesheet" href="/forms/book.css?v={asset_v("book.css")}">
 <link rel="stylesheet" href="/forms/library-shell.css?v=20261202a">
 <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
 <script src="/forms/library-shell.js?v=20261202b" defer></script>
-<script src="/forms/book.js?v={ASSET_V}" defer></script>
+<script src="/forms/book.js?v={asset_v("book.js")}" defer></script>
 <script type="application/ld+json">{_json_for_script(item_list)}</script>
 </head>
 <body>

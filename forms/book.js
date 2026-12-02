@@ -53,24 +53,24 @@
   function reviewHtml(r) {
     const n = data.recipes.length, v = r.review;
     const go = r.source_url ? `<a class="go" href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(STR.getAt(r.site))}${LAUNCH}</a>` : '';
-    const shot = r.page_image ? `<a class="page-shot" href="${esc(r.source_url)}" target="_blank" rel="noopener" aria-label="${esc(STR.getAt(r.site))}"><img src="${esc(r.page_image)}" alt="" width="800" height="427" loading="lazy" decoding="async"></a><div class="caption">${esc(STR.pageCaption)}${LAUNCH}</div>` : '';
+    const shot = r.page_image ? `<div class="shot-wide"><a class="page-shot" href="${esc(r.source_url)}" target="_blank" rel="noopener" aria-label="${esc(STR.getAt(r.site))}"><img src="${esc(r.page_image)}" alt="" width="800" height="427" loading="lazy" decoding="async"></a><div class="caption">${esc(STR.pageCaption)}${LAUNCH}</div></div>` : '';
     const nums = `<div class="nums">${r.rating && r.rating.value ? `<div><b>${r.rating.value.toFixed(1)}</b> ${esc(STR.of5)}<div>${esc(STR.readersRatings(r.rating.count))}</div></div>` : ''}<div><b>${esc(STR.rankOf(r.rank, n))}</b><div>${esc(STR.ourRank)}</div></div></div>`;
     if (!v) {
       const parts = (r.review_locked || []).map(k => STR.sections[k]).filter(Boolean);
       const body = r.has_review
         ? `<div class="locked"><strong>${esc(STR.lockedTitle)}</strong>${parts.length ? esc(STR.lockedHas(listSentence(parts))) : ''}<br><a class="cta" href="${JOIN_URL}">${esc(STR.join)}</a></div>`
         : `<p>${esc(STR.noReview)}</p>`;
-      return `<div class="review"><div class="review-main">${r.sets_apart ? `<p class="summary">${esc(r.sets_apart)}</p>` : ''}${body}<div>${go}</div></div><aside class="review-side">${shot}<div class="box"><div class="label">${esc(STR.analytics)}</div>${nums}</div></aside></div>`;
+      return `<div class="review">${shot}<div class="review-main">${r.sets_apart ? `<p class="summary">${esc(r.sets_apart)}</p>` : ''}${body}<div>${go}</div></div><aside class="review-side"><div class="box"><div class="label">${esc(STR.analytics)}</div>${nums}</div></aside></div>`;
     }
     const sec = (label, text, extra = '') => text ? `<div><div class="label">${esc(label)}</div><p>${esc(text)}</p>${extra}</div>` : '';
     const cook = r.cook && (r.cook.bio_short || r.cook.photo_url)
       ? `<div class="cook">${r.cook.photo_url ? `<img src="${esc(r.cook.photo_url)}" alt="${esc(r.cook.name)}" width="96" height="96" loading="lazy" decoding="async">` : ''}<div><strong>${esc(STR.aboutCook)}</strong> ${esc(r.cook.bio_short || '')}</div></div>` : '';
     const tools = (v.key_tools || []).length
       ? `<div class="box"><div class="label">${esc(STR.tools)}</div>${v.key_tools.map(t => `<div><strong>${esc(t.name)}.</strong> ${esc(t.why)}</div>`).join('')}</div>` : '';
-    return `<div class="review"><div class="review-main">${cook}${v.summary ? `<p class="summary">${esc(v.summary)}</p>` : ''}
+    return `<div class="review">${shot}<div class="review-main">${cook}${v.summary ? `<p class="summary">${esc(v.summary)}</p>` : ''}
       ${sec(STR.tradition, v.tradition, v.why_changed ? `<p class="guess">${esc(STR.guess)} ${esc(v.why_changed)}</p>` : '')}
       ${sec(STR.wobbles, v.wobbles)}<div class="pair">${sec(STR.bestFor, v.best_for)}${sec(STR.tip, v.hint)}</div><div>${go}</div></div>
-      <aside class="review-side">${shot}<div class="box"><div class="label">${esc(STR.analytics)}</div>${nums}${v.analytics ? `<p style="margin:0">${esc(v.analytics)}</p>` : ''}</div>${tools}</aside></div>`;
+      <aside class="review-side"><div class="box"><div class="label">${esc(STR.analytics)}</div>${nums}${v.analytics ? `<p style="margin:0">${esc(v.analytics)}</p>` : ''}</div>${tools}</aside></div>`;
   }
 
   function setOpen(card, open) {
