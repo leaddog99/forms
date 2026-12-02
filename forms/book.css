@@ -154,3 +154,21 @@ a:hover { color: var(--accent-dark); }
 .snip.fits .snip-more { display: none; }
 .card.open .snip { display: none; }
 .recs .card:not(.open) .thumb-link { cursor: pointer; }
+/* Wide screens, closed card, as a grid (curator 12-02): the summary spans the
+   whole width right of the screenshot, under the grade and button too.
+     rank | shot | title      | stats
+     rank | shot | cook       | stats
+     rank | shot | summary ........... |
+   who-block's children join the grid directly (display: contents). */
+@media (min-width: 641px) {
+  .card:not(.open) .row { display: grid; grid-template-columns: 26px 318px minmax(0, 1fr) auto;
+    grid-template-rows: 1fr auto auto auto 1fr; column-gap: 14px; row-gap: 2px; align-items: center; }
+  .card:not(.open) .rank { grid-column: 1; grid-row: 1 / -1; align-self: start; }
+  .card:not(.open) .thumb-link { grid-column: 2; grid-row: 1 / -1; }
+  .card:not(.open) .who-block { display: contents; }
+  .card:not(.open) .who-block h3 { grid-column: 3; grid-row: 2; }
+  .card:not(.open) .who { grid-column: 3; grid-row: 3; }
+  .card:not(.open) .hook { grid-column: 3 / 5; grid-row: 4; }
+  .card:not(.open) .stats { grid-column: 4; grid-row: 2 / 4; align-self: center; }
+  .card:not(.open) .snip { grid-column: 3 / 5; grid-row: 4; margin-top: 8px; }
+}
