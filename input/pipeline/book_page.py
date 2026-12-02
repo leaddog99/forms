@@ -67,6 +67,12 @@ TEASER_REVIEW_FIELDS: tuple = ()
 # then the rest hazed. The hazed part is drawn from placeholders in the browser;
 # its text is never sent.
 TEASER_PREVIEW_SENTENCES = 2
+# For now the sample is the WHOLE review, cook's bio included (curator
+# 2026-12-02, "for now"). False goes back to the opening-plus-haze sample.
+TEASER_SAMPLE_FULL = True
+# The list shows the opening of our summary under each version a reader can open
+# the review of (clamped to two lines in the browser, ending "more...").
+SNIPPET_SENTENCES = 3
 
 
 def can_read_full(user: Optional[dict], is_staff) -> bool:
@@ -280,10 +286,15 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
         if rv:
             for f in TEASER_REVIEW_FIELDS:
                 entry[f] = rv.get(f) or ""
-            if full:
+            sample = (not full and not sample_given and len(recipes) < TEASER_RECIPES
+                      and bool(rv.get("summary")))
+            if full or (sample and TEASER_SAMPLE_FULL):
                 review = {f: rv.get(f) or "" for f in REVIEW_FIELDS if f != "key_tools"}
                 review["key_tools"] = _key_tools(rv.get("key_tools"))
                 entry["review"] = review
+                entry["snippet"], _ = _sentences(rv.get("summary") or "", SNIPPET_SENTENCES)
+                if sample:
+                    sample_given = True
             else:
                 # Say WHAT is locked (which sections exist), never what they say.
                 entry["review_locked"] = [f for f in REVIEW_FIELDS if rv.get(f)]
@@ -297,7 +308,7 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
             bio = chefs_lib.shown_bio(chef)
             entry["cook"] = ({"name": bio.get("name"), "bio_short": bio.get("bio_short"),
                               "photo_url": local_url(bio.get("photo_url") or "")}
-                             if full else {"name": bio.get("name"),
+                             if (full or entry.get("review")) else {"name": bio.get("name"),
                                            "bio_locked": bool(bio.get("bio_short"))})
         recipes.append(entry)
 

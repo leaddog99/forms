@@ -65,6 +65,7 @@ STR = {
     "read_review": "Read our review",
     "look": "A closer look",
     "members_review": "Review for members",
+    "more": "more…",
     "show_more": lambda n: f"Show the other {n} versions",
     "more_title": lambda n: f"{n} more versions, ranked and reviewed",
     "more_body": "The whole ranking, and our review of every version, are for members.",
@@ -121,19 +122,24 @@ def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False) -> str:
     # every other card points at membership instead.
     if hazed:
         control = ""
-    elif teaser and not r.get("review_preview"):
+    elif teaser and not (r.get("review_preview") or r.get("review")):
         control = (f'<a class="btn members" href="{JOIN_URL}">{_e(STR["members_review"])}</a>'
                    if r.get("has_review") else "")   # never promise a review we have not written
     else:
         control = (f'<button type="button" class="btn" data-toggle="{i}" aria-expanded="false">'
                    f'{_e(btn)}</button>')
     extra = ' extra" hidden' if i >= SHOWN_FIRST else '"'
+    # The opening of our summary, wherever this reader can open the review.
+    snip = ""
+    if r.get("snippet") and not hazed and "data-toggle" in control:
+        snip = (f'<div class="snip"><p>{_e(r["snippet"])}</p>'
+                f'<button type="button" class="snip-more" data-open>{_e(STR["more"])}</button></div>')
     if hazed:
         extra = ' hazed"'
     ident = "" if hazed else f' data-i="{i}" id="v{r["rank"]}"'
     return (f'<article class="card{extra}{ident}>'
             f'<div class="row"><div class="rank" aria-label="{_e(STR["rank_aria"](r["rank"]))}">{r["rank"]}</div>'
-            f'{thumb}<div class="who-block"><h3>{_e(r.get("title"))}</h3><div class="who">{who_html}</div>{hook}</div>'
+            f'{thumb}<div class="who-block"><h3>{_e(r.get("title"))}</h3><div class="who">{who_html}</div>{hook}{snip}</div>'
             f'<div class="stats">{stats}{control}</div></div></article>')
 
 

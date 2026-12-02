@@ -68,7 +68,7 @@ a:hover { color: var(--accent-dark); }
 .btn { height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: #fff; font: 600 14px var(--font-body); color: var(--ink); cursor: pointer; }
 .more { align-self: center; }
 
-.review { display: flex; flex-wrap: wrap; gap: 24px; }
+.review, .review-closing { display: flex; flex-wrap: wrap; gap: 24px; }
 .review-main { flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
 .review-main p { margin: 0; }
 .summary { font-size: 17px; line-height: 1.5; }
@@ -142,3 +142,17 @@ a:hover { color: var(--accent-dark); }
   .card .thumb-link { flex: 0 0 318px; align-self: stretch; margin: -14px 0; display: block; }
   .card .thumb-link .thumb { width: 318px; height: 170px; flex: none; border: 0; border-left: 1px solid var(--line); border-right: 1px solid var(--line); border-radius: 0; object-fit: cover; object-position: 0 0; }
 }
+/* The opening of our summary in the list (curator 12-02): two lines, the last
+   few words of the second line blurring into "more..." which opens the review. */
+.snip { position: relative; margin-top: 6px; font-size: 15px; line-height: 1.45; color: #4a3b30; }
+.snip p { margin: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.snip-more { position: absolute; right: 0; bottom: 0; height: 1.45em; padding: 0 0 0 3.5em; border: 0; margin: 0;
+  font: inherit; font-weight: 600; color: var(--accent); cursor: pointer;
+  background: linear-gradient(to right, transparent 0, color-mix(in srgb, var(--card) 75%, transparent) 2.2em, var(--card) 3.3em); }
+.snip-more::before { content: ""; position: absolute; top: 0; bottom: 0; left: -1.2em; width: 4.8em; pointer-events: none;
+  backdrop-filter: blur(2.5px); -webkit-backdrop-filter: blur(2.5px);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 60%); mask-image: linear-gradient(to right, transparent, #000 60%); }
+.snip-more:hover { text-decoration: underline; }
+.snip.fits .snip-more { display: none; }
+.card.open .snip { display: none; }
+.recs .card:not(.open) .thumb-link { cursor: pointer; }

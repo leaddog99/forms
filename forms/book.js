@@ -89,11 +89,32 @@
       <div>${go}</div></div><aside class="review-side"><div class="box"><div class="label">${esc(STR.analytics)}</div>${nums}</div></aside></div>`;
   }
 
-  function setOpen(card, open) {
+  // A review opening in place grows from the top down, and folds back up when
+  // closed (curator 12-02: appearing all at once reads as a new page). Off
+  // when the reader asks for reduced motion; never on a redraw or deep link.
+  const MOTION = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function setOpen(card, open, animate = false) {
     const i = +card.dataset.i, r = data.recipes[i], btn = card.querySelector('[data-toggle]');
+    const old = card.querySelector('.review');
     card.classList.toggle('open', open);
-    card.querySelector('.review')?.remove();
-    if (open) card.insertAdjacentHTML('beforeend', reviewHtml(r));
+    if (old) {
+      if (!open && animate && MOTION) {
+        old.classList.remove('review');            // no longer "the" review
+        old.classList.add('review-closing');
+        old.style.overflow = 'hidden';
+        old.animate([{ height: old.offsetHeight + 'px', opacity: 1 }, { height: '0px', opacity: 0 }],
+          { duration: 220, easing: 'ease-in' }).onfinish = () => old.remove();
+      } else old.remove();
+    }
+    if (open) {
+      card.insertAdjacentHTML('beforeend', reviewHtml(r));
+      const el = card.lastElementChild;
+      if (animate && MOTION) {
+        el.style.overflow = 'hidden';
+        el.animate([{ height: '0px', opacity: 0 }, { height: el.scrollHeight + 'px', opacity: 1 }],
+          { duration: 450, easing: 'cubic-bezier(.3,.6,.3,1)' }).onfinish = () => { el.style.overflow = ''; };
+      }
+    }
     btn.setAttribute('aria-expanded', String(open));
     btn.textContent = open ? STR.closeReview : (r.has_review ? STR.readReview : STR.look);
   }
@@ -105,12 +126,25 @@
       e.target.closest('#showMore').remove();
       return;
     }
-    const btn = e.target.closest('.recs [data-toggle]');
+    // In the list, the screenshot and "more..." open the review (curator
+    // 12-02); once open, the review's own screenshot links to the site. A card
+    // with no review to open keeps its screenshot as the link out.
+    const shot = e.target.closest('.recs .card:not(.open) .thumb-link');
+    const opener = e.target.closest('.recs [data-open]');
+    let btn = e.target.closest('.recs [data-toggle]');
+    if ((shot || opener) && !btn) {
+      const c = (shot || opener).closest('.card');
+      btn = c.querySelector('[data-toggle]');
+      if (!btn) return;                       // nothing to open: follow the link
+      e.preventDefault();
+    }
     if (!btn) return;
     const card = btn.closest('.card');
-    const willOpen = !card.classList.contains('open');
-    document.querySelectorAll('.card.open').forEach(c => setOpen(c, false));
-    if (willOpen) { setOpen(card, true); card.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
+    const willOpen = !card.classList.contains('open') || !!opener || !!shot;
+    // Closing the one you are reading folds it up; switching to another closes
+    // the old one at once, so the new one's position does not slide under you.
+    document.querySelectorAll('.card.open').forEach(c => setOpen(c, false, !willOpen));
+    if (willOpen) { setOpen(card, true, true); card.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
   });
   // A link to #v<rank> (e.g. from search) shows and opens that version, on load
   // and when the hash changes on an already-open page.
@@ -126,6 +160,16 @@
   openFromHash();
   window.addEventListener('hashchange', openFromHash);
 
+  // "more..." only when the summary really runs past its two lines.
+  function markSnips() {
+    document.querySelectorAll('.snip').forEach(s => {
+      const p = s.querySelector('p');
+      s.classList.toggle('fits', p.scrollHeight <= p.clientHeight + 1);
+    });
+  }
+  markSnips();
+  window.addEventListener('resize', markSnips);
+
   // ---- the full book, for readers who have it
   function signedIn() {
     try { const v = localStorage.getItem('app:self_user_id'); return v != null && v !== ''; } catch (e) { return false; }
@@ -140,7 +184,7 @@
     data = full;
     // The visitor's list is the first few only; a member gets every version.
     const list = document.getElementById('bk-list');
-    if (list && full.list_html) { list.innerHTML = full.list_html; document.getElementById('bk-haze')?.remove(); openFromHash(); }
+    if (list && full.list_html) { list.innerHTML = full.list_html; document.getElementById('bk-haze')?.remove(); openFromHash(); markSnips(); }
     document.querySelectorAll('.card.open').forEach(c => setOpen(c, true));   // redraw an open one
   }
   function staffBar(viewer) {
