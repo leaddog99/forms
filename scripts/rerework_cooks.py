@@ -87,6 +87,11 @@ def _rerework_one(tbl: str, rid: str, uid: int) -> dict:
         conn.execute(
             f"UPDATE {tbl} SET data=?, updated_at=? WHERE recipe_id=? AND user_id=?",
             (json.dumps(cur, ensure_ascii=False), cook.reworked_at, rid, uid))
+        if tbl == "master_recipes":      # kept by address too (cook_store.py)
+            import cook_store
+            _url = conn.execute("SELECT url_normalized FROM master_recipes WHERE recipe_id=?",
+                                (rid,)).fetchone()
+            cook_store.remember(conn, (_url[0] if _url else "") or "", cur["_cook"], recipe)
         conn.commit()
     return {"ok": True, "steps": len(cook.steps), "substeps": n_sub}
 

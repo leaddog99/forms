@@ -12751,6 +12751,14 @@ async def _handle_cook_rework_job(job: dict) -> dict:
             conn.execute(
                 f"UPDATE {table} SET data = ?, updated_at = ? WHERE recipe_id = ? AND user_id = ?",
                 (json.dumps(cur, ensure_ascii=False), cook.reworked_at, recipe_id, user_id))
+            # Keep it by address too, so a refresh that re-creates this row gets it
+            # back instead of paying for the rework again (cook_store.py). Stamped
+            # with the text the rework READ (`recipe`), not the row as it is now.
+            if user_id == 0:
+                _url = conn.execute(f"SELECT url_normalized FROM {table} WHERE recipe_id = ? AND user_id = ?",
+                                    (recipe_id, user_id)).fetchone()
+                import cook_store
+                cook_store.remember(conn, (_url[0] if _url else "") or "", ck_dump, recipe)
             conn.commit()
 
     await asyncio.to_thread(_save)
@@ -15046,6 +15054,25 @@ def _save_recipe_core(payload: dict) -> dict:
         _grade_recipe_on_save(recipe_dict, user_id=user_id)
     except Exception as e:
         print(f"[GRADE] FAILED (continuing save): {e}")
+
+    # COOK REWORK CARRY (2026-12-03). A refresh re-creates its web recipes from
+    # the extract cache, which never holds `_cook`; the rework is kept by address
+    # in recipe_cooks (cook_store.py) and put back here when the recipe's text is
+    # the text it was built from. Same equipment mirror as the rework job.
+    if user_id == 0 and normalized_source_url and not (recipe_dict.get("_cook") or {}).get("steps"):
+        try:
+            import cook_store
+            with _db() as conn:
+                _kept = cook_store.recall(conn, normalized_source_url, recipe_dict)
+            if _kept:
+                recipe_dict["_cook"] = _kept
+                _mirrored = _recipe_equipment_from_cook(_kept.get("equipment"))
+                if _mirrored:
+                    recipe_dict["equipment"] = _mirrored
+                print(f"[COOK] the kept cook rework is back on this recipe "
+                      f"({len(_kept.get('steps') or [])} steps; text unchanged)")
+        except Exception as e:
+            print(f"[COOK] kept rework lookup failed (continuing save): {e}")
 
     # The dish whose cohort THIS save joined (a master row that had to be
     # matched), read after the write so the editorial fill can be queued
