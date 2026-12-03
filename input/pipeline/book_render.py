@@ -305,12 +305,9 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
   <div class="stage">
     <div class="strip" id="bk-strip">
       <div class="pane" id="pane-dish">{dish_html}{next_html}</div>
-      <div class="pane" id="pane-recs">{recipes_html}</div>
-      <div class="pane" id="pane-recipe" inert><section aria-label="{_e(STR["the_recipe"])}" class="recipe-detail" id="bk-detail"></section></div>
+      <div class="pane" id="pane-recs"><div class="pane-bar narrow-only"><button type="button" class="pane-back" aria-label="{_e(STR["back_to"](name))}"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg><span>{_e(name)}</span></button></div>{recipes_html}</div>
+      <div class="pane" id="pane-recipe" inert><div class="pane-bar"><button type="button" class="pane-back" id="bk-back" aria-label="{_e(STR["back_to"](name))}"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg><span>{_e(name)}</span></button></div><section aria-label="{_e(STR["the_recipe"])}" class="recipe-detail" id="bk-detail"></section></div>
     </div>
-    <button type="button" class="pane-back" id="bk-back" hidden aria-label="{_e(STR["back_to"](name))}">
-      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>
-    </button>
   </div>
 </main>"""
     else:

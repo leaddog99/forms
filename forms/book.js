@@ -121,12 +121,16 @@
 
   // ---- PANES layout (?layout=panes, book_render.render): a strip of panels,
   // two in view. A card opens its recipe in the next panel instead of in place;
-  // the back arrow on the seam (or the browser's Back) slides back. History:
+  // the back bar atop the recipe panel (or the browser's Back) slides back. History:
   // opening from the list pushes #v<rank>; switching recipes replaces it.
   const strip = document.getElementById('bk-strip');
   const PANES = !!strip;
   const backBtn = document.getElementById('bk-back');
   const PAGE_TITLE = document.title;
+  const BOOK_TITLE = PAGE_TITLE.split(' · ').pop();     // "The Greek Cookbook"
+  // The recipe view's tab title: its own name and cook, then the book. The dish
+  // name is NOT repeated (a recipe is often just called "Moussaka").
+  const recipeTitle = (r) => [r.title, r.author || r.site].filter(Boolean).join(' by ') + ' · ' + BOOK_TITLE;
   let shownI = -1;                       // index into data.recipes in the recipe panel
 
   function paneList() { return [...strip.children]; }
@@ -138,7 +142,6 @@
   function setInert(left) {
     const n = perView();
     paneList().forEach((p, k) => p.toggleAttribute('inert', k < left || k >= left + n));
-    backBtn.hidden = left === 0;
   }
   // Bring pane `idx` into view as the RIGHT-most of the panels shown.
   function slideTo(idx, behavior = 'auto') {
@@ -169,9 +172,10 @@
       if (/^#v\d+$/.test(location.hash)) history.replaceState({ pane: 1 }, '', hash);
       else history.pushState({ pane: 1 }, '', hash);
     }
-    document.title = `${r.title} · ${PAGE_TITLE}`;
+    document.title = recipeTitle(r);
     slideTo(paneList().length - 1, behavior);
-    if (focus) backBtn.focus({ preventScroll: true });
+    // Move focus for keyboard and screen-reader users, without a ring after a mouse click.
+    if (focus) backBtn.focus({ preventScroll: true, focusVisible: false });
   }
   function showStart(behavior = 'auto') {
     const card = document.querySelector('.recs .card.selected');
@@ -191,10 +195,11 @@
     // (unless the reader asks for reduced motion: CSS scroll-behavior).
     fromLocation('instant');
     window.addEventListener('popstate', () => fromLocation('auto'));
-    backBtn.addEventListener('click', () => {
+    // Back: the bar atop the recipe panel (and, one panel at a time, atop the list).
+    document.querySelectorAll('.pane-back').forEach(b => b.addEventListener('click', () => {
       if (history.state && history.state.pane) history.back();      // undo our own push
       else { history.replaceState(null, '', location.pathname + location.search); showStart(); }   // arrived by deep link
-    });
+    }));
     // A trackpad swipe moves the strip without us: when it settles, keep the
     // inert panels, the arrow and the address in step with what is on screen.
     let settle;
@@ -215,7 +220,7 @@
       if (e.target.closest('.who a')) return;                        // the publisher's own link
       if (e.target.closest('a') && (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) return;
       e.preventDefault();
-      showRecipe(+card.dataset.i);
+      showRecipe(+card.dataset.i, { focus: e.detail === 0 });   // keyboard (detail 0) moves focus; a mouse click leaves no ring
     });
   }
 
