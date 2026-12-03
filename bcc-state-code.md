@@ -13957,6 +13957,32 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-12-03 (evening) - BOOK REVIEWS CHEAPER; WHAT A REFRESH THROWS AWAY IS NOW CARRIED; A TWO-PANEL
+  TRIAL OF THE DISH PAGE. Commits bec2e42, e8f401b, 2869d91, 9fe15ca, 5fe1401; all pushed.**
+  BOOK REVIEWS (bec2e42): timeout 300 s + one retry + a lost chunk asked for once more; prompt caching
+  on the shared recipe bundle; a number or over-long field is mended by a one-field repair call; a
+  rewrite sees its earlier entry and only the faulted field is taken. Moussaka 9 entries: $1.11 for 2
+  passes -> $0.78 for 9 passes; Moussaka 15/15 ok. Parallel calls cannot share a cache (a max_tokens=0
+  warm-up is refused with a forced tool), so most of the saving is in rewrites.
+  REFRESH CARRY (curator option B). Found: a dish/publisher refresh rebuilds its web recipes from
+  llm_extract_cache, which is written ONLY at extract, so the story (77 rows), editorial (79), hand
+  edits (~29 rows) and the cook rework were lost on every refresh. Now: `cook_store.py` (table
+  recipe_cooks, by address + a word hash of the text it was built from; 26 backfilled) and
+  `input/pipeline/recipe_carry.py` (table recipe_carry: parked in retire_master_membership before a
+  delete, or before a batch save overwrites a kept row; merged back in _save_recipe_core; edited
+  wording only when the publisher's text is unchanged). PROVEN on a real refresh (job 3885, Asparagus
+  Au Gratin): all 4 returning winners got story + editorial back; 12 dropouts parked. That refresh
+  shrank the dish 16 -> 7 (one search line, 12 results) - more search lines would fix it; the 3 new
+  recipes have no story yet. Not covered: "delete this publisher" (deliberate).
+  BREADCRUMB 16 px; links once cookbook/chapter pages exist (render book_url/chapter_url; curator:
+  any existing such pages get redone).
+  PANES TRIAL (5fe1401, /book/<slug>?layout=panes): the dish | the recipes, then the recipes | the
+  recipe, a scroll-snap strip with a back arrow on the seam, #v<rank> deep links, history in step;
+  classic page unchanged and default. Checked in headless Chromium at 1440x900 on a preview server
+  (BAILEY's Chrome is the curator's machine, so 127.0.0.1 there is not this box). Curator's model:
+  Alpha Anywhere's panels with activate hooks (memory project_book_panes_layout); later panels:
+  chapter, cookbook, commerce (products_for_class + clickstream.mint).
+  NEEDS A BCC RESTART for the panes trial (the carry and breadcrumb restarts were done by the curator).
 * **2026-12-03 (18:30) - GREEK CUISINE FIXES, THE "IN USE" SWITCH, AND THE INTERLUDE OBJECT + EDITOR.**
   GREEK (curator, after comparing Diane Kochilas's region tiles): Greek Macedonian renamed
   "Macedonia & Thrace" (key unchanged; place Thrace added); new "Mainland Greece" (places Central
