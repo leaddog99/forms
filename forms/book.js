@@ -33,7 +33,7 @@
     noReview: 'We have not written our review of this version yet.',
     join: 'Join Best Cooks Club',
     expired: 'Your session has expired, so this is the visitor page.', signInAgain: 'Sign in again',
-    recipesBtn: 'Recipes', backToList: 'Back to the recipes', backTo: (d) => `Back to ${d}`, memberView: 'Member view',
+    scoreLabel: 'score', recipesBtn: 'Recipes', backToList: 'Back to the recipes', backTo: (d) => `Back to ${d}`, memberView: 'Member view',
     sections: { summary: 'a summary', tradition: 'how it sits against tradition', why_changed: 'why it changed',
       our_notes: 'how it follows our notes', wobbles: 'where it wobbles', best_for: 'who it suits',
       hint: 'the cook’s tip', analytics: 'the analytics', key_tools: 'tools worth having' },
@@ -56,7 +56,10 @@
     const n = data.total || data.recipes.length, v = r.review;
     const go = r.source_url ? `<a class="go" href="${esc(r.source_url)}" target="_blank" rel="noopener">${esc(STR.getAt(r.site))}${LAUNCH}</a>` : '';
     const shot = r.page_image ? `<div class="shot-wide"><a class="page-shot" href="${esc(r.source_url)}" target="_blank" rel="noopener" aria-label="${esc(STR.getAt(r.site))}"><img src="${esc(r.page_image)}" alt="" width="800" height="427" loading="lazy" decoding="async"></a><div class="caption">${esc(STR.pageCaption)}${LAUNCH}</div></div>` : '';
-    const nums = `<div class="nums">${r.rating && r.rating.value ? `<div><b>${r.rating.value.toFixed(1)}</b> ${esc(STR.of5)}<div>${esc(STR.readersRatings(r.rating.count))}</div></div>` : ''}<div><b>${esc(STR.rankOf(r.rank, n))}</b><div>${esc(STR.ourRank)}</div></div></div>`;
+    // The publisher's own star rating is left out of the PANES recipe view
+    // (curator 12-03: only ~14% of recipes carry one, and counts do not compare
+    // across sites). The classic page still shows it.
+    const nums = `<div class="nums">${!PANES && r.rating && r.rating.value ? `<div><b>${r.rating.value.toFixed(1)}</b> ${esc(STR.of5)}<div>${esc(STR.readersRatings(r.rating.count))}</div></div>` : ''}<div><b>${esc(STR.rankOf(r.rank, n))}</b><div>${esc(STR.ourRank)}</div></div></div>`;
     if (!v && r.review_preview) return sampleHtml(r, go, shot, nums);
     if (!v) {
       const parts = (r.review_locked || []).map(k => STR.sections[k]).filter(Boolean);
@@ -179,12 +182,12 @@
     strip.scrollTo({ left: left * strip.firstElementChild.getBoundingClientRect().width, behavior });
   }
   function detailHead(r) {
-    const rating = r.rating || {};
+    const score = r.scores && r.scores.score;      // the ranking's blend score, as on the list
     const icon = r.site_icon ? `<img class="icon" src="${esc(r.site_icon)}" alt="" width="20" height="20" loading="lazy" referrerpolicy="no-referrer">` : '';
     const site = r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">${icon}${esc(r.site)}${LAUNCH}</a>` : esc(r.site);
     const who = [r.author ? `<span>${esc(r.author)}</span>` : '', site].filter(Boolean).join('<span class="sep"> &nbsp;·&nbsp; </span>');
     const stats = (r.grade ? `<div class="stat"><b>${esc(r.grade)}</b><span>${esc(STR.grade)}</span></div>` : '')
-      + (rating.value ? `<div class="stat"><b class="ink">${rating.value.toFixed(1)}</b><span>${esc(STR.readersRatings(rating.count))}</span></div>` : '');
+      + (score != null ? `<div class="stat"><b class="ink">${score.toFixed(1)}</b><span>${esc(STR.scoreLabel)}</span></div>` : '');
     return `<div class="detail-head"><div class="rank">${r.rank}</div><div><h2>${esc(r.title)}</h2><div class="who">${who}</div>${stats ? `<div class="stats">${stats}</div>` : ''}</div></div>`;
   }
   function showRecipe(i, { history: how = 'push', behavior = 'auto', focus = true } = {}) {
