@@ -112,3 +112,21 @@ body.panes-page .app-header .header-inner { max-width: 1640px; }
   .pane + .pane { border-left: 0; }
   .bk-controls { margin-left: 8px; gap: 8px; }
 }
+
+/* The brand never shrinks under the controls (the shared header lets its h1
+   shrink on small screens, so "Best Cooks Club" ran under the buttons). When
+   one row cannot hold brand + controls + menus, book.js sets .bar-wrap and the
+   controls drop to a line of their own; the header's real height then becomes
+   --header-h, so the panels below start beneath it. */
+body.panes-page .app-header { height: auto; min-height: 68px; }
+body.panes-page .app-header .header-inner { flex-wrap: nowrap; padding-top: 0; padding-bottom: 0; min-height: 68px; }
+body.panes-page .app-header h1 { flex: none; white-space: nowrap; }
+.bk-controls { flex: none; }
+body.panes-page .app-header.bar-wrap .header-inner { flex-wrap: wrap; row-gap: 8px; padding-top: 10px; padding-bottom: 10px; }
+body.panes-page .app-header.bar-wrap h1 { padding-top: 0; }
+/* line 1: brand + menus; a zero-height break; line 2: controls left, sign-in label right */
+.bar-break { display: none; }
+body.panes-page .app-header.bar-wrap .bar-break { display: block; order: 9; flex-basis: 100%; height: 0; }
+body.panes-page .app-header.bar-wrap .bk-controls { order: 10; flex: 1 1 auto; margin-left: 0; }
+body.panes-page .app-header.bar-wrap .identity-badge { order: 11; flex: 0 0 auto; }
+@media (max-width: 760px) { body.panes-page .app-header h1 { font-size: 24px; } }

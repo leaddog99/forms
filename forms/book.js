@@ -154,6 +154,23 @@
       backBtn.setAttribute('aria-label', toList ? STR.backToList : STR.backTo(data.dish.name));
     }
     if (fwdBtn) fwdBtn.hidden = !(n === 1 && left === 0);
+    fitBar();
+  }
+  // The control bar shares the header row with the brand and the menus. When
+  // they do not fit on one row, the controls drop to a line of their own
+  // (.bar-wrap), and the header's real height becomes --header-h, which the
+  // page and the panels are sized from.
+  const hdr = document.querySelector('.app-header');
+  const hdrInner = hdr && hdr.querySelector('.header-inner');
+  function fitBar() {
+    if (!hdrInner || !PANES) return;
+    if (!hdrInner.querySelector('.bar-break')) {        // where line 2 starts, when the bar drops
+      const br = document.createElement('span'); br.className = 'bar-break'; br.setAttribute('aria-hidden', 'true');
+      hdrInner.appendChild(br);
+    }
+    hdr.classList.remove('bar-wrap');
+    if (hdrInner.scrollWidth > hdrInner.clientWidth + 1) hdr.classList.add('bar-wrap');
+    document.body.style.setProperty('--header-h', `${hdr.offsetHeight}px`);
   }
   // Bring pane `idx` into view as the RIGHT-most of the panels shown.
   function slideTo(idx, behavior = 'auto') {
@@ -231,6 +248,8 @@
     if ('onscrollend' in window) strip.addEventListener('scrollend', settled);
     else strip.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(settled, 160); });
     window.addEventListener('resize', () => setInert(leftIndex()));
+    // The shared header adds its menus and the sign-in badge after load.
+    if (hdrInner) new MutationObserver(fitBar).observe(hdrInner, { childList: true, subtree: true });
     // TRIAL (curator 12-03): a publisher's page opens in ONE browser window of
     // its own, placed over our right-hand panel, instead of a new tab. Their
     // sites refuse to be framed (BBC, NYT, the Guardian send frame-ancestors /
