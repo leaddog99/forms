@@ -168,17 +168,16 @@ def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False, panes: boo
         title = f'<a class="pane-open" href="#v{r["rank"]}">{title}</a>'
     tail = f'<div class="stats">{stats}{control}</div>'
     if panes:
-        # PANES (curator 12-03): the ranking's numbers in a block under the photo,
-        # laid out like the dish editor's Top Recipes columns. No readers' rating.
-        sc = r.get("scores") or {}
-        def num(v, places):
-            return "—" if v is None else f"{v:.{places}f}"
+        # PANES (curator 12-03): the ranking's blend score as a slim 0-100 bar
+        # under the photo, the number at its right. Not computed = no bar
+        # (absent is not zero).
+        sc = (r.get("scores") or {}).get("score")
         tail = ""
-        if any(v is not None for v in sc.values()):
-            tail = (f'<div class="scores"><div class="sc-main"><b>{num(sc.get("score"), 1)}</b><span>{_e(STR["sc_score"])}</span></div>'
-                    f'<div class="sc-row"><div><b>{num(sc.get("ou"), 1)}</b><span>{_e(STR["sc_ou"])}</span></div>'
-                    f'<div><b>{num(sc.get("ou_pct"), 0)}</b><span>{_e(STR["sc_ou_pct"])}</span></div>'
-                    f'<div><b>{num(sc.get("pwr_pct"), 0)}</b><span>{_e(STR["sc_pwr_pct"])}</span></div></div></div>')
+        if sc is not None:
+            v = max(0.0, min(100.0, float(sc)))
+            tail = (f'<div class="score-bar" role="meter" aria-valuemin="0" aria-valuemax="100" '
+                    f'aria-valuenow="{v:.1f}" aria-label="{_e(STR["sc_score"])}" style="--v:{v:.1f}%">'
+                    f'<span class="track"><span class="fill"></span></span><b>{v:.1f}</b></div>')
     return (f'<article class="card{extra}{ident}>'
             f'<div class="row"><div class="rank" aria-label="{_e(STR["rank_aria"](r["rank"]))}">{r["rank"]}</div>'
             f'{thumb}<div class="who-block"><h3>{title}</h3><div class="who">{who_html}</div>{hook}{snip}</div>'
