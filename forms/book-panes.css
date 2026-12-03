@@ -67,14 +67,14 @@ body.panes-page .app-header .header-inner { max-width: 1640px; }
 .panes .stats .btn, .panes .snip-more, .panes .card .hook { display: none; }
 
 /* Row layout after the dish editor's Top Recipes list (curator 12-03):
-   rank | photo with our grade in a block beneath | name, byline, opening |
-   the readers' rating as a big serif number, like that list's SCORE column. */
-.panes .card:not(.open) .row { display: grid; grid-template-columns: 22px 120px minmax(0, 1fr) 92px;
+   rank | photo with the ranking's numbers in a block beneath | name, byline
+   (our grade as a small chip after the site), opening. */
+.panes .card:not(.open) .row { display: grid; grid-template-columns: 22px 136px minmax(0, 1fr);
   grid-template-rows: auto auto auto 1fr; column-gap: 14px; row-gap: 0; align-items: start; }
 .panes .card:not(.open) .rank { grid-column: 1; grid-row: 1 / -1; align-self: center; text-align: center;
   font: 400 15px/1 var(--font-body); color: var(--muted); }
 .panes .card:not(.open) .thumb-link { grid-column: 2; grid-row: 1 / 4; margin: 0; align-self: start; }
-.panes .card .thumb.photo { width: 120px; height: 90px; object-fit: cover; border-radius: 10px; border: 0; background: var(--lock); }
+.panes .card .thumb.photo { width: 136px; height: 96px; object-fit: cover; border-radius: 10px; border: 0; background: var(--lock); }
 .panes .card:not(.open) .who-block { display: contents; }
 .panes .card:not(.open) .who-block h3 { grid-column: 3; grid-row: 1; font-size: 18px; line-height: 1.25;
   font-weight: 600; letter-spacing: -.005em; margin: 1px 0 3px; }
@@ -84,24 +84,26 @@ body.panes-page .app-header .header-inner { max-width: 1640px; }
 .panes .card:not(.open) .who a:hover { color: var(--accent); }
 .panes .card:not(.open) .who .icon { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; border-radius: 3px; }
 .panes .card:not(.open) .who .launch { display: none; }
+.grade-chip { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  border-radius: 4px; font: 700 10.5px/15px var(--font-body); color: var(--accent); vertical-align: 1px; }
 .panes .card:not(.open) .snip { grid-column: 3; grid-row: 3 / 5; margin-top: 6px; }
 .panes .card:not(.open) .snip p { margin: 0; font-size: 14px; line-height: 1.5; color: color-mix(in srgb, var(--ink) 72%, var(--bg));
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
-/* the two numbers go to their own cells */
-.panes .card:not(.open) .stats { display: contents; }
-.panes .card:not(.open) .stat { display: flex; flex-direction: column; align-items: center; text-align: center; }
-.panes .card:not(.open) .stat span { font-size: 10px; line-height: 1.2; letter-spacing: .09em; text-transform: uppercase;
-  color: var(--muted); white-space: nowrap; }
-/* OUR GRADE: a block under the photo (may become a graphic) */
-.panes .card:not(.open) .stat:not(:has(b.ink)) { grid-column: 2; grid-row: 4; align-self: start; margin-top: 6px;
-  flex-direction: row; justify-content: center; gap: 8px; padding: 5px 8px; border-radius: 9px;
-  background: color-mix(in srgb, var(--accent) 7%, var(--card));
-  border: 1px solid color-mix(in srgb, var(--accent) 18%, var(--line)); }
-.panes .card:not(.open) .stat:not(:has(b.ink)) b { font: 700 17px/1 var(--font-body); color: var(--accent); }
-/* READERS' RATING: the big serif number at the right */
-.panes .card:not(.open) .stat:has(b.ink) { grid-column: 4; grid-row: 1 / -1; align-self: center; gap: 4px; }
-.panes .card:not(.open) .stat b.ink { font: 600 28px/1 var(--font-body); color: var(--accent-dark, #7a3815); }
-.panes .card:not(.open) .stat b.ink::before { content: "\2605"; font-size: 15px; color: #c8902e; margin-right: 3px; vertical-align: 5px; }
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+
+/* THE NUMBERS: a block under the photo, the editor list's columns in small:
+   the score large on top, then OU · OU% · PWR%. Serif figures, small-caps labels. */
+.scores { grid-column: 2; grid-row: 4; align-self: start; margin-top: 7px; padding: 7px 6px 6px;
+  border-radius: 10px; background: color-mix(in srgb, var(--accent) 6%, var(--card));
+  border: 1px solid color-mix(in srgb, var(--accent) 16%, var(--line)); display: flex; flex-direction: column; gap: 5px; }
+.scores b { display: block; font-family: var(--font-body); font-variant-numeric: lining-nums tabular-nums; }
+.scores span { display: block; font-size: 9px; line-height: 1.1; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.sc-main { text-align: center; }
+.sc-main b { font-size: 24px; line-height: 1; font-weight: 700; color: var(--accent-dark, #7a3815); }
+.sc-row { display: grid; grid-template-columns: repeat(3, 1fr); padding-top: 5px;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); }
+.sc-row div { text-align: center; }
+.sc-row div + div { border-left: 1px solid color-mix(in srgb, var(--accent) 12%, var(--line)); }
+.sc-row b { font-size: 14px; line-height: 1.1; font-weight: 600; color: var(--ink); }
 
 /* ---- the recipe panel: the chosen card's face, then our review */
 .recipe-detail { display: flex; flex-direction: column; gap: 18px; }

@@ -76,6 +76,7 @@ STR = {
     "the_recipe": "The recipe",
     "back_to": lambda dish: f"Back to {dish}",
     "recipes_btn": "Recipes",
+    "sc_score": "score", "sc_ou": "OU", "sc_ou_pct": "OU%", "sc_pwr_pct": "PWR%",
     "member_view": "Member view",
 }
 JOIN_URL = "/"           # no subscribe flow yet; the front door is the nearest real place
@@ -112,6 +113,8 @@ def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False, panes: boo
         who.append(f"<span>{_e(r['author'])}</span>")
     who.append(_link_out(r.get("source_url"), icon + _e(r.get("site"))))
     who_html = '<span class="sep"> &nbsp;·&nbsp; </span>'.join(who)
+    if panes and r.get("grade"):          # PANES: our grade as a small chip after the site
+        who_html += f' <span class="grade-chip" title="{_e(STR["grade"])}">{_e(r["grade"])}</span>'
     thumb = ""
     if panes:
         # PANES: our copy of the recipe's own photo, not their page. The card is
@@ -163,10 +166,23 @@ def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False, panes: boo
     title = _e(r.get("title"))
     if panes and not hazed:
         title = f'<a class="pane-open" href="#v{r["rank"]}">{title}</a>'
+    tail = f'<div class="stats">{stats}{control}</div>'
+    if panes:
+        # PANES (curator 12-03): the ranking's numbers in a block under the photo,
+        # laid out like the dish editor's Top Recipes columns. No readers' rating.
+        sc = r.get("scores") or {}
+        def num(v, places):
+            return "—" if v is None else f"{v:.{places}f}"
+        tail = ""
+        if any(v is not None for v in sc.values()):
+            tail = (f'<div class="scores"><div class="sc-main"><b>{num(sc.get("score"), 1)}</b><span>{_e(STR["sc_score"])}</span></div>'
+                    f'<div class="sc-row"><div><b>{num(sc.get("ou"), 1)}</b><span>{_e(STR["sc_ou"])}</span></div>'
+                    f'<div><b>{num(sc.get("ou_pct"), 0)}</b><span>{_e(STR["sc_ou_pct"])}</span></div>'
+                    f'<div><b>{num(sc.get("pwr_pct"), 0)}</b><span>{_e(STR["sc_pwr_pct"])}</span></div></div></div>')
     return (f'<article class="card{extra}{ident}>'
             f'<div class="row"><div class="rank" aria-label="{_e(STR["rank_aria"](r["rank"]))}">{r["rank"]}</div>'
             f'{thumb}<div class="who-block"><h3>{title}</h3><div class="who">{who_html}</div>{hook}{snip}</div>'
-            f'<div class="stats">{stats}{control}</div></div></article>')
+            f'{tail}</div></article>')
 
 
 def list_html(recipes: list, teaser: bool = False, panes: bool = False) -> str:
