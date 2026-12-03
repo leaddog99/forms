@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Best Cooks Club — Admin · Cuisines</title>
+  <!-- Cuisines editor on the shared master/detail editor shell. A CUISINE is one entry in
+       the controlled list of cooking traditions, shared by dishes, domains, recipes and
+       authors (input/pipeline/cuisines.py). A cuisine is a tradition, not a country
+       (curator 2026-12-03). It may sit under more than one parent (Cajun: Southern
+       American and French); groups (Mediterranean, Balkan) are "also in", never a level.
+       Its DETAILS are our own words, drafted from its Wikipedia article
+       (input/pipeline/cuisine_details.py) for cookbook descriptions.
+
+       Cloned from places.html per memory/feedback_editor_template_not_runtime; same house
+       foundations (44 px controls, radius 10, the unsaved state on the Save button). -->
+  <link rel="stylesheet" href="/forms/editor-shell.css?v=20261129a">
+  <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
+  <link rel="stylesheet" href="/forms/components.css?v=20260813b">
+  <style>
+    .pl { --pl-ok: #2f6b3c; --pl-pill-bg: #f1e9dc; --pl-pill-ink: #4a3b30; --pl-wait-bg: #fbf1d4; --pl-wait-ink: #6b4f05; }
+    .pl .ed-btn { min-height: 44px; padding: 6px 20px; border-radius: 10px; font-weight: 600; font-size: .92rem;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; text-align: center; line-height: 1.2; }
+    .pl .ed-btn.ed-save-clean { font-weight: 400; }
+    .pl .ed-back { height: 40px; border-radius: 10px; }
+    .pl .ed-btn.sm { min-height: 40px; padding: 4px 14px; font-size: .88rem; }
+    .pl .ed-btn.icon { width: 40px; min-width: 40px; padding: 0; font-weight: 400; color: var(--muted); }
+    .pl .ed-btn.quiet { border-color: transparent; background: transparent; color: var(--accent); }
+    .pl-form .ed-field { margin-bottom: 16px; display: flex; flex-direction: column; gap: 6px; }
+    .pl-form label, .pl-lbl { font-size: .8rem; font-weight: 600; color: var(--ed-ink-soft); }
+    .pl-form input, .pl-form textarea, .pl-form select, .pl-in {
+      width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px;
+      font: inherit; font-size: 1rem; background: var(--card); color: var(--ink); }
+    .pl-form textarea { padding: 10px 14px; min-height: 88px; resize: vertical; line-height: 1.5; }
+    .pl-form textarea.tall { min-height: 220px; }
+    .pl-help { font-size: .8rem; color: var(--muted); line-height: 1.45; }
+    .pl-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: end; }
+    .pl-crumb { font-size: .86rem; color: var(--muted); margin-bottom: 8px; overflow-wrap: anywhere; }
+    .pl-crumb button, .pl-golink { border: 0; background: none; padding: 0 2px; font: inherit; color: var(--accent); cursor: pointer;
+      min-height: 40px; display: inline-flex; align-items: center; }
+    .pl-crumb button:hover, .pl-golink:hover { color: var(--accent-dark); text-decoration: underline; }
+    .pl .ed-sidebar-head .ed-icon-btn { width: 40px; height: 40px; border-radius: 10px; }
+    .pl-pill { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 12px; border-radius: 999px;
+      background: var(--pl-pill-bg); color: var(--pl-pill-ink); font-size: .8rem; }
+    .pl-pill.wait { background: var(--pl-wait-bg); color: var(--pl-wait-ink); }
+    .pl-pill button { border: 0; background: none; padding: 0; margin-left: 2px; cursor: pointer; color: inherit;
+      min-width: 24px; min-height: 24px; display: inline-flex; align-items: center; justify-content: center; }
+    .pl-pill.primary { font-weight: 600; }
+    .pl-pills { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+    .pl-aka { font-size: .92rem; color: var(--ed-ink-soft); margin: 4px 0 0; overflow-wrap: anywhere; }
+    .pl-prose { line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 0; }
+    .pl-sec-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 4px; }
+    .pl-sec-head h3 { flex: 1 1 200px; margin: 0; }
+    .cu-detail h4 { margin: 18px 0 2px; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--ed-ink-soft); }
+    .cu-detail .lead { font-size: 1.05rem; }
+    .cu-src { font-size: .8rem; color: var(--muted); margin-top: 14px; }
+    .cu-src a { color: var(--accent); }
+    .cu-empty { color: var(--muted); font-style: italic; }
+    .pl-links { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+    .pl-link { display: grid; grid-template-columns: minmax(0, 1.5fr) 150px minmax(0, 1.2fr) auto; gap: 12px;
+      align-items: center; min-height: 56px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+    .pl-link-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .pl-link-main a { font-size: 1rem; color: var(--accent); overflow-wrap: anywhere; }
+    .pl-link-sub, .pl-link-why { font-size: .8rem; color: var(--muted); overflow-wrap: anywhere; }
+    .pl-link select { min-height: 40px; padding: 0 8px; border: 1px solid var(--line); border-radius: 10px;
+      font: inherit; font-size: .88rem; background: var(--card); color: var(--ink); width: 100%; }
+    .pl-link-acts { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+    .pl-ok { font-size: .8rem; font-weight: 600; color: var(--pl-ok); min-width: 68px; text-align: right; }
+    .pl-inline { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); }
+    .pl-inline[hidden] { display: none; }
+    .pl-inline .grow { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+    .pl-inline .fix { flex: 0 0 170px; display: flex; flex-direction: column; gap: 6px; }
+    .cu-tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+    .cu-tabs button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line);
+      background: var(--card); color: var(--ink); font: inherit; font-size: .88rem; cursor: pointer; }
+    .cu-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .pl-bar { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+      margin: 24px -40px -40px; padding: 12px 40px; background: var(--card); border-top: 1px solid var(--line); }
+    .pl-bar .spacer { flex: 1 1 auto; }
+    .pl-bar .pl-help { flex: 1 1 100%; order: 9; }
+    .pl-dirty { font-size: .86rem; font-weight: 600; color: var(--accent-dark); }
+    .pl-count { margin-left: auto; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; flex: 0 0 auto; }
+    .ed-item.pl-d1 { padding-left: 28px; } .ed-item.pl-d2 { padding-left: 46px; }
+    .ed-item.selected.pl-d1 { padding-left: 27px; } .ed-item.selected.pl-d2 { padding-left: 45px; }
+    .ed-item.pl-d0 .ed-item-name { font-weight: 600; }
+    .ed-item.cu-group .ed-item-name { font-style: italic; }
+    .ed-item { min-height: 44px; display: flex; align-items: center; }
+    .ed-item .ed-item-top { flex: 1 1 auto; min-width: 0; }
+    .muted { color: var(--muted); }
+    @media (max-width: 1024px) { .pl-bar { margin: 24px -20px -36px; padding: 12px 20px; } }
+    @media (max-width: 700px) {
+      .pl-row2 { grid-template-columns: 1fr; }
+      .pl-link { grid-template-columns: 1fr; gap: 8px; padding: 14px 0; }
+      .pl-link-acts { justify-content: flex-start; }
+      .pl-ok { text-align: left; }
+      .pl .ed-btn.sm, .pl .ed-btn.icon { min-height: 44px; }
+      .pl .ed-btn.icon { width: 44px; min-width: 44px; }
+      .pl-link select { min-height: 44px; }
+      .pl-bar .ed-btn { flex: 1 1 140px; }
+    }
+  </style>
+</head>
+<body class="pl">
+  <header class="app-header">
+    <div class="header-inner">
+      <button class="ed-back" id="edBack" aria-label="Toggle list"></button>
+      <div class="ed-brand">Best Cooks Club</div>
+    </div>
+  </header>
+  <div class="ed-scrim" id="edScrim"></div>
+
+  <div class="ed-app">
+    <aside class="ed-sidebar">
+      <div class="ed-sidebar-head">
+        <h2>Cuisines <span class="ed-count" id="count"></span></h2>
+        <div class="ed-head-actions">
+          <button class="ed-icon-btn" id="addToggle" title="Add a cuisine" aria-label="Add a cuisine">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </button>
+        </div>
+      </div>
+      <div id="controls"></div>
+      <div class="ed-legend">
+        <span><i class="d pending"></i>proposals waiting</span>
+        <span><i class="d ok"></i>all accepted</span>
+        <span><i class="d none"></i>nothing linked</span>
+      </div>
+      <ul class="ed-list" id="list"><li class="ed-empty">Loading…</li></ul>
+    </aside>
+    <main class="ed-content"><div class="ed-page" id="page"></div></main>
+  </div>
+
+  <datalist id="cuisineNames"></datalist>
+  <datalist id="contentNames"></datalist>
+
+  <script src="/forms/library-shell.js?v=20261129b"></script>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    LibraryShell.initNav({ currentPage: 'cuisines' });
+    const nav = LibraryShell.initEditorNav({ backButton: '#edBack', scrim: '#edScrim',
+      listLabel: 'Cuisines', listMode: 'docked', shellWidth: 1200 });
+    const { escapeHtml, flash } = LibraryShell;
+
+    let rows = [], byKey = {};
+    let selected = null;
+    let mode = 'view';            // 'view' | 'add' | 'edit' | 'details'
+    let detail = null;            // GET /cuisines/{key}
+    let linkTab = 'dish';
+    let showAllLinks = false;     // long lists (Greek: 240+ dishes) start at 50
+    let places = null;            // [{key, name}] loaded on first use
+    let contentCache = {};        // entity_type -> [{key, shown}]
+    let dirty = false, saving = false;
+
+    const X_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>';
+    const TYPE_WORDS = { dish: 'Dishes', domain: 'Domains', recipe: 'Recipes', chef: 'Authors' };
+    const ROLE_WORDS = { main: 'its cuisine', also: 'also this cuisine' };
+    const BASIS_WORDS = { curator: 'your own link', field: 'from the old cuisine text', model: 'suggested by a model', wikipedia: 'from Wikipedia' };
+    const PROSE = [['summary', 'Summary', 'Two sentences a reader sees first.'],
+                   ['overview', 'Introduction', 'The opening of this cuisine’s chapter in a cookbook.'],
+                   ['sets_apart', 'What sets it apart', 'How it differs from its parent cuisine (or, for a group, what its members share).'],
+                   ['history', 'History', ''],
+                   ['how_people_eat', 'How people eat', 'Meals, courses, sharing, festivals.']];
+    const LISTS = [['key_ingredients', 'Key ingredients'], ['techniques', 'Techniques'],
+                   ['signature_dishes', 'Signature dishes'], ['influences', 'Influences']];
+
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    const pathOf = (key) => { const out = []; let c = byKey[key]; const seen = new Set();
+      while (c && !seen.has(c.key)) { seen.add(c.key); out.unshift(c); c = byKey[c.primary_parent]; } return out; };
+    const linkTotal = (c) => Object.values(c.counts || {}).reduce((a, b) => a + b, 0);
+    const flagOf = (c) => c.unconfirmed_links > 0 ? 'pending' : (linkTotal(c) > 0 ? 'ok' : 'none');
+    const wikiUrl = (t) => t ? 'https://en.wikipedia.org/wiki/' + encodeURIComponent(t.replace(/ /g, '_')).replace(/%23/, '#') : '';
+
+    async function api(url, opts){
+      const r = await fetch(url, opts && opts.body ? { ...opts, headers: { 'Content-Type': 'application/json' } } : opts);
+      let d = null; try { d = await r.json(); } catch (_) {}
+      if (!r.ok) throw new Error((d && (typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail))) || `HTTP ${r.status}`);
+      return d;
+    }
+
+    async function load(keep){
+      try {
+        rows = (await api('/cuisines')).cuisines || [];
+        byKey = Object.fromEntries(rows.map(c => [c.key, c]));
+        $('#count').textContent = rows.length ? `(${rows.length})` : '';
+        $('#cuisineNames').innerHTML = rows.map(c => `<option value="${escapeHtml(c.name)}"></option>`).join('');
+        if (keep && byKey[keep]) selected = keep;
+        if (!selected || !byKey[selected]) { const first = shownRows()[0] || rows[0]; selected = first ? first.key : null; }
+        renderList(); await renderDetail();
+      } catch (e) { $('#page').innerHTML = `<p class="muted">The cuisines could not be loaded: ${escapeHtml(e.message || e)}</p>`; }
+    }
+
+    /* ---------------- search block ---------------- */
+    const search = LibraryShell.initSearchBlock($('#controls'), {
+      placeholder: 'A cuisine, or another name for it…', label: 'Search cuisines',
+      filters: [
+        { key: 'show', label: 'Show', options: [['', 'Every cuisine'], ['waiting', 'With proposals waiting'],
+          ['dishes', 'With dishes'], ['details', 'With details'], ['nodetails', 'Without details'], ['groups', 'Groups only']] },
+        { key: 'continent', label: 'Continent', options: [['', 'Any'], ['Europe', 'Europe'], ['Asia', 'Asia'], ['Americas', 'Americas'],
+          ['Africa', 'Africa'], ['Oceania', 'Oceania'], ['Religious', 'Religious'], ['Historical', 'Historical']] }],
+      defaults: { q: '', show: '', continent: '' },
+      onSearch: () => { renderList(); },
+    });
+
+    function shownRows(){
+      const a = search.applied();
+      const t = (a.q || '').toLowerCase();
+      const pass = { waiting: c => c.unconfirmed_links > 0, dishes: c => c.dishes_total > 0,
+                     details: c => c.has_details, nodetails: c => !c.has_details, groups: c => c.kind === 'group' }[a.show] || (() => true);
+      const cont = (c) => !a.continent || c.continent === a.continent;
+      const hit = (c) => (!t || (c.name + ' ' + (c.also_known || []).join(' ')).toLowerCase().includes(t)) && pass(c) && cont(c);
+      if (!t && !a.show && !a.continent) return rows;
+      const keep = new Set();
+      rows.filter(hit).forEach(c => pathOf(c.key).forEach(p => keep.add(p.key)));
+      return rows.filter(c => keep.has(c.key));
+    }
+
+    function renderList(){
+      const list = shownRows();
+      $('#list').innerHTML = list.length ? list.map(c => `
+        <li class="ed-item pl-d${Math.min(c.depth, 2)} ${c.kind === 'group' ? 'cu-group' : ''} ${c.key === selected ? 'selected' : ''}" data-key="${escapeHtml(c.key)}">
+          <div class="ed-item-top"><i class="ed-item-flag ${flagOf(c)}" title="${c.unconfirmed_links > 0 ? plural(c.unconfirmed_links, 'proposal', 'proposals') + ' waiting' : (linkTotal(c) ? 'every link accepted' : 'nothing linked')}"></i>
+            <span class="ed-item-name">${escapeHtml(c.name)}${c.has_details ? '' : ''}</span><span class="pl-count" title="dishes here and beneath">${c.dishes_total || ''}</span></div>
+        </li>`).join('') : '<li class="ed-empty">No cuisine matches.</li>';
+      $('#list').querySelectorAll('li[data-key]').forEach(li => li.addEventListener('click', () => go(li.dataset.key)));
+    }
+
+    function blockedByDirty(){ if (!dirty) return false; flash && flash('Save or cancel your changes first'); return true; }
+    async function go(key){
+      if (blockedByDirty()) return;
+      selected = key; mode = 'view'; showAllLinks = false; history.replaceState(null, '', '#' + encodeURIComponent(key));
+      renderList(); await renderDetail(); nav.afterSelect();
+    }
+    function wireGo(){ $('#page').querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => go(b.dataset.go))); }
+
+    /* ---------------- detail ---------------- */
+    const keyByName = (name) => { const v = (name || '').trim().toLowerCase(); if (!v) return null;
+      const hit = rows.filter(c => c.name.toLowerCase() === v || (c.also_known || []).some(a => a.toLowerCase() === v));
+      return hit.length === 1 ? hit[0].key : (hit.find(c => c.name.toLowerCase() === v) || {}).key || null; };
+
+    function detailsHtml(c){
+      const prose = PROSE.filter(([f]) => c[f]).map(([f, label]) =>
+        `<h4>${escapeHtml(label)}</h4><p class="pl-prose ${f === 'summary' ? 'lead' : ''}">${escapeHtml(c[f])}</p>`).join('');
+      const lists = LISTS.filter(([f]) => (c[f] || []).length).map(([f, label]) =>
+        `<h4>${escapeHtml(label)}</h4><div class="pl-pills">${c[f].map(x => `<span class="pl-pill">${escapeHtml(x)}</span>`).join('')}</div>`).join('');
+      if (!prose && !lists) return `<p class="cu-empty">No details yet. Use <b>Edit details</b>, then <b>Draft from Wikipedia</b>.</p>`;
+      const who = c.details_source === 'curator' ? 'saved by you' : `drafted by ${escapeHtml(c.details_model || 'a model')}, not yet reviewed`;
+      const src = c.wikipedia_title ? ` from <a href="${wikiUrl(c.wikipedia_title)}" target="_blank" rel="noopener">Wikipedia: ${escapeHtml(c.wikipedia_title)}</a>${c.details_revid ? ` (revision ${c.details_revid})` : ''}` : '';
+      return prose + lists + `<p class="cu-src">Written in our own words${src}; ${who}${c.details_at ? ', ' + escapeHtml(c.details_at.slice(0, 10)) : ''}.</p>`;
+    }
+
+    async function renderDetail(){
+      if (mode === 'add') return renderForm(null);
+      if (mode === 'edit' && selected) return renderForm(detail && detail.cuisine);
+      if (mode === 'details' && selected) return renderDetailsForm(detail && detail.cuisine);
+      if (!selected || !byKey[selected]) { $('#page').innerHTML = `<h1 class="ed-title">Cuisines</h1><p class="muted">No cuisines yet.</p>`; return; }
+      const row = byKey[selected];
+      try { detail = await api(`/cuisines/${encodeURIComponent(row.key)}?descendants=0`); }
+      catch (e) { $('#page').innerHTML = `<p class="muted">This cuisine could not be loaded: ${escapeHtml(e.message || e)}</p>`; return; }
+      if (selected !== row.key || mode !== 'view') return;
+      const c = detail.cuisine, links = detail.links || [];
+      const waiting = links.filter(l => !l.confirmed).length;
+      const b = detail.blockers || { children: [], links: 0 };
+      const canDelete = !b.children.length && !b.links;
+      const byType = {}; links.forEach(l => (byType[l.entity_type] = byType[l.entity_type] || []).push(l));
+      if (!byType[linkTab]) linkTab = Object.keys(byType)[0] || 'dish';
+      const crumbs = (detail.path || []).slice().reverse();
+      const kids = detail.children || [];
+
+      $('#page').innerHTML = `
+        <div class="pl-crumb">${crumbs.map((p, i) => i < crumbs.length - 1 ? `<button type="button" data-go="${escapeHtml(p.key)}">${escapeHtml(p.name)}</button>` : escapeHtml(p.name)).join(' › ')}</div>
+        <h1 class="ed-title">${escapeHtml(c.name)}</h1>
+        <div class="ed-status-strip">
+          <span class="pl-pill">${c.kind === 'group' ? 'group of cuisines' : (crumbs.length > 1 ? 'regional or related cuisine' : 'cuisine')}</span>
+          ${c.continent ? `<span class="pl-pill">${escapeHtml(c.continent)}${c.world_region ? ' · ' + escapeHtml(c.world_region) : ''}</span>` : ''}
+          <span class="pl-pill">${plural(row.dishes_total, 'dish', 'dishes')}${kids.length ? ' with the ' + plural(kids.length, 'cuisine', 'cuisines') + ' under it' : ''}</span>
+          ${waiting ? `<span class="pl-pill wait">${plural(waiting, 'proposal', 'proposals')} waiting</span>` : ''}
+        </div>
+        ${(c.also_known || []).length ? `<p class="pl-aka">Also known as ${escapeHtml(c.also_known.join(', '))}.</p>` : ''}
+        ${c.wikipedia_title ? `<div style="margin-top:8px">${LibraryShell.urlControl(wikiUrl(c.wikipedia_title))}</div>` : ''}
+
+        <section class="ed-block cu-detail">
+          <div class="pl-sec-head"><h3 class="ed-block-label">Details for cookbooks<button type="button" class="info-dot" data-info-title="Details"
+            data-info="Our own description of this cuisine, for cookbook introductions at the cuisine and regional level. A model drafts it from the cuisine's Wikipedia article, in fresh wording (Wikipedia's text is licensed and is never copied). A draft stays marked <b>not yet reviewed</b> until you save it; after that it is yours and is never redrafted on its own.">i</button></h3>
+            <button type="button" class="ed-btn sm" id="detailsBtn">Edit details</button></div>
+          ${detailsHtml(c)}
+        </section>
+
+        <section class="ed-block">
+          <div class="pl-sec-head"><h3 class="ed-block-label">Where it sits<button type="button" class="info-dot" data-info-title="Parents and groups"
+            data-info="A cuisine can sit under more than one cuisine: Cajun is Southern American and also French. One parent is its <b>main</b> one (bold); the list and the breadcrumb follow it. A <b>group</b> (Mediterranean, Balkan) gathers cuisines without being a level. Three levels at most, e.g. American › Southern American › Louisiana Creole.">i</button></h3></div>
+          <div class="pl-pills" id="parents">${(detail.parents || []).map(p => `<span class="pl-pill ${p.primary ? 'primary' : ''}" title="${p.primary ? 'main parent' : (p.kind === 'group' ? 'group' : 'also under')}">
+              <a href="#${escapeHtml(p.key)}" data-go="${escapeHtml(p.key)}" class="pl-golink" style="min-height:24px">${escapeHtml(p.name)}</a>${p.kind === 'group' ? ' (group)' : ''}
+              ${!p.primary && p.kind !== 'group' ? `<button type="button" class="cu-mkprim" data-p="${escapeHtml(p.key)}" title="Make this the main parent">★</button>` : ''}
+              <button type="button" class="cu-rmparent" data-p="${escapeHtml(p.key)}" aria-label="Remove from ${escapeHtml(p.name)}">${X_ICON}</button></span>`).join('') || '<span class="muted">At the top: under no other cuisine.</span>'}</div>
+          ${c.kind === 'group' ? '' : `<div class="pl-inline"><div class="grow"><label class="pl-lbl" for="newParent">Put it under, or in a group</label>
+            <input class="pl-in" id="newParent" list="cuisineNames" placeholder="Start typing a cuisine or group" autocomplete="off"></div>
+            <button type="button" class="ed-btn sm" id="addParent" disabled>Add</button></div>`}
+          ${kids.length ? `<h4 class="pl-lbl" style="margin-top:14px">${c.kind === 'group' ? 'In this group' : 'Cuisines under it'}</h4>
+            <div class="pl-pills">${kids.map(k => `<button type="button" class="pl-pill" data-go="${escapeHtml(k.key)}" style="border:0;cursor:pointer">${escapeHtml(k.name)}</button>`).join('')}</div>` : ''}
+        </section>
+
+        <section class="ed-block">
+          <div class="pl-sec-head"><h3 class="ed-block-label">Places<button type="button" class="info-dot" data-info-title="Cuisines and places"
+            data-info="A cuisine is a cooking tradition, not a place, but it may be tied to places in the Places list: Cretan to Crete, Basque to two countries. Optional; a cuisine like Jewish or Soul food has none.">i</button></h3></div>
+          <div class="pl-pills">${(detail.places || []).map(p => `<span class="pl-pill"><a class="pl-golink" style="min-height:24px" href="/forms/places.html#${escapeHtml(p.place_key)}" target="_blank" rel="noopener">${escapeHtml(p.name)}</a>
+            <button type="button" class="cu-rmplace" data-p="${escapeHtml(p.place_key)}" aria-label="Remove ${escapeHtml(p.name)}">${X_ICON}</button></span>`).join('') || '<span class="muted">No place.</span>'}</div>
+          <div class="pl-inline"><div class="grow"><label class="pl-lbl" for="newPlace">Tie to a place</label>
+            <select class="pl-in" id="newPlace"><option value="">Choose a place…</option></select></div>
+            <button type="button" class="ed-btn sm" id="addPlace" disabled>Add</button></div>
+        </section>
+
+        <section class="ed-block">
+          <div class="pl-sec-head"><h3 class="ed-block-label">Linked to this cuisine<button type="button" class="info-dot" data-info-title="Links"
+            data-info="Dishes, domains, recipes and authors are linked to cuisines, one table for all of them. A link proposed from the old free-text cuisine field (or by a model) is a <b>proposal</b> until you accept it. A dish of two cuisines (Greek/Turkish) has two links: <b>its cuisine</b> and <b>also this cuisine</b>.">i</button></h3>
+            ${waiting ? `<button type="button" class="ed-btn sm" id="acceptAll">Accept all ${waiting}</button>` : ''}</div>
+          <div class="cu-tabs">${Object.entries(TYPE_WORDS).map(([t, w]) => `<button type="button" data-tab="${t}" class="${t === linkTab ? 'on' : ''}">${w} (${(byType[t] || []).length})</button>`).join('')}</div>
+          <div class="pl-inline"><div class="grow"><label class="pl-lbl" for="newLink">Link a ${linkTab === 'chef' ? 'author' : linkTab}</label>
+            <input class="pl-in" id="newLink" list="contentNames" placeholder="${linkTab === 'recipe' ? 'Paste the recipe’s normalized address' : 'Start typing a name'}" autocomplete="off"></div>
+            <div class="fix"><label class="pl-lbl" for="newRole">Kind of link</label>
+              <select class="pl-in" id="newRole">${Object.entries(ROLE_WORDS).map(([k, w]) => `<option value="${k}">${escapeHtml(w)}</option>`).join('')}</select></div>
+            <button type="button" class="ed-btn sm primary" id="addLink" disabled>Link</button></div>
+          <ul class="pl-links" id="links">${(() => { const all = byType[linkTab] || [];
+            if (!all.length) return `<li class="ed-empty" style="padding:16px 0">Nothing of this kind is linked yet.</li>`;
+            const cut = showAllLinks ? all : all.slice(0, 50);
+            return cut.map(linkRow).join('') + (cut.length < all.length ? `<li style="padding:12px 0"><button type="button" class="ed-btn sm" id="showAll">Show all ${all.length}</button></li>` : ''); })()}</ul>
+        </section>
+
+        <div class="pl-inline" id="mergeForm" hidden>
+          <div class="grow"><label class="pl-lbl" for="mergeInto">Merge ${escapeHtml(c.name)} into</label>
+            <input class="pl-in" id="mergeInto" list="cuisineNames" placeholder="Start typing a cuisine" autocomplete="off"></div>
+          <button type="button" class="ed-btn danger" id="mergeGo" disabled>Merge</button>
+          <button type="button" class="ed-btn quiet" id="mergeCancel">Cancel</button>
+        </div>
+
+        <div class="pl-bar">
+          <button type="button" class="ed-btn" id="editBtn">Edit cuisine</button>
+          ${c.kind === 'group' ? '' : `<button type="button" class="ed-btn" id="addHere">Add a cuisine under it</button>`}
+          <button type="button" class="ed-btn" id="mergeToggle">Merge into…</button>
+          <span class="spacer"></span>
+          <button type="button" class="ed-btn danger" id="delBtn" ${canDelete ? '' : 'disabled aria-describedby="delWhy"'}>Delete</button>
+          ${canDelete ? '' : `<span class="pl-help" id="delWhy">It still has ${[b.children.length ? plural(b.children.length, 'cuisine', 'cuisines') + ' under it' : '', b.links ? plural(b.links, 'link', 'links') : ''].filter(Boolean).join(' and ')}, so it cannot be deleted. Merge it into another cuisine instead.</span>`}
+        </div>`;
+
+      wireGo();
+      $('#editBtn').addEventListener('click', () => { mode = 'edit'; renderDetail(); });
+      $('#detailsBtn').addEventListener('click', () => { mode = 'details'; renderDetail(); });
+      $('#addHere')?.addEventListener('click', () => { mode = 'add'; renderDetail(); });
+      wireParents(c); wirePlaces(c); wireLinks(c); wireMerge(c); wireDelete(c, canDelete);
+    }
+
+    function linkRow(l){
+      const href = l.entity_type === 'dish' ? `/forms/dishes_v2.html?dish=${encodeURIComponent(l.entity_key)}`
+        : l.entity_type === 'domain' ? `/forms/domains.html#${encodeURIComponent(l.entity_key)}`
+        : l.entity_type === 'chef' ? `/forms/chefs.html#${encodeURIComponent(l.entity_key)}` : l.entity_key;
+      return `<li class="pl-link" data-type="${escapeHtml(l.entity_type)}" data-key="${escapeHtml(l.entity_key)}">
+        <div class="pl-link-main"><a href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(l.display_name || l.entity_key)}</a>
+          <span class="pl-link-sub">${escapeHtml(l.chapter || '')}</span></div>
+        <select class="cu-role" aria-label="Kind of link">${Object.entries(ROLE_WORDS).map(([k, w]) => `<option value="${k}" ${k === l.role ? 'selected' : ''}>${escapeHtml(w)}</option>`).join('')}</select>
+        <span class="pl-link-why">${escapeHtml(l.basis === 'field' && l.evidence ? l.evidence : (BASIS_WORDS[l.basis] || l.basis))}${l.note ? ' · ' + escapeHtml(l.note) : ''}</span>
+        <div class="pl-link-acts">${l.confirmed ? '<span class="pl-ok">accepted</span>' : '<button type="button" class="ed-btn sm primary cu-accept">Accept</button>'}
+          <button type="button" class="ed-btn sm icon cu-rm" title="Remove this link (both stay)" aria-label="Remove link">${X_ICON}</button></div>
+      </li>`;
+    }
+
+    const again = async (msg) => { if (mode === 'view') await load(selected); flash && flash(msg); };
+    const armed = (b, label, after) => {           // two-click confirm, like every sub-item removal
+      if (b.dataset.armed === '1') return true;
+      const old = b.innerHTML; b.dataset.armed = '1'; b.textContent = label;
+      setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.innerHTML = old; } }, 3000);
+      return false;
+    };
+
+    function wireParents(c){
+      const inp = $('#newParent'), add = $('#addParent');
+      if (inp) {
+        inp.addEventListener('input', () => { add.disabled = !keyByName(inp.value); });
+        add.addEventListener('click', async () => { const pk = keyByName(inp.value); if (!pk) return; add.disabled = true;
+          try { await api(`/cuisines/${encodeURIComponent(c.key)}/parents`, { method: 'POST', body: JSON.stringify({ parent_key: pk }) }); await again('Added'); }
+          catch (e) { add.disabled = false; flash && flash('Not added: ' + (e.message || e)); } });
+      }
+      $('#page').querySelectorAll('.cu-rmparent').forEach(b => b.addEventListener('click', async () => {
+        if (!armed(b, 'Sure?')) return;
+        try { await api(`/cuisines/${encodeURIComponent(c.key)}/parents/${encodeURIComponent(b.dataset.p)}`, { method: 'DELETE' }); await again('Removed'); }
+        catch (e) { flash && flash('Not removed: ' + (e.message || e)); } }));
+      $('#page').querySelectorAll('.cu-mkprim').forEach(b => b.addEventListener('click', async () => {
+        try { await api(`/cuisines/${encodeURIComponent(c.key)}/parents`, { method: 'POST', body: JSON.stringify({ parent_key: b.dataset.p, primary: true }) }); await again('Main parent changed'); }
+        catch (e) { flash && flash('Not changed: ' + (e.message || e)); } }));
+    }
+
+    async function wirePlaces(c){
+      $('#page').querySelectorAll('.cu-rmplace').forEach(b => b.addEventListener('click', async () => {
+        if (!armed(b, 'Sure?')) return;
+        try { await api(`/cuisines/${encodeURIComponent(c.key)}/places/${encodeURIComponent(b.dataset.p)}`, { method: 'DELETE' }); await again('Removed'); }
+        catch (e) { flash && flash('Not removed: ' + (e.message || e)); } }));
+      if (!places) { try { places = (await api('/places')).places || []; } catch (_) { places = []; } }
+      const sel = $('#newPlace'); if (!sel) return;
+      const have = new Set((detail.places || []).map(p => p.place_key));
+      sel.innerHTML = '<option value="">Choose a place…</option>' + places.filter(p => !have.has(p.key))
+        .map(p => `<option value="${escapeHtml(p.key)}">${'  '.repeat(p.depth || 0)}${escapeHtml(p.name)}</option>`).join('');
+      sel.addEventListener('change', () => { $('#addPlace').disabled = !sel.value; });
+      $('#addPlace').addEventListener('click', async () => { if (!sel.value) return;
+        try { await api(`/cuisines/${encodeURIComponent(c.key)}/places`, { method: 'POST', body: JSON.stringify({ place_key: sel.value }) }); await again('Place added'); }
+        catch (e) { flash && flash('Not added: ' + (e.message || e)); } });
+    }
+
+    async function contentNames(type){
+      if (contentCache[type]) return contentCache[type];
+      let list = [];
+      try {
+        if (type === 'dish') list = (await api('/dishes')).map(d => ({ key: d.name, shown: d.display_name || d.name }));
+        else if (type === 'domain') { const d = await api('/domains'); list = (d.domains || d || []).map(x => ({ key: x.domain, shown: x.domain })); }
+        else if (type === 'chef') { const d = await api('/chefs'); list = (d.chefs || d || []).map(x => ({ key: x.name, shown: x.name })); }
+      } catch (_) { list = []; }
+      return (contentCache[type] = list);
+    }
+
+    async function wireLinks(c){
+      const at = (el) => { const li = el.closest('.pl-link'); return [li.dataset.type, li.dataset.key]; };
+      const url = (t, k) => `/cuisines/${encodeURIComponent(c.key)}/links/${encodeURIComponent(t)}/${encodeURIComponent(k)}`;
+      $('#page').querySelectorAll('.cu-tabs button').forEach(b => b.addEventListener('click', () => { linkTab = b.dataset.tab; showAllLinks = false; renderDetail(); }));
+      $('#showAll')?.addEventListener('click', () => { showAllLinks = true; renderDetail(); });
+      $('#links').querySelectorAll('.cu-accept').forEach(b => b.addEventListener('click', async () => {
+        const [t, k] = at(b); b.disabled = true;
+        try { await api(url(t, k), { method: 'PATCH', body: JSON.stringify({ confirmed: true }) }); await again('Accepted'); }
+        catch (e) { b.disabled = false; flash && flash('Not accepted: ' + (e.message || e)); } }));
+      $('#links').querySelectorAll('.cu-role').forEach(s => s.addEventListener('change', async () => {
+        const [t, k] = at(s);
+        try { await api(url(t, k), { method: 'PATCH', body: JSON.stringify({ role: s.value }) }); flash && flash('Saved'); }
+        catch (e) { flash && flash('Not saved: ' + (e.message || e)); await load(c.key); } }));
+      $('#links').querySelectorAll('.cu-rm').forEach(b => b.addEventListener('click', async () => {
+        if (!armed(b, 'Sure?')) return;
+        const [t, k] = at(b); b.disabled = true;
+        try { await api(url(t, k), { method: 'DELETE' }); await again('Link removed'); }
+        catch (e) { b.disabled = false; flash && flash('Not removed: ' + (e.message || e)); } }));
+      $('#acceptAll')?.addEventListener('click', async (ev) => { const b = ev.currentTarget; b.disabled = true;
+        try { const d = await api(`/cuisines/${encodeURIComponent(c.key)}/confirm`, { method: 'POST', body: JSON.stringify({}) }); await again(`Accepted ${d.accepted}`); }
+        catch (e) { b.disabled = false; flash && flash('Not accepted: ' + (e.message || e)); } });
+
+      const inp = $('#newLink'), add = $('#addLink');
+      const list = linkTab === 'recipe' ? [] : await contentNames(linkTab);
+      $('#contentNames').innerHTML = list.map(x => `<option value="${escapeHtml(x.shown)}"></option>`).join('');
+      const pick = () => { const v = (inp.value || '').trim(); if (!v) return null;
+        if (linkTab === 'recipe') return v;
+        const lv = v.toLowerCase();
+        const hit = list.find(x => x.key.toLowerCase() === lv) || (list.filter(x => x.shown.toLowerCase() === lv).length === 1 ? list.find(x => x.shown.toLowerCase() === lv) : null);
+        return hit ? hit.key : null; };
+      inp.addEventListener('input', () => { add.disabled = !pick(); });
+      add.addEventListener('click', async () => { const k = pick(); if (!k) return; add.disabled = true;
+        try { await api(`/cuisines/${encodeURIComponent(c.key)}/links`, { method: 'POST',
+                body: JSON.stringify({ entity_type: linkTab, entity_key: k, role: $('#newRole').value }) }); await again('Linked'); }
+        catch (e) { add.disabled = false; flash && flash('Not linked: ' + (e.message || e)); } });
+    }
+
+    function wireMerge(c){
+      $('#mergeToggle').addEventListener('click', () => { const f = $('#mergeForm'); f.hidden = !f.hidden; if (!f.hidden) $('#mergeInto').focus(); });
+      $('#mergeCancel').addEventListener('click', () => { $('#mergeForm').hidden = true; });
+      const go = $('#mergeGo');
+      $('#mergeInto').addEventListener('input', () => { const k = keyByName($('#mergeInto').value); go.disabled = !k || k === c.key; go.dataset.armed = ''; go.textContent = 'Merge'; });
+      go.addEventListener('click', async () => {
+        const into = keyByName($('#mergeInto').value); if (!into) return;
+        if (go.dataset.armed !== '1') { go.dataset.armed = '1'; go.textContent = `Merge into ${byKey[into].name}?`;
+          setTimeout(() => { if (go.isConnected) { go.dataset.armed = ''; go.textContent = 'Merge'; } }, 4000); return; }
+        go.disabled = true;
+        try { const d = await api(`/cuisines/${encodeURIComponent(c.key)}/merge`, { method: 'POST', body: JSON.stringify({ into }) });
+              selected = into; await load(into); flash && flash(`Merged: ${d.links_moved} link(s) moved`); }
+        catch (e) { go.disabled = false; go.dataset.armed = ''; go.textContent = 'Merge'; flash && flash('Not merged: ' + (e.message || e)); }
+      });
+    }
+
+    function wireDelete(c, canDelete){
+      const del = $('#delBtn'); if (!canDelete) return;
+      del.addEventListener('click', async () => {
+        if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Confirm delete?';
+          setTimeout(() => { if (del.isConnected) { del.dataset.armed = ''; del.textContent = 'Delete'; } }, 3000); return; }
+        del.disabled = true;
+        try { await api(`/cuisines/${encodeURIComponent(c.key)}`, { method: 'DELETE' }); selected = byKey[c.key].primary_parent || null; await load(selected); flash && flash('Deleted'); }
+        catch (e) { del.disabled = false; del.textContent = 'Delete'; flash && flash('Not deleted: ' + (e.message || e)); }
+      });
+    }
+
+    /* ---------------- shared form plumbing: the Save button carries the unsaved state ---------------- */
+    function wireDirty(formSel, read, isEdit, ready){
+      const base = read();
+      const paint = () => {
+        dirty = read() !== base;
+        const ok = dirty && ready();
+        const b = $('#save');
+        b.disabled = !ok || saving; b.classList.toggle('ed-save-clean', !ok); b.classList.toggle('primary', ok);
+        b.textContent = isEdit ? (dirty ? 'Save changes' : 'Saved') : 'Create cuisine';
+        $('#dirtyNote').textContent = dirty ? (isEdit ? 'Unsaved changes' : 'Not saved yet') : '';
+      };
+      $(formSel).addEventListener('input', paint); $(formSel).addEventListener('change', paint);
+      $('#cancel').addEventListener('click', () => { dirty = false; mode = 'view'; renderDetail(); });
+      return paint;
+    }
+
+    /* ---------------- add / edit the record ---------------- */
+    function renderForm(c){
+      const isEdit = !!c;
+      const v = c || { name: '', kind: 'cuisine', continent: '', world_region: '', wikipedia_title: '', also_known: [], notes: '', sort_order: null };
+      const parentDefault = !isEdit && selected && byKey[selected] && byKey[selected].kind === 'cuisine' ? byKey[selected].name : '';
+      $('#page').innerHTML = `
+        <h1 class="ed-title">${isEdit ? 'Edit ' + escapeHtml(c.name) : 'Add a cuisine'}</h1>
+        <div class="pl-form" id="cuForm">
+          <div class="ed-field"><label for="f_name">Name<button type="button" class="info-dot" data-info-title="A cuisine's name"
+            data-info="The one spelling shown everywhere: <b>Cretan</b>, not "Cretan cuisine". A name another cuisine already uses (ignoring capitals, accents, spaces and hyphens) is refused; other spellings go under <b>Also known as</b>.">i</button></label>
+            <input id="f_name" value="${escapeHtml(v.name)}" autocomplete="off"></div>
+          <div class="pl-row2">
+            <div class="ed-field"><label for="f_kind">Kind</label>
+              <select id="f_kind"><option value="cuisine" ${v.kind !== 'group' ? 'selected' : ''}>a cuisine</option><option value="group" ${v.kind === 'group' ? 'selected' : ''}>a group of cuisines</option></select></div>
+            ${isEdit ? '<div></div>' : `<div class="ed-field"><label for="f_parent">Under (optional)</label>
+              <input id="f_parent" list="cuisineNames" value="${escapeHtml(parentDefault)}" placeholder="A cuisine it belongs to" autocomplete="off"></div>`}
+          </div>
+          <div class="ed-field"><label for="f_wiki">Wikipedia article<button type="button" class="info-dot" data-info-title="Wikipedia article"
+            data-info="The exact title of the Wikipedia article the details are drafted from, e.g. <b>Cretan cuisine</b>. Watch the near-twins: <b>Macedonian cuisine</b> is North Macedonia's, <b>Macedonian cuisine (Greek)</b> is the Greek region's.">i</button></label>
+            <input id="f_wiki" value="${escapeHtml(v.wikipedia_title || '')}" autocomplete="off"></div>
+          <div class="ed-field"><label for="f_aka">Also known as</label>
+            <input id="f_aka" value="${escapeHtml((v.also_known || []).join(', '))}" placeholder="Other spellings, separated by commas" autocomplete="off"></div>
+          <div class="pl-row2">
+            <div class="ed-field"><label for="f_cont">Continent</label><input id="f_cont" value="${escapeHtml(v.continent || '')}" autocomplete="off"></div>
+            <div class="ed-field"><label for="f_reg">World region</label><input id="f_reg" value="${escapeHtml(v.world_region || '')}" autocomplete="off"></div>
+          </div>
+          <div class="ed-field"><label for="f_notes">Staff notes</label><textarea id="f_notes">${escapeHtml(v.notes || '')}</textarea></div>
+          <div class="ed-field" style="max-width:220px"><label for="f_order">Position in its list</label>
+            <input id="f_order" inputmode="numeric" value="${escapeHtml(String(v.sort_order ?? ''))}" autocomplete="off"></div>
+        </div>
+        <div class="pl-bar">
+          <button type="button" class="ed-btn ed-save-clean" id="save" disabled>${isEdit ? 'Saved' : 'Create cuisine'}</button>
+          <span class="pl-dirty" id="dirtyNote"></span><span class="muted" id="formStatus"></span>
+          <span class="spacer"></span><button type="button" class="ed-btn quiet" id="cancel">Cancel</button>
+        </div>`;
+      const read = () => JSON.stringify(collectRecord(isEdit));
+      const paint = wireDirty('#cuForm', read, isEdit, () => !!($('#f_name').value || '').trim());
+      if (!isEdit && parentDefault) paint();
+      $('#save').addEventListener('click', () => saveRecord(isEdit ? c : null));
+      $('#f_name').focus();
+    }
+    function collectRecord(isEdit){
+      const order = ($('#f_order').value || '').trim();
+      const out = { name: ($('#f_name').value || '').trim(), kind: $('#f_kind').value,
+        wikipedia_title: ($('#f_wiki').value || '').trim(), continent: ($('#f_cont').value || '').trim(),
+        world_region: ($('#f_reg').value || '').trim(),
+        also_known: ($('#f_aka').value || '').split(',').map(s => s.trim()).filter(Boolean),
+        notes: ($('#f_notes').value || '').trim(), sort_order: /^-?\d+$/.test(order) ? Number(order) : null };
+      if (!isEdit) out.parent_key = keyByName($('#f_parent').value) || null;
+      return out;
+    }
+    async function saveRecord(existing){
+      const st = $('#formStatus'), btn = $('#save'); if (saving) return;
+      saving = true; btn.disabled = true; st.textContent = 'Saving…';
+      try {
+        const d = existing ? await api(`/cuisines/${encodeURIComponent(existing.key)}`, { method: 'PATCH', body: JSON.stringify(collectRecord(true)) })
+                           : await api('/cuisines', { method: 'POST', body: JSON.stringify(collectRecord(false)) });
+        dirty = false; mode = 'view'; selected = d.key; await load(d.key); flash && flash(existing ? 'Saved' : 'Cuisine added');
+      } catch (e) { st.textContent = 'Not saved: ' + (e.message || e); btn.disabled = false; }
+      finally { saving = false; }
+    }
+
+    /* ---------------- edit the details (with the Wikipedia draft) ---------------- */
+    function renderDetailsForm(c){
+      $('#page').innerHTML = `
+        <div class="pl-crumb"><button type="button" data-go="${escapeHtml(c.key)}">${escapeHtml(c.name)}</button> › details</div>
+        <h1 class="ed-title">Details: ${escapeHtml(c.name)}</h1>
+        <p class="pl-help">Our own description, for cookbook introductions. <b>Draft from Wikipedia</b> asks the model to write every field from
+          ${c.wikipedia_title ? `the article <a href="${wikiUrl(c.wikipedia_title)}" target="_blank" rel="noopener">${escapeHtml(c.wikipedia_title)}</a>` : 'the cuisine’s Wikipedia article'}
+          in fresh wording; it fills the form and saves nothing. Saving makes the details yours.</p>
+        <div class="pl-form" id="cuForm">
+          ${PROSE.map(([f, label, help]) => `<div class="ed-field"><label for="d_${f}">${escapeHtml(label)}</label>
+            ${help ? `<span class="pl-help">${escapeHtml(help)}</span>` : ''}
+            <textarea id="d_${f}" class="${f === 'overview' ? 'tall' : ''}">${escapeHtml(c[f] || '')}</textarea></div>`).join('')}
+          ${LISTS.map(([f, label]) => `<div class="ed-field"><label for="d_${f}">${escapeHtml(label)} <span class="pl-help">(one per line)</span></label>
+            <textarea id="d_${f}">${escapeHtml((c[f] || []).join('\n'))}</textarea></div>`).join('')}
+        </div>
+        <div class="pl-bar">
+          <button type="button" class="ed-btn ed-save-clean" id="save" disabled>Saved</button>
+          <button type="button" class="ed-btn" id="draftBtn">Draft from Wikipedia</button>
+          <span class="pl-dirty" id="dirtyNote"></span><span class="muted" id="formStatus"></span>
+          <span class="spacer"></span><button type="button" class="ed-btn quiet" id="cancel">Cancel</button>
+        </div>`;
+      wireGo();
+      const read = () => JSON.stringify(collectDetails());
+      const paint = wireDirty('#cuForm', read, true, () => true);
+      $('#save').addEventListener('click', async () => {
+        const st = $('#formStatus'), btn = $('#save'); if (saving) return;
+        saving = true; btn.disabled = true; st.textContent = 'Saving…';
+        try { await api(`/cuisines/${encodeURIComponent(c.key)}`, { method: 'PATCH', body: JSON.stringify({ details: collectDetails() }) });
+              dirty = false; mode = 'view'; await load(c.key); flash && flash('Details saved'); }
+        catch (e) { st.textContent = 'Not saved: ' + (e.message || e); btn.disabled = false; }
+        finally { saving = false; }
+      });
+      $('#draftBtn').addEventListener('click', async (ev) => {
+        const b = ev.currentTarget, st = $('#formStatus');
+        b.disabled = true; st.textContent = 'Reading the article and drafting… (about half a minute)';
+        try {
+          const d = await api(`/cuisines/${encodeURIComponent(c.key)}/draft`, { method: 'POST', body: JSON.stringify({}) });
+          PROSE.forEach(([f]) => { $('#d_' + f).value = d.details[f] || ''; });
+          LISTS.forEach(([f]) => { $('#d_' + f).value = (d.details[f] || []).join('\n'); });
+          st.textContent = `Drafted from ${d.source.title}. Read it through, then Save.`; paint();
+        } catch (e) { st.textContent = 'No draft: ' + (e.message || e); }
+        finally { b.disabled = false; }
+      });
+    }
+    function collectDetails(){
+      const out = {};
+      PROSE.forEach(([f]) => { out[f] = ($('#d_' + f).value || '').trim(); });
+      LISTS.forEach(([f]) => { out[f] = ($('#d_' + f).value || '').split('\n').map(s => s.trim()).filter(Boolean); });
+      return out;
+    }
+
+    /* ---------------- controls ---------------- */
+    $('#addToggle').addEventListener('click', () => { if (blockedByDirty()) return; mode = 'add'; renderList(); renderDetail(); nav.afterSelect(); });
+    window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+    let _deep;
+    try { _deep = decodeURIComponent((location.hash || '').slice(1)) || undefined; } catch (_) { _deep = undefined; }
+    load(_deep).then(() => { if (_deep && byKey[_deep]) nav.afterSelect(); });
+  </script>
+</body>
+</html>

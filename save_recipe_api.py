@@ -4887,6 +4887,291 @@ def unlink_dish_place_endpoint(name: str, place_key: str, request: Request):
         return {"dish": name, "removed": removed, "places": places_lib.places_for_dish(conn, name)}
 
 
+# ---- Cuisines: the controlled list of cooking traditions, shared by dishes, domains,
+# recipes and authors (input/pipeline/cuisines.py; details drafted from Wikipedia by
+# input/pipeline/cuisine_details.py). Read by anyone; changed by a dish manager.
+@app.get("/cuisines")
+def list_cuisines_endpoint():
+    """Every cuisine as a tree along main parents (groups first), with link counts."""
+    from input.pipeline import cuisines as cuisines_lib
+    try:
+        with _db() as conn:
+            return {"cuisines": cuisines_lib.list_all(conn)}
+    except Exception as e:
+        print(f"[ERROR] list_cuisines failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Database error: {e}") from e
+
+
+@app.get("/cuisines/{key}")
+def get_cuisine_endpoint(key: str, descendants: int = 0):
+    """One cuisine: its record and details, parents, children, places, what stands in
+    the way of deleting it, and the content linked to it (descendants=1 adds content
+    linked to the cuisines beneath it)."""
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        c = cuisines_lib.get(conn, key)
+        if c is None:
+            raise HTTPException(status_code=404, detail="Cuisine not found")
+        return {"cuisine": c, "path": cuisines_lib.primary_path(conn, c["key"]),
+                "parents": cuisines_lib.parents(conn, c["key"]),
+                "children": cuisines_lib.children(conn, c["key"]),
+                "places": cuisines_lib.places_for(conn, c["key"]),
+                "blockers": cuisines_lib.blockers(conn, c["key"]),
+                "links": cuisines_lib.links_for(conn, c["key"], include_descendants=bool(int(descendants or 0)))}
+
+
+def _cuisine_fields(body: dict) -> dict:
+    """The editable record fields of a cuisine from a request body (forms/cuisines.html)."""
+    if not isinstance(body, dict):
+        raise ValueError("the request body must be a JSON object")
+    aka = body.get("also_known")
+    if isinstance(aka, str):
+        aka = [a.strip() for a in aka.replace("\n", ",").split(",")]
+    order = body.get("sort_order")
+    if order is None or str(order).strip() == "":
+        order = None
+    else:
+        try:
+            order = int(str(order).strip())
+        except (TypeError, ValueError):
+            raise ValueError("position must be a whole number, or empty") from None
+    s = lambda k: (str(body.get(k) or "").strip() or None)  # noqa: E731
+    return {"name": str(body.get("name") or "").strip(), "kind": (s("kind") or "cuisine").lower(),
+            "continent": s("continent"), "world_region": s("world_region"),
+            "wikipedia_title": s("wikipedia_title"),
+            "also_known": [str(a).strip() for a in (aka or []) if str(a).strip()],
+            "notes": s("notes"), "sort_order": order}
+
+
+def _cuisine_details(body: dict):
+    from input.pipeline import cuisines as cuisines_lib
+    d = body.get("details") if isinstance(body, dict) else None
+    if not isinstance(d, dict):
+        return None
+    return {k: d[k] for k in cuisines_lib.DETAIL_FIELDS if k in d}
+
+
+@app.post("/cuisines")
+async def create_cuisine_endpoint(request: Request):
+    """Add a cuisine. Body: {name, kind?: cuisine|group, parent_key?, continent?, world_region?,
+    wikipedia_title?, also_known?, notes?, sort_order?, details?}. The key is made from the name."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        try:
+            f = _cuisine_fields(body)
+            key = cuisines_lib.make_key(conn, f["name"])
+            c = cuisines_lib.upsert(conn, key=key, details=_cuisine_details(body), **f)
+            pk = str(body.get("parent_key") or "").strip().lower()
+            if pk:
+                cuisines_lib.add_parent(conn, key, pk)
+            return c
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.patch("/cuisines/{key}")
+async def update_cuisine_endpoint(key: str, request: Request):
+    """Change a cuisine's record and/or its details ({details: {...}} - saved details are
+    the curator's from then on). The key never changes, so every link stays attached."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        cur = cuisines_lib.get(conn, key)
+        if cur is None:
+            raise HTTPException(status_code=404, detail="Cuisine not found")
+        try:
+            if not isinstance(body, dict):
+                raise ValueError("the request body must be a JSON object")
+            f = _cuisine_fields({**cur, **{k: v for k, v in body.items() if k != "details"}})
+            return cuisines_lib.upsert(conn, key=cur["key"], details=_cuisine_details(body),
+                                       details_source="curator", **f)
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/cuisines/{key}")
+def delete_cuisine_endpoint(key: str, request: Request):
+    """Remove a cuisine nothing depends on; 409 with the reason otherwise."""
+    _require_perm(request, "manage_dishes")
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        try:
+            if not cuisines_lib.delete(conn, (key or "").strip().lower()):
+                raise HTTPException(status_code=404, detail="Cuisine not found")
+        except ValueError as e:
+            raise HTTPException(status_code=409, detail=str(e)) from e
+    return {"deleted": True, "key": key}
+
+
+@app.post("/cuisines/{key}/merge")
+async def merge_cuisine_endpoint(key: str, request: Request):
+    """Fold this cuisine into another. Body: {into: <cuisine key>}."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        try:
+            return cuisines_lib.merge(conn, (key or "").strip().lower(), str(body.get("into") or "").strip().lower())
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.post("/cuisines/{key}/parents")
+async def add_cuisine_parent_endpoint(key: str, request: Request):
+    """Put the cuisine under another, or in a group. Body: {parent_key, primary?: bool}."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        try:
+            return {"parents": cuisines_lib.add_parent(
+                conn, (key or "").strip().lower(), str(body.get("parent_key") or "").strip().lower(),
+                primary=(bool(body["primary"]) if "primary" in body else None))}
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/cuisines/{key}/parents/{parent_key}")
+def remove_cuisine_parent_endpoint(key: str, parent_key: str, request: Request):
+    _require_perm(request, "manage_dishes")
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        return {"parents": cuisines_lib.remove_parent(conn, (key or "").strip().lower(),
+                                                      (parent_key or "").strip().lower())}
+
+
+@app.post("/cuisines/{key}/places")
+async def link_cuisine_place_endpoint(key: str, request: Request):
+    """Link the cuisine to a place. Body: {place_key}."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        try:
+            return {"places": cuisines_lib.link_place(conn, (key or "").strip().lower(),
+                                                      str(body.get("place_key") or "").strip().lower())}
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/cuisines/{key}/places/{place_key}")
+def unlink_cuisine_place_endpoint(key: str, place_key: str, request: Request):
+    _require_perm(request, "manage_dishes")
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        return {"places": cuisines_lib.unlink_place(conn, (key or "").strip().lower(),
+                                                    (place_key or "").strip().lower())}
+
+
+@app.post("/cuisines/{key}/links")
+async def link_cuisine_content_endpoint(key: str, request: Request):
+    """Link content to the cuisine. Body: {entity_type: dish|domain|recipe|chef, entity_key,
+    role?: main|also, note?}. A link made here is the curator's, so it is stored confirmed."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        try:
+            return {"link": cuisines_lib.link(
+                conn, str(body.get("entity_type") or "").strip(), str(body.get("entity_key") or "").strip(),
+                (key or "").strip().lower(), role=str(body.get("role") or "main"), basis="curator",
+                note=(str(body["note"]).strip() or None) if body.get("note") else None)}
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.patch("/cuisines/{key}/links/{entity_type}/{entity_key:path}")
+async def update_cuisine_link_endpoint(key: str, entity_type: str, entity_key: str, request: Request):
+    """Change one link: {role?, confirmed?, note?}. Accepting keeps what it rested on."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        try:
+            ok = cuisines_lib.update_link(
+                conn, entity_type, entity_key, (key or "").strip().lower(),
+                role=(str(body["role"]) if body.get("role") else None),
+                confirmed=(bool(body["confirmed"]) if "confirmed" in body else None),
+                note=(str(body["note"]) if "note" in body and body["note"] is not None else None))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+        if not ok:
+            raise HTTPException(status_code=404, detail="No such link")
+        return {"ok": True}
+
+
+@app.delete("/cuisines/{key}/links/{entity_type}/{entity_key:path}")
+def unlink_cuisine_content_endpoint(key: str, entity_type: str, entity_key: str, request: Request):
+    """Remove one link; the content and the cuisine both stay."""
+    _require_perm(request, "manage_dishes")
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        if not cuisines_lib.unlink(conn, entity_type, entity_key, (key or "").strip().lower()):
+            raise HTTPException(status_code=404, detail="No such link")
+    return {"removed": True}
+
+
+@app.post("/cuisines/{key}/confirm")
+async def confirm_cuisine_links_endpoint(key: str, request: Request):
+    """Accept every proposed link at this cuisine. Body (optional): {entity_type?}."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        return {"accepted": cuisines_lib.confirm_links(conn, (key or "").strip().lower(),
+                                                       etype=(body or {}).get("entity_type") or None)}
+
+
+@app.post("/cuisines/{key}/draft")
+def draft_cuisine_details_endpoint(key: str, request: Request):
+    """Draft the cuisine's details from its Wikipedia article, in our own words (one model
+    call). Saves NOTHING: the editor fills its form and the curator saves."""
+    _require_perm(request, "manage_dishes")
+    from input.pipeline import cuisine_details
+    try:
+        with _db() as conn:
+            return cuisine_details.draft(conn, (key or "").strip().lower())
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    except RuntimeError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+
+@app.get("/content-cuisines/{entity_type}/{entity_key:path}")
+def content_cuisines_endpoint(entity_type: str, entity_key: str):
+    """The cuisines one dish, domain, recipe or author is linked to (for the other editors)."""
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        return {"cuisines": cuisines_lib.cuisines_for(conn, entity_type, entity_key)}
+
+
 @app.post("/dishes")
 async def create_dish_endpoint(request: Request):
     _require_perm(request, "manage_dishes")

@@ -13957,6 +13957,31 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-12-03 (16:30) - CUISINES: A SHARED TABLE, SEEDED FROM WIKIPEDIA, WITH AN EDITOR AND COOKBOOK DETAILS.**
+  WHY: the cookbook editor needs a real list of cuisines; today cuisine is free text
+  (`dishes.ethnicity`, 130 spellings). Curator: shared by dishes, domains, recipes and authors; two
+  levels, three if needed, several parents allowed; "cuisines not countries".
+  BUILT: `input/pipeline/cuisines.py` (new tables only: `cuisines`, `cuisine_parents`,
+  `cuisine_links`, `cuisine_places`; places idiom: links carry role main|also, basis, evidence,
+  confirmed; merge/delete refused while anything depends). Groups (Mediterranean, Balkan, world
+  regions) are "also in", never a level. `scripts/seed_cuisines.py` parses Wikipedia's List of
+  cuisines (revid 1380063457) and proposes UNCONFIRMED links from the old ethnicity text.
+  `input/pipeline/cuisine_details.py` has the model write each cuisine's details (summary,
+  introduction, what sets it apart, history, how people eat, ingredients, techniques, signature
+  dishes, influences) from its Wikipedia article in our own words (CC BY-SA: never copied; revid
+  kept); model = setting `cuisine_writer_model`. Endpoints `/cuisines...` in save_recipe_api.py;
+  editor `forms/cuisines.html` (nav: Corpus > Cuisines) with "Draft from Wikipedia", which fills
+  the form and saves nothing.
+  LIVE DATA: seeded 669 cuisines (32 groups), 728 parent links, 13 place links, 880 dish + 75
+  domain proposals (none accepted). Details written for Greek + 8 regions + Greek-American ($0.43).
+  Peloponnesian, Aegean Islands and Asia Minor Greek have no article of their own: curator to point
+  them at one or write them. About 20 one-off ethnicity values match nothing (European, Alsatian,
+  Acadian, Provençal...): listed by the seed script.
+  NOT YET: BCC restart on BAILEY (refused to me; curator runs bcc_restart.bat). Verified on a test
+  copy via a headless browser: no console errors.
+  NEXT (curator ideas, 12-03): embeddings to suggest alternate cuisines (memory
+  project_cuisines_table, step 2); the cookbook editor; and the Postgres migration should come soon,
+  since every new table (these four included) adds to it.
 * **2026-12-03 (14:30) - BOOK STRUCTURE: THE GRID AND THE "SECTION"; BRAND ALTERNATIVES. NO CODE CHANGED.**
   BOOK GRID (curator: "ok section it is"). Books are cut from a grid: rows = the 24 CHAPTERS
   (`extract/chapter_classifier.py` CHAPTERS; the word stays, code already uses it), columns =

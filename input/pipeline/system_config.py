@@ -227,6 +227,18 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "developers.openai.com/api/docs/models when a generation fails with "
                        "'model does not exist'.",
     },
+    {
+        "key": "cuisine_writer_model",
+        "value": "claude-sonnet-5",
+        "type": "string",
+        "category": "General",
+        "label": "Cuisine details model",
+        "description": "The Anthropic model id that drafts a cuisine's details (summary, "
+                       "introduction, history, ingredients...) from its Wikipedia article, in "
+                       "the Cuisines editor and the cuisine_details batch "
+                       "(input/pipeline/cuisine_details.py reads this on every call). Change it "
+                       "here when the vendor retires an id.",
+    },
     # --- Limits: hard caps that protect against fat-finger / runaway cost ---
     {
         "key": "dish_max_serpapi",

@@ -1096,6 +1096,10 @@
     // The controlled list of where food comes from (country > region > town) and
     // the dish links to it: input/pipeline/places.py.
     { page: 'places',    label: 'Places',    href: '/forms/places.html', perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
+    // The controlled list of cooking traditions (Greek > Cretan), shared by dishes,
+    // domains, recipes and authors, with cookbook details drafted from Wikipedia:
+    // input/pipeline/cuisines.py.
+    { page: 'cuisines',  label: 'Cuisines',  href: '/forms/cuisines.html', perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
     { page: 'chefs',     label: 'Authors',   href: '/forms/chefs.html',  perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
     // The book's dish page (one template, any dish; server-rendered at /book/<slug>),
     // staff preview until the public host serves it; it has a Member/Visitor
