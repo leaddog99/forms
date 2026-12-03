@@ -471,7 +471,7 @@
       const f = fitOf(d);
       if (!isFit(d)){
         return `<section class="ed-block"><h3 class="ed-block-label">OU fit</h3>
-          <p class="ed-empty-fit">No usable fit yet${f.n != null ? ` — only <strong>${f.n}</strong> scored records (needs ≥ 25)` : ''}. The dish grades against its <strong>chapter</strong> cohort until it has enough of its own.</p></section>`;
+          <p class="ed-empty-fit">No usable fit yet${f.n != null ? ` — only <strong>${f.n}</strong> scored records (needs ≥ 25)` : ''}. The dish is scored against its <strong>chapter</strong> cohort until it has enough of its own.</p></section>`;
       }
       const q = f.r2_chosen >= 0.75 ? 'excellent' : f.r2_chosen >= 0.6 ? 'healthy' : f.r2_chosen >= 0.45 ? 'moderate' : 'weak';
       const candStr = ['linear','quadratic','power'].map(m => {
@@ -492,7 +492,6 @@
               <div class="k">Residual scatter (σ)</div><div class="v">${num(f.sigma_observed,2)}</div>
               <div class="k">Effective σ</div><div class="v">${num(sEff,2)} <span class="sub">· floor ${num(f.exc_sigma_floor,1)}${floored ? ' (applied)' : ''}</span></div>
               <div class="k">Candidate fits</div><div class="v">${candStr}</div>
-              <div class="k">Grade scale</div><div class="v">base ${f.exc_base ?? '—'} <span class="sub">· σ×${f.exc_sigma_mult ?? '—'}</span></div>
             </div>
             <h3 class="ed-block-label" style="margin-top:18px">Predicted authority model</h3>
             <pre class="ed-formula">${fmtCoeffs(f)}</pre>
@@ -1245,7 +1244,7 @@
     // is the headline; ou% / pwr% sit in fixed-width right-aligned columns
     // (.ed-t10-stats) so the numbers line up straight down each column.
     // Caller maps its payload to {rank_score, ou_pct, pwr_pct, name, domain,
-    // thumb, grade, selected, href, title}.
+    // thumb, selected, href, title}.
     // Why a scored candidate isn't a winner — so a high-authority also-ran reads
     // "not selected · too thin" instead of looking like a ranking bug.
     const STATUS_LBL = { too_thin:'too thin', extract_failed:'couldn’t extract',
@@ -1283,7 +1282,6 @@
     function scoreRow(r, i){
       const thumb = r.thumb ? `<span class="ed-t10-thumb"><img src="${escapeHtml(r.thumb)}" alt="" loading="lazy"></span>` : `<span class="ed-t10-thumb"></span>`;
       const star  = r.selected ? ' <span class="ed-t10-grade" title="selected winner">★</span>' : '';
-      const grade = r.grade ? ` <span class="ed-t10-grade">${escapeHtml(r.grade)}</span>` : '';
       const statusChip = (!r.selected && r.status && STATUS_LBL[r.status])
         ? ` <span class="ed-t10-status" title="scored on authority, but not a kept winner">not selected · ${STATUS_LBL[r.status]}</span>` : '';
       const rk  = (typeof r.rank_score === 'number') ? r.rank_score.toFixed(1) : '—';
@@ -1293,7 +1291,7 @@
       const pwp = (typeof r.pwr_pct === 'number') ? Math.round(r.pwr_pct) : '—';
       return `<a class="ed-t10-row" href="${escapeHtml(r.href || '#')}" target="_blank" rel="noopener" title="${escapeHtml(r.title || 'Open')}">
           <span class="ed-t10-rank">${i + 1}</span>${thumb}
-          <span class="ed-t10-main"><span class="ed-t10-name">${escapeHtml(r.name)}${star}</span><span class="ed-t10-sub">${escapeHtml(r.domain)}${grade}${statusChip}</span></span>
+          <span class="ed-t10-main"><span class="ed-t10-name">${escapeHtml(r.name)}${star}</span><span class="ed-t10-sub">${escapeHtml(r.domain)}${statusChip}</span></span>
           <span class="ed-t10-stats">
             <span class="ed-t10-stat score"><span class="v">${rk}</span><span class="l">score</span></span>
             <span class="ed-t10-stat pct" style="width:40px" title="OU: page authority above (+) or below (−) what this dish's field predicts for the page's domain authority"><span class="v">${our}</span><span class="l">ou</span></span>
@@ -1315,7 +1313,7 @@
           name: rec.name,
           domain: rec.site_name || hostOf(rec.source_url),
           thumb: (rec.preview_image || rec.fallback_image || '').trim(),
-          grade: rec.grade, selected: false,   // whole list is winners — no ★ needed
+          selected: false,   // whole list is winners — no ★ needed
           href: rec.recipe_id ? `/r/${encodeURIComponent(rec.recipe_id)}` : (rec.source_url || '#'),
           title: 'Open recipe',
         }));
@@ -1429,7 +1427,7 @@
         if (cnt) cnt.textContent = rows.length ? `(${payload.selected}★ / ${payload.scored} scored / ${rows.length})` : '';
         if (!rows.length){ wrap.innerHTML = '<li class="ed-empty-fit">No scored cohort yet — refresh the dish.</li>'; return; }
         // Direct ledger read: full cohort by rank_score. Winners (joined to a
-        // saved master_recipe) show name+thumbnail+grade; non-extracted
+        // saved master_recipe) show name+thumbnail; non-extracted
         // candidates show domain + scores only.
         sortableStatList(wrap, rows.map(c => {
           const domain = hostOf(c.url);
@@ -1437,7 +1435,7 @@
             rank_score: c.rank_score, ou: c.ou, ou_pct: c.ou_percentile, pwr_pct: c.power_percentile,
             name: c.name || domain, domain,
             thumb: (c.preview_image || '').trim(),
-            grade: c.grade, selected: !!c.selected, status: c.cohort_status,
+            selected: !!c.selected, status: c.cohort_status,
             href: c.url || '#', title: 'Open source page',
           };
         }), '');

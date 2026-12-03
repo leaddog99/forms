@@ -9965,9 +9965,6 @@ def _print_page_report(dish_name: str, batch: dict, absent_pool: list, saved_url
             bits.append(f"OU {float(e['ou']):+.1f}")
         if isinstance(e.get("pa"), (int, float)) and isinstance(e.get("da"), (int, float)):
             bits.append(f"page {float(e['pa']):.0f}, site {float(e['da']):.0f}")
-        _g = (e.get("exceptionalism") or {}).get("grade") or e.get("exc_grade")
-        if _g:
-            bits.append(f"grade {_g}")
         return ("  [" + "; ".join(bits) + "]") if bits else ""
 
     def _what(e):

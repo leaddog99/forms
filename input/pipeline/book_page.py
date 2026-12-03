@@ -15,7 +15,7 @@ locked text to anyone who opens the network tab (docs/public-recipe-pages.md
 What is ALWAYS public, because it is what a search engine with benefits gives
 away (curator, 2026-11-28: "we are a search engine with benefits"): the dish,
 its description, the opening of its story, what the dish turns on, and the
-ranked list itself — rank, title, cook, site, our grade, the readers' rating,
+ranked list itself — rank, title, cook, site, the readers' rating,
 the page image and the link out. Sending readers to the publisher is the
 relationship, never a locked feature.
 
@@ -51,11 +51,11 @@ TEASER_STORY_SENTENCES = 2
 TEASER_RECIPES = 2
 # ...and the next few are SHOWN UNDER THE HAZE (curator 2026-12-02: the haze
 # should cover the real recipes 3 and 4, not placeholders). Card face only -
-# title, cook, site, grade, rating, page image - with no link out and nothing
+# title, cook, site, rating, page image - with no link out and nothing
 # of the review. A reader of the page source can read these few; that is the
 # trade the curator chose. The rest stay counted, never listed.
 TEASER_HAZED = 2
-HAZED_FIELDS = ("rank", "title", "author", "site", "site_icon", "grade", "rating", "page_image", "photo", "scores",
+HAZED_FIELDS = ("rank", "title", "author", "site", "site_icon", "rating", "page_image", "photo", "scores",
                 "snippet", "snippet_from")
 
 # Review fields, in reading order. Our reviews are for members only (curator
@@ -285,7 +285,6 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
             "site": dom.get("display_name") or r.get("site_name") or host,
             "site_icon": dom.get("logo_url") or "",
             "source_url": source_url,
-            "grade": r.get("grade"),
             "rating": _rating(d),
             "page_image": local_url(src.get("pageScreenshot") or ""),
             # OUR stored copy of the recipe's own photo (og-thumbs in our store), for

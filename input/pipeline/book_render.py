@@ -60,7 +60,6 @@ STR = {
     "join": "Join Best Cooks Club",
     "rec_title": "The best versions, reviewed",
     "rec_sub": "In our order. We describe and compare; the recipe itself is on the cook’s own page.",
-    "grade": "our grade",
     "ratings": lambda n: f"{n:,} ratings" if n else "readers’ rating",
     "read_review": "Read our review",
     "look": "A closer look",
@@ -101,8 +100,6 @@ def _json_for_script(obj) -> str:
 def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False, panes: bool = False) -> str:
     rating = r.get("rating") or {}
     stats = ""
-    if r.get("grade"):
-        stats += f'<div class="stat"><b>{_e(r["grade"])}</b><span>{_e(STR["grade"])}</span></div>'
     if rating.get("value"):
         stats += (f'<div class="stat"><b class="ink">{rating["value"]:.1f}</b>'
                   f'<span>{_e(STR["ratings"](rating.get("count")))}</span></div>')
@@ -113,8 +110,6 @@ def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False, panes: boo
         who.append(f"<span>{_e(r['author'])}</span>")
     who.append(_link_out(r.get("source_url"), icon + _e(r.get("site"))))
     who_html = '<span class="sep"> &nbsp;·&nbsp; </span>'.join(who)
-    if panes and r.get("grade"):          # PANES: our grade as a small chip after the site
-        who_html += f' <span class="grade-chip" title="{_e(STR["grade"])}">{_e(r["grade"])}</span>'
     thumb = ""
     if panes:
         # PANES: our copy of the recipe's own photo, not their page. The card is

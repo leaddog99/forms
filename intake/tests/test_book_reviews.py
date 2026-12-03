@@ -165,7 +165,7 @@ def test_export_shows_passed_reviews_with_a_link_and_counts_the_rest():
     br.review_dish(c, "Fava", create=create, log=lambda *_: None)
     md = br.export_markdown(c, ["Fava"], "Greek appetizers")
     assert "## Greek Yellow Split Pea Dip (Fava)" in md and "### [Fava A](https://www.s1.com/fava)" in md
-    assert "*Cook A, s1.com* · our grade A" in md and "Fava B" not in md
+    assert "*Cook A, s1.com*" in md and "grade" not in md and "Fava B" not in md
     assert "2 reviews shown. 1 written but held back" in md
 
 
@@ -244,7 +244,7 @@ def test_the_numbers_are_given_in_plain_words_and_missing_is_not_zero():
                        "_scoring": {"pageAuthority": 57, "domainAuthority": 95, "ouScore": -3.25, "ouPercentile": 40}}, 15)
     text = " | ".join(got)
     assert "4.6 out of 5 from 805 ratings" in text and "SAMPLE of 2" in text and "5-star: 1, 1-star: 1" in text
-    assert "Our grade: A- (score 91 of 100)" in text and "2 of the 15 versions" in text
+    assert "grade" not in text.lower() and "2 of the 15 versions" in text
     assert "this page 57, its whole site 95" in text and "3.2 points below" in text
     assert "none captured" in br._numbers({"aggregateRating": {"ratingValue": 0, "reviewCount": 0}}, 3)[0]
 

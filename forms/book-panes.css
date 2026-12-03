@@ -49,9 +49,8 @@ body.panes-page .app-header .header-inner { max-width: 1640px; }
 .panes .next { padding-top: 18px; }
 
 /* ---- the recipes panel: a quiet list; the whole card opens the recipe.
-   Hierarchy, top down: the recipe's name; who made it; our one verdict (grade,
-   readers' rating) as a single small line; our opening words, muted. The rank
-   rides on the photo. Colour is spent once per card (the grade); links in the
+   Hierarchy, top down: the recipe's name; who made it; our score as a slim bar under the photo; our opening words, muted. The rank
+   rides on the photo. Colour is spent once per card (the score bar); links in the
    byline read as text until hovered. */
 .panes .rec-head h2 { font-size: 24px; }
 .panes .recs { gap: 10px; }
@@ -68,7 +67,7 @@ body.panes-page .app-header .header-inner { max-width: 1640px; }
 
 /* Row layout after the dish editor's Top Recipes list (curator 12-03):
    rank | photo with the ranking's numbers in a block beneath | name, byline
-   (our grade as a small chip after the site), opening. */
+   opening. */
 .panes .card:not(.open) .row { display: grid; grid-template-columns: 22px 168px minmax(0, 1fr);
   grid-template-rows: auto auto auto 1fr; column-gap: 14px; row-gap: 0; align-items: start; }
 .panes .card:not(.open) .rank { grid-column: 1; grid-row: 1 / -1; align-self: center; text-align: center;
@@ -84,8 +83,6 @@ body.panes-page .app-header .header-inner { max-width: 1640px; }
 .panes .card:not(.open) .who a:hover { color: var(--accent); }
 .panes .card:not(.open) .who .icon { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; border-radius: 3px; }
 .panes .card:not(.open) .who .launch { display: none; }
-.grade-chip { display: inline-block; margin-left: 6px; padding: 0 5px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
-  border-radius: 4px; font: 700 10.5px/15px var(--font-body); color: var(--accent); vertical-align: 1px; }
 .panes .card:not(.open) .snip { grid-column: 3; grid-row: 3 / 5; margin-top: 6px; }
 .panes .card:not(.open) .snip p { margin: 0; font-size: 14px; line-height: 1.5; color: color-mix(in srgb, var(--ink) 72%, var(--bg));
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }

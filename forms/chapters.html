@@ -186,7 +186,6 @@
             <div class="k">Residual scatter (σ)</div><div class="v">${num(f.sigma_observed, 2)}</div>
             <div class="k">Effective σ</div><div class="v">${num(f.sigma_effective, 2)} <span class="sub">· floor ${num(f.exc_sigma_floor, 1)}${floorTxt}</span></div>
             <div class="k">Candidate fits</div><div class="v">${candStr}</div>
-            <div class="k">Grade scale</div><div class="v">base ${f.exc_base ?? '—'} <span class="sub">· σ×${f.exc_sigma_mult ?? '—'}</span></div>
           </div>
           <p class="ed-provenance">Computed automatically at the end of each dish run — last run ${fmtDate(c.fit_updated_at)}. Read-only here.</p>
         </section>
@@ -323,14 +322,13 @@
           const host = rec.site_name || (rec.source_url || '').replace(/^https?:\/\//, '').split('/')[0];
           const sub = [host, rec.dish].filter(Boolean).map(escapeHtml).join(' · ');
           const ou = (typeof rec.ou === 'number') ? rec.ou.toFixed(1) : '—';
-          const grade = rec.grade ? `<span class="ed-t10-grade">${escapeHtml(rec.grade)}</span>` : '';
           const dapa = `DA ${rec.da == null ? '—' : Math.round(rec.da)} · PA ${rec.pa == null ? '—' : Math.round(rec.pa)}`;
           return `<a class="ed-t10-row" href="${escapeHtml(href)}" target="_blank" rel="noopener" title="Open in BCC">
               <span class="ed-t10-rank">${i + 1}</span>
               ${thumb}
               <span class="ed-t10-main"><span class="ed-t10-name">${escapeHtml(rec.name)}</span><span class="ed-t10-sub">${sub}</span></span>
               <span class="ed-t10-metrics">
-                <span class="ed-t10-ouline"><span class="ed-t10-ou">${ou}<small>OU</small></span>${grade}</span>
+                <span class="ed-t10-ouline"><span class="ed-t10-ou">${ou}<small>OU</small></span></span>
                 <span class="ed-t10-dapa">${dapa}</span>
               </span>
             </a>`;

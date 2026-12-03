@@ -170,10 +170,6 @@ def _numbers(d: dict, kept: int) -> list[str]:
     if stars:
         split = ", ".join(f"{s}-star: {stars.count(s)}" for s in (5, 4, 3, 2, 1) if stars.count(s))
         out.append(f"Reader comments we captured (a SAMPLE of {len(stars)}, not the full set): {split}")
-    ex = m.get("exceptionalism") or {}
-    if ex.get("grade"):
-        out.append(f"Our grade: {ex['grade']}" + (f" (score {ex['score']:.0f} of 100)" if isinstance(ex.get("score"), (int, float)) else "")
-                   + ". The grade measures how far the page out-performs what its site's standing predicts")
     if m.get("rank"):
         out.append(f"Our rank for this dish: {m['rank']} of the {kept} versions we keep")
     pa, da = sc.get("pageAuthority"), sc.get("domainAuthority")
@@ -216,7 +212,6 @@ def recipes_for_dish(conn: sqlite3.Connection, dish: str) -> list[dict]:
             "equipment": [{"name": str(q.get("name")).strip(), "product_class": q.get("product_class") or ""}
                           for q in (d.get("equipment") or []) if isinstance(q, dict) and str(q.get("name") or "").strip()],
             "numbers": _numbers(d, kept),
-            "grade": ((d.get("_master") or {}).get("exceptionalism") or {}).get("grade"),
             "rank": (d.get("_master") or {}).get("rank"),
             "hash": hashlib.sha256(text.encode("utf-8")).hexdigest()[:16],
         })
@@ -1021,7 +1016,7 @@ def export_markdown(conn: sqlite3.Connection, names: list[str], title: str) -> s
             who = r["author"] or r["site"]
             where = f", {r['site']}" if r["author"] and r["site"] else ""
             out += [f"### [{r['title']}]({r['source_url']})", "",
-                    f"*{who}{where}*" + (f" · our grade {r['grade']}" if r["grade"] else ""), "",
+                    f"*{who}{where}*", "",
                     v["summary"], ""]
             if (v.get("tradition") or "").strip():
                 out += [f"**Against tradition.** {v['tradition']}"

@@ -490,7 +490,7 @@
       white-space: nowrap;
     }
 
-    /* Source / date / grade line — sans, 14px, slightly lighter than
+    /* Source / date line — sans, 14px, slightly lighter than
        byline (#6e6e6e). Dot separator matches NYT spacing. */
     .recipe-item .source-line {
       font-family: var(--sans);
@@ -530,9 +530,6 @@
     }
     .recipe-item .source-link:hover .ext-icon { opacity: 1; }
 
-    /* Grade — inline letterspaced caps, NYT's small-caps label register.
-       A-tier wears the lone color accent (terracotta), matching the red
-       NYT uses for its star ratings and save-heart. */
     /* Weaker-matches divider (2026-09-05): per-query adaptive — rows under
        ~60% of the query's top relevance sit below this line, dimmed. Nothing
        is hidden; the tail (arancini under "risotto") stays findable. */
@@ -546,14 +543,6 @@
       content: ''; flex: 1; border-top: 1px solid #e4dcd2;
     }
     .recipe-item.rel-weak { opacity: 0.62; }
-    .recipe-item .grade-mark {
-      font-family: var(--sans);
-      font-size: 11px;
-      font-weight: 700;
-      letter-spacing: 0.1em;
-      color: #9a9a9a;
-    }
-    .recipe-item .grade-mark.tier-a { color: var(--accent-red); }
 
     /* Chapter — NYT-style kicker / eyebrow over the title. Small-caps
        sans, letterspaced, muted grey. Sits as the first line of the
@@ -1230,124 +1219,6 @@
       max-width: 78ch;
     }
 
-    /* ─── Exceptionalism grade badge ──────────────────────────────────
-       Editorial monogram: letter is the focal point, +/- a small
-       superscript. Tier colors grade down through saturation rather
-       than hue so the page reads as one color story (terracotta-and-
-       cream) instead of a stoplight.
-         A+ : filled terracotta, white letter   (critic's-pick register)
-         A  : terracotta letter on soft-bg + outline
-         A- : terracotta letter, hairline outline only
-         B  : ink (dark brown) letter, no fill
-         C  : muted grey letter, hairline outline
-         D  : pale grey letter
-         F  : near-invisible — completeness only
-       Hover surfaces score + cohort basis. Three size variants share
-       the same color palette: .small (sidebar card), .medium
-       (default), .large (form scoring chip). */
-    .exc-badge {
-      display: inline-flex;
-      align-items: baseline;
-      justify-content: center;
-      gap: 0;
-      font-family: var(--sans);
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      border-radius: 4px;
-      padding: 3px 7px;
-      line-height: 1;
-      letter-spacing: 0.02em;
-      transition: transform 0.12s ease;
-      user-select: none;
-      cursor: default;
-    }
-    .exc-badge .exc-letter { font-size: 1em; }
-    .exc-badge .exc-suffix {
-      font-size: 0.62em;
-      font-weight: 700;
-      margin-left: 1px;
-      position: relative;
-      top: -0.32em;
-    }
-
-    /* Size variants */
-    .exc-badge.small  { font-size: 12px; padding: 2px 5px; border-radius: 3px; }
-    .exc-badge.medium { font-size: 14px; }
-    .exc-badge.large  { font-size: 18px; padding: 4px 9px; border-radius: 5px; }
-
-    /* Tier colors. A+ is the only solid fill (the critic's-pick mark);
-       the rest grade down through opacity + weight changes. */
-    .exc-badge.tier-a-plus {
-      background: var(--accent);
-      color: #fff;
-      border: 1px solid var(--accent);
-    }
-    .exc-badge.tier-a {
-      background: var(--accent-soft);
-      color: var(--accent);
-      border: 1px solid var(--accent);
-    }
-    .exc-badge.tier-a-minus {
-      background: transparent;
-      color: var(--accent);
-      border: 1px solid var(--accent);
-    }
-    .exc-badge.tier-b {
-      background: transparent;
-      color: var(--ink);
-      border: 1px solid var(--line);
-    }
-    .exc-badge.tier-c {
-      background: transparent;
-      color: var(--muted);
-      border: 1px solid var(--line);
-      font-weight: 600;
-    }
-    .exc-badge.tier-d {
-      background: transparent;
-      color: #a89684;
-      border: 1px dashed var(--line);
-      font-weight: 500;
-    }
-    .exc-badge.tier-f {
-      background: transparent;
-      color: #c4b6a5;
-      border: 1px dashed var(--line);
-      font-weight: 500;
-    }
-    .exc-badge.tier-none {
-      background: transparent;
-      color: var(--muted);
-      border: 1px dashed var(--line);
-      font-weight: 400;
-      font-style: italic;
-    }
-    .exc-badge:hover { transform: translateY(-1px); }
-
-    /* Sidebar card placement — top-right corner of the body block,
-       vertically centered with the title baseline. Positioned via
-       margin in the flex layout (recipe-item already uses flex). */
-    .recipe-item .exc-badge {
-      align-self: flex-start;
-      margin-top: 2px;
-      margin-left: 8px;
-      flex-shrink: 0;
-    }
-
-    /* Scoring-strip chip — letter badge + numeric score side-by-side
-       in the same metric register as PA/DA/OU chips. */
-    .exc-chip-value {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      line-height: 1;
-    }
-    .exc-chip-num {
-      font-size: 1.2em;
-      font-weight: 700;
-      color: var(--ink);
-      font-variant-numeric: tabular-nums;
-    }
     .exc-chip-basis {
       font-size: 0.72em;
       color: var(--muted);
@@ -2740,17 +2611,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             <span class="score-label">Share of site</span>
             <span class="score-value empty" id="score_traffic_pct">—</span>
           </div>
-          <!-- Exceptionalism is the headline grade for batch-saved master
-               recipes. Letter badge + numeric T-score side by side, with
-               the cohort basis (n, σ, model) underneath. Empty / em-dash
-               for personal recipes, n<25 dishes, and pre-grading saves. -->
-          <div class="score-chip" id="score_exc_chip">
-            <span class="score-label">Exceptionalism</span>
-            <span class="exc-chip-value" id="score_exc_value">
-              <span class="score-value empty">—</span>
-            </span>
-            <span class="exc-chip-basis" id="score_exc_basis"></span>
-          </div>
           <!-- The dish fields, RAW — no interpretive prose (curator call
                2026-08-29: "no nomenclature assigned"). Three independent facts:
                Dish = the record's own dish (_master.dish, set by a dish run;
@@ -3866,36 +3726,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         }
       }
 
-      // Exceptionalism — letter badge + score + basis line. Master
-      // rows carry _master.exceptionalism (batch path stamps it
-      // per-entry; harvest/explicit-dish saves compute it from the
-      // dish's stored fit). Personal rows carry _grade at the top
-      // level, populated by the embedding-match path at save time.
-      // Em-dash when neither is present.
-      const exc = (recipe && recipe._master && recipe._master.exceptionalism)
-                  || (recipe && recipe._grade);
-      const excValEl = document.getElementById('score_exc_value');
-      const excBasisEl = document.getElementById('score_exc_basis');
-      if (excValEl) {
-        if (exc && exc.grade && typeof exc.score === 'number'
-            && window.LibraryShell && LibraryShell.renderExcBadge) {
-          excValEl.innerHTML =
-            LibraryShell.renderExcBadge(exc, { size: 'large' }) +
-            '<span class="exc-chip-num">' + exc.score.toFixed(1) + '</span>';
-        } else {
-          excValEl.innerHTML = '<span class="score-value empty">—</span>';
-        }
-      }
-      if (excBasisEl) {
-        const basis = (exc && exc.basis) || {};
-        const parts = [];
-        if (basis.model) parts.push(basis.model);
-        if (typeof basis.n === 'number') parts.push('n=' + basis.n);
-        if (typeof basis.sigma_effective === 'number') {
-          parts.push('σ=' + basis.sigma_effective.toFixed(2));
-        }
-        excBasisEl.textContent = parts.join(' · ');
-      }
 
       // Matched dish — the vector NN match stored on _match at save time.
       // Confident match shows the dish + distance; otherwise the closest
@@ -3928,7 +3758,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         sc.domainAuthority !== undefined ||
         sc.ouScore !== undefined ||
         sc.recipeScore !== undefined ||
-        (exc && exc.grade) ||
         hasMatch
       );
       if (strip) strip.classList.toggle('hidden', !hasAny);
@@ -5338,17 +5167,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       };
       const getBatch   = r => (r.data && r.data._batch && r.data._batch.name) || '';
 
-      // Exceptionalism — per-dish T-score grade. Master rows carry
-      // it in _master.exceptionalism (batch + harvest paths); personal
-      // rows carry it in _grade (embedding-match at save time). Same
-      // shape either way. Returns null when neither present
-      // (un-saved cohort, n<25 dishes, below match threshold).
-      const getExc = r => {
-        const exc = (r.data && r.data._master && r.data._master.exceptionalism)
-                    || (r.data && r.data._grade);
-        if (!exc || typeof exc.score !== 'number' || !exc.grade) return null;
-        return exc;
-      };
       const isStale    = r => !!r.source_changed_at;
       // (An isEnriched() picker used to live here, reading classification.story
       //  and editorial.opinion. It was never called by anything — but the list
@@ -5405,32 +5223,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         return (sn && typeof sn === 'string') ? decodeEntities(sn.trim()) : '';
       };
 
-      // Letter grade — Moz-derived headline score. Composite =
-      // PA + max(0, OU): page authority plus an opportunity bonus when
-      // the page punches above its domain baseline (positive OU means
-      // page is stronger than its DA alone would predict). Buckets
-      // tuned against the existing recipe set so most rows land in
-      // the B/C range — A is a real signal, F is genuinely thin.
-      // Returns { letter, tier } or null when no scoring data.
-      const gradeOf = r => {
-        const pa = getPA(r);
-        if (pa === null) return null;
-        const ou = getOU(r);
-        const composite = pa + (ou !== null && ou > 0 ? ou : 0);
-        let letter, tier;
-        if (composite >= 70) { letter = 'A+'; tier = 'a'; }
-        else if (composite >= 60) { letter = 'A';  tier = 'a'; }
-        else if (composite >= 55) { letter = 'A-'; tier = 'a'; }
-        else if (composite >= 50) { letter = 'B+'; tier = 'b'; }
-        else if (composite >= 45) { letter = 'B';  tier = 'b'; }
-        else if (composite >= 40) { letter = 'B-'; tier = 'b'; }
-        else if (composite >= 35) { letter = 'C+'; tier = 'c'; }
-        else if (composite >= 30) { letter = 'C';  tier = 'c'; }
-        else if (composite >= 25) { letter = 'C-'; tier = 'c'; }
-        else if (composite >= 18) { letter = 'D';  tier = 'd'; }
-        else                       { letter = 'F'; tier = 'f'; }
-        return { letter, tier, pa, da: getDA(r), ou };
-      };
 
       // Relative date — "3 d ago" / "2 hr ago" — same vocabulary used
       // by the library-shell admin pages so the brand reads consistently.
@@ -5552,9 +5344,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         }
 
         // Metadata line: just the clickable source domain + a stale
-        // mark when applicable. Grade and elapsed-date were dropped
-        // 2026-05-26 to simplify the card; both helpers (gradeOf,
-        // fmtRelDate) remain available for when they come back.
+        // mark when applicable. Elapsed-date was dropped 2026-05-26 to
+        // simplify the card (fmtRelDate remains); the letter grade was
+        // removed everywhere 2026-12-03 (curator: "pretty useless").
         const domain = getDomain(r);
         // Prefer the friendly og:site_name; fall back to the bare host.
         // (Resolves the prior "replace domain text with a friendly site
@@ -5640,20 +5432,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
 
         item.appendChild(body);
 
-        // Exceptionalism badge — top-right of the card, sized small so
-        // it doesn't compete with the title. Tier-keyed color (A grades
-        // wear the brand accent; everything else recedes). Absent on
-        // n<25 dishes, personal recipes, and pre-grading saves — those
-        // cards render exactly as before with no slot reserved.
-        const exc = getExc(r);
-        if (exc && window.LibraryShell && LibraryShell.renderExcBadge) {
-          const badgeWrap = document.createElement('span');
-          badgeWrap.innerHTML = LibraryShell.renderExcBadge(exc, { size: 'small' });
-          // Stop click-through so hovering the tooltip doesn't fire
-          // the row's loadForm — the badge is read-only metadata.
-          badgeWrap.addEventListener('click', e => e.stopPropagation());
-          if (badgeWrap.firstChild) item.appendChild(badgeWrap.firstChild);
-        }
 
         item.onclick = async () => {
           sidebar.classList.remove('open');
@@ -6724,7 +6502,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         // answer shares it, so printing it per row said the same thing six
         // times and left out what differs: WHERE each recipe comes from.
         // Per row: the source site (og:site_name, else the bare host), then
-        // grade and rank. The dish is shown only when the rows disagree on it
+        // rank. The dish is shown only when the rows disagree on it
         // (the vector fallback can mix dishes).
         const dishes = new Set(rows.map(r => r.dish).filter(Boolean));
         const showDish = dishes.size > 1;
@@ -6733,7 +6511,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             ? `<img src="${esc(r.preview_image)}" alt="" style="width:46px;height:46px;object-fit:cover;border-radius:8px;flex:0 0 auto">`
             : `<span style="width:46px;height:46px;border-radius:8px;background:var(--bg);flex:0 0 auto"></span>`;
           const site = r.site_name || r.source_host || '';
-          const meta = [site, showDish ? r.dish : null, r.grade ? `grade ${r.grade}` : null, (r.rank_score != null ? `rank ${r.rank_score}` : null)]
+          const meta = [site, showDish ? r.dish : null, (r.rank_score != null ? `rank ${r.rank_score}` : null)]
             .filter(Boolean).join(' · ');
           return `<a href="${esc(r.bcc_url)}" target="_blank" rel="noopener"
               style="display:flex;align-items:center;gap:11px;padding:7px 8px;border-radius:9px;text-decoration:none;color:inherit">

@@ -1041,7 +1041,7 @@
     }
 
     // Render the publisher top-N list — same component/look as the dishes
-    // top-recipes list (tile · rank · title · host · grade/corpus/★ · DA/PA/pwr ·
+    // top-recipes list (tile · rank · title · host · corpus/★ · DA/PA/pwr ·
     // Uses the SHARED .ed-t10-* row from editor-shell.css — the same component the
     // dishes page renders its top-recipes and cohort lists with. These two pages show
     // the same shape of thing (a ranked, scored list of recipes under a parent) and
@@ -1096,7 +1096,6 @@
         // ★ only in the cohort view, where it separates winners from also-rans. In the
         // "kept top recipes" list every row is a winner, so it would repeat the header.
         const star = (cohort && m.selected) ? ' <span class="ed-t10-grade" title="kept (top-N)">★</span>' : '';
-        const grade = m.grade ? ` <span class="ed-t10-grade">${escapeHtml(m.grade)}</span>` : '';
         // Quiet, italic, same treatment as the dishes cohort's "not selected" chip:
         // these are explanations, not errors.
         const corpus = m.ingested ? ` <span class="ed-t10-status" title="already in the corpus">in corpus</span>` : '';
@@ -1128,7 +1127,7 @@
           `<span class="ed-t10-rank">${i + 1}</span>${thumb}` +
           `<span class="ed-t10-main">` +
             `<a class="ed-t10-name" href="${escapeHtml(href)}" target="_blank" rel="noopener" title="${escapeHtml(openTitle)}">${title}${star}</a>` +
-            `<span class="ed-t10-sub">${escapeHtml(host)}${grade}${corpus}${notSel}</span>` +
+            `<span class="ed-t10-sub">${escapeHtml(host)}${corpus}${notSel}</span>` +
           `</span>` +
           `<span class="ed-t10-stats">` +
             `<span class="ed-t10-stat score"><span class="v">${rk}</span><span class="l">score</span></span>` +

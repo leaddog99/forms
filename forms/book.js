@@ -23,7 +23,7 @@
     bestFor: 'Best for', tip: 'The cook’s tip', analytics: 'The analytics', tools: 'Tools worth having',
     getAt: (s) => `Get the recipe at ${s}`,
     pageCaption: 'Their page, as published. Select it to open the recipe',
-    of5: 'of 5', ourRank: 'our ranking', grade: 'our grade',
+    of5: 'of 5', ourRank: 'our ranking',
     rankOf: (r, n) => `${ordinal(r)} of ${n}`,
     readersRatings: (n) => n ? `${n.toLocaleString()} readers’ ratings` : 'readers’ rating',
     lockedTitle: 'Our full review is for members.',
@@ -186,8 +186,7 @@
     const icon = r.site_icon ? `<img class="icon" src="${esc(r.site_icon)}" alt="" width="20" height="20" loading="lazy" referrerpolicy="no-referrer">` : '';
     const site = r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">${icon}${esc(r.site)}${LAUNCH}</a>` : esc(r.site);
     const who = [r.author ? `<span>${esc(r.author)}</span>` : '', site].filter(Boolean).join('<span class="sep"> &nbsp;·&nbsp; </span>');
-    const stats = (r.grade ? `<div class="stat"><b>${esc(r.grade)}</b><span>${esc(STR.grade)}</span></div>` : '')
-      + (score != null ? `<div class="stat"><b class="ink">${score.toFixed(1)}</b><span>${esc(STR.scoreLabel)}</span></div>` : '');
+    const stats = (score != null ? `<div class="stat"><b class="ink">${score.toFixed(1)}</b><span>${esc(STR.scoreLabel)}</span></div>` : '');
     return `<div class="detail-head"><div class="rank">${r.rank}</div><div><h2>${esc(r.title)}</h2><div class="who">${who}</div>${stats ? `<div class="stats">${stats}</div>` : ''}</div></div>`;
   }
   function showRecipe(i, { history: how = 'push', behavior = 'auto', focus = true } = {}) {

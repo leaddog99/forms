@@ -442,60 +442,6 @@
     }
   }
 
-  // === Exceptionalism grade badge ===
-  // Returns HTML string for a tier-keyed monogram badge. Pair with the
-  // .exc-badge CSS in recipe_form_styled.html (also imported by
-  // dishes.html via the shared stylesheet pipeline).
-  //
-  // Usage:
-  //   const html = renderExcBadge({grade: 'A-', score: 88.3, basis: {...}});
-  //   const html = renderExcBadge(exc, {size: 'small'});  // sidebar
-  //   const html = renderExcBadge(exc, {size: 'large', includeScore: true});
-  //
-  // Returns '' when exc is null/missing — callers can ${...} this directly
-  // into a template without a guard.
-  function gradeToTier(grade) {
-    if (!grade) return 'tier-none';
-    if (grade === 'A+') return 'tier-a-plus';
-    if (grade === 'A')  return 'tier-a';
-    if (grade === 'A-') return 'tier-a-minus';
-    if (grade.startsWith('B')) return 'tier-b';
-    if (grade.startsWith('C')) return 'tier-c';
-    if (grade.startsWith('D')) return 'tier-d';
-    if (grade === 'F') return 'tier-f';
-    return 'tier-none';
-  }
-
-  function renderExcBadge(exc, opts) {
-    if (!exc || !exc.grade) return '';
-    opts = opts || {};
-    const size = opts.size || 'medium';
-    const tier = gradeToTier(exc.grade);
-    const letter = exc.grade[0];
-    const suffix = exc.grade.length > 1 ? exc.grade.slice(1) : '';
-    const score = (typeof exc.score === 'number') ? exc.score.toFixed(1) : '';
-    const basis = exc.basis || {};
-    const basisParts = [];
-    if (basis.model) basisParts.push(basis.model);
-    if (typeof basis.n === 'number') basisParts.push('n=' + basis.n);
-    if (typeof basis.sigma_effective === 'number') {
-      basisParts.push('σ=' + basis.sigma_effective.toFixed(2));
-    }
-    const basisStr = basisParts.length ? '  ·  ' + basisParts.join(', ') : '';
-    const tooltip = 'Exceptionalism ' + exc.grade
-      + (score ? '  ·  score ' + score : '')
-      + basisStr;
-    const suffixHtml = suffix
-      ? '<span class="exc-suffix">' + escapeHtml(suffix) + '</span>'
-      : '';
-    return '<span class="exc-badge ' + size + ' ' + tier + '" '
-      + 'title="' + escapeHtml(tooltip) + '" '
-      + 'aria-label="' + escapeHtml(tooltip) + '">'
-      + '<span class="exc-letter">' + escapeHtml(letter) + '</span>'
-      + suffixHtml
-      + '</span>';
-  }
-
   function fmtDate(s) {
     if (!s) return '—';
     try {
@@ -2168,8 +2114,6 @@
     initSearchBlock,
     showSystemAlerts,
     fmtDate,
-    renderExcBadge,
-    gradeToTier,
     runQueuedJobs,
     streamJob,
     queuedJobCount,
