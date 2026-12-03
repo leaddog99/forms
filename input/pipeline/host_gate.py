@@ -160,6 +160,16 @@ _ALLOW: tuple[tuple[str, frozenset[str]], ...] = (
     (r"/master-recipes.*", frozenset({"GET"})),
     (r"/product-catalog", frozenset({"GET"})),          # the affiliate product block
     (r"/product-facts.*", frozenset({"GET"})),
+
+    # --- the book: THE customer product (2026-12-03) ------------------------
+    # The dish page is server-rendered for everyone (the visitor cut, in the
+    # HTML); a signed-in member's page then asks /book/dishes/<name>, which cuts
+    # visitor/member ON THE SERVER (book_page.build) - so the member data route
+    # is safe here: an anonymous caller gets exactly the visitor cut. /book/media
+    # serves the dish photos and page screenshots the page embeds. All read-only.
+    (r"/book/dishes/[^/]+", frozenset({"GET"})),
+    (r"/book/media/.+", frozenset({"GET"})),
+    (r"/book/[^/]+", frozenset({"GET"})),
 )
 
 _COMPILED = tuple((re.compile(rf"^{pat}$"), meths) for pat, meths in _ALLOW)
