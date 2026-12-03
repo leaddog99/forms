@@ -1577,9 +1577,11 @@ def retire_master_membership(conn: sqlite3.Connection, *, marker: str, value: st
     if url_normalized:
         where += " AND url_normalized = ?"
         params.append(url_normalized)
-    rows = conn.execute(f"SELECT id, data FROM master_recipes WHERE {where}", params).fetchall()
+    rows = conn.execute(f"SELECT id, data, url_normalized, updated_at FROM master_recipes WHERE {where}",
+                        params).fetchall()
     cleared = deleted = 0
-    for rid, data in rows:
+    from input.pipeline import recipe_carry
+    for rid, data, url_norm, row_updated_at in rows:
         try:
             d = _json.loads(data)
         except Exception:
@@ -1593,6 +1595,12 @@ def retire_master_membership(conn: sqlite3.Connection, *, marker: str, value: st
                          (_json.dumps(d, indent=2), rid))
             cleared += 1
         else:                            # last block → drop the row (vec trigger cleans)
+            # Park what only the row holds (story, editorial, edited wording) by
+            # address first, so a re-save of this URL gets it back (recipe_carry.py).
+            try:
+                recipe_carry.park(conn, url_norm or "", d, row_updated_at or "")
+            except Exception as e:
+                print(f"[CARRY] could not park {url_norm!r} (deleting anyway): {e}")
             conn.execute("DELETE FROM master_recipes WHERE id = ?", (rid,))
             deleted += 1
     conn.commit()

@@ -14871,6 +14871,7 @@ def _save_recipe_core(payload: dict) -> dict:
                 f"never carry the directions. Save from the original publisher's page instead."))
     adopted = False
     conflict = None
+    _creating_row = False
     url_conflict_mode = str(payload.get("_url_conflict") or "adopt").strip().lower()
     try:
         with _db() as conn:
@@ -14893,6 +14894,9 @@ def _save_recipe_core(payload: dict) -> dict:
                 ).fetchall()
                 url_owner = next((r[1] for r in rows if r[0] == 'url'), None)
                 own_stored_url = next((r[2] for r in rows if r[0] == 'own'), None)
+                # Neither this URL nor this recipe_id has a row: the save CREATES
+                # one, which is when content parked at a refresh's delete returns.
+                _creating_row = (url_owner is None and own_stored_url is None)
                 if url_owner and url_owner != recipe_id:
                     if (own_stored_url == "") or url_conflict_mode == "new":
                         print(f"[SAVE] URL owned by {url_owner}; keeping {recipe_id} as its own row "
@@ -14942,6 +14946,36 @@ def _save_recipe_core(payload: dict) -> dict:
         raise HTTPException(status_code=422, detail=conflict)
 
     print(f"[SAVE] Saving recipe with ID: {recipe_id} (adopted={adopted}) user_id={user_id} table={table}")
+
+    # REFRESH CARRY (curator option B, 2026-12-03). A refresh deletes its web
+    # recipes and re-saves the winners from the extract cache; what only the old
+    # row held (story, editorial, edited wording) was parked by address at the
+    # delete (input/pipeline/recipe_carry.py). Lay it back on before enrich, so
+    # auto-enrich sees the story and does not pay for a new one. The parked entry
+    # is removed with the INSERT below, in the same transaction.
+    # A BATCH save (the four refresh/harvest writers all send _skip_auto_enrich)
+    # that lands on an EXISTING row overwrites it in place - a row kept because
+    # another owner still holds it (1,893 rows had both a dish and a publisher
+    # block on 2026-12-03). Park that row first, then merge the same way. An
+    # editor save is never touched: its payload IS the curator's current row.
+    _carry_url = ""
+    _batch_save = bool(payload.get("_skip_auto_enrich"))
+    if user_id == 0 and normalized_source_url and (_creating_row or _batch_save):
+        try:
+            from input.pipeline import recipe_carry
+            with _db() as conn:
+                if not _creating_row:
+                    _old = conn.execute(
+                        f"SELECT data, updated_at FROM {table} WHERE url_normalized = ? AND user_id = 0",
+                        (normalized_source_url,)).fetchone()
+                    if _old:
+                        recipe_carry.park(conn, normalized_source_url, json.loads(_old[0]), _old[1] or "")
+                _carry_notes = recipe_carry.merge(conn, normalized_source_url, recipe_dict)
+            if _carry_notes:
+                _carry_url = normalized_source_url
+                print(f"[CARRY] {recipe_dict.get('name')!r}: " + "; ".join(_carry_notes))
+        except Exception as e:
+            print(f"[CARRY] could not merge parked content (continuing save): {e}")
 
     # Auto-enrich hook for master writes — keeps the "pay-once
     # enrichment" property: any recipe that enters master_recipes
@@ -15098,6 +15132,9 @@ def _save_recipe_core(payload: dict) -> dict:
                 now,
                 now
             ))
+            if _carry_url:
+                from input.pipeline import recipe_carry
+                recipe_carry.forget(conn, _carry_url)
             # Moz scoring happens at EXTRACT time now (see _attach_moz_scoring
             # in each /extract-from-* endpoint). The recipe arriving at save
             # already carries PA/DA/OU/rootDomain in its _scoring block; we
