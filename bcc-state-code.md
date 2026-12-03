@@ -13957,6 +13957,23 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-12-03 (13:30) - BRAND: "THE WORLD CAN COOK!" SCREENED. NO CODE CHANGED.**
+  The curator's ChatGPT naming session (share 6b11ac9e-...) ended on The World Can Cook! as the
+  umbrella over per-cuisine editions (The Greeks Can Cook!, The Italians Can Cook!, ...): one master
+  database, many editions, so the one-global-vs-many-cookbooks question stays open. Taglines:
+  "A new kind of cookbook. Written by the world." / "The cookbook that reads the world."
+  DOMAINS (RDAP 12-03): theworldcancook.com and theitalianscancook.com unregistered;
+  thegreekscancook.com is the curator's (Cloudflare, 11-15).
+  USPTO (direct tmsearch query, calibrated against JUST ONE COOKBOOK): no filing ever for "world
+  can cook", "greeks can cook", "italians can cook" or the taglines. Nearby: THE WORLD COOKS HERE,
+  LIVE Reg. 8484717, Caldero AI, IC 43 online recipe database (the main friction: same service,
+  different wording); ANYONE CAN COOK, LIVE Reg. 7975697 (Cavoli Ltd., IC 42 recipe SaaS) plus four
+  live or suspended applications; EVERYONE CAN COOK, both cancelled. Read: moderate risk, federal
+  register only. Rejected on the way: OnlyOneCookbook/OneCookbook (live JUST ONE COOKBOOK, Reg.
+  4644657, IC 41). Memory `project_brand_the_world_can_cook`.
+  OFFERED, NOT DECIDED: register theworldcancook.com; file THE WORLD CAN COOK and THE GREEKS CAN
+  COOK in IC 41/43 (+16 for print), worded as a curated cookbook of real cooks' recipes; attorney
+  clearance before real branding spend.
 * **2026-12-02 (17:08) - THE BOOK PAGE, SHAPED WITH THE CURATOR ON THE LIVE SITE. ALL LIVE.**
   A long afternoon of look-and-adjust on /book/moussaka, each step screenshotted live.
   WHAT A VISITOR GETS NOW (book_page.TEASER_* constants hold every cut):
@@ -14613,6 +14630,8 @@ resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`
    session on BAILEY or here with push and pull? Set time limits and wake-to-run on BAILEY's three
    tasks? When does the trial week end and MARLEY become the reverse standby?
 2. DPI BRIDGE: a brief for a DPI session, or a read-only export of DPI's leaves run from here.
+2a. BRAND (12-03 13:30 entry): adopt The World Can Cook!? Register theworldcancook.com; file the
+   two trademarks; attorney clearance against Caldero's THE WORLD COOKS HERE.
 3. A name to replace "Versions" in the book ("Takes" offered and held).
 4. Does the shared search block work in use on Authors and Places? Then dishes, domains, users
    and the other editors get it.
