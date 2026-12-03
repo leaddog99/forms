@@ -33,6 +33,7 @@
     noReview: 'We have not written our review of this version yet.',
     join: 'Join Best Cooks Club',
     viewing: 'Staff preview. Viewing as:', asMember: 'Member', asVisitor: 'Visitor',
+    expired: 'Your session has expired, so this is the visitor page.', signInAgain: 'Sign in again',
     openDish: 'Open', dishPh: 'another dish',
     sections: { summary: 'a summary', tradition: 'how it sits against tradition', why_changed: 'why it changed',
       our_notes: 'how it follows our notes', wobbles: 'where it wobbles', best_for: 'who it suits',
@@ -364,12 +365,22 @@
       if (v) location.href = `/book/${encodeURIComponent(v)}${q(teaserView)}`;
     });
   }
+  function expiredBar() {
+    // Where to sign in: the customer host's front door is its sign-in page;
+    // the staff host signs in from Users (as the shared header's own link does).
+    const customer = /(^|\.)bestcooksclub\.com$|(^|\.)bestcooks\.club$/.test(location.hostname);
+    const href = customer ? '/' : '/forms/users.html';
+    document.getElementById('bk-staff').innerHTML = `<div class="bk-expired" role="status">${esc(STR.expired)} <a href="${href}">${esc(STR.signInAgain)}</a></div>`;
+  }
   if (signedIn()) {
     const qs = [teaserView ? 'view=teaser' : '', PANES ? 'layout=panes' : ''].filter(Boolean).join('&');
     fetch(`/book/dishes/${encodeURIComponent(data.dish.name)}${qs ? `?${qs}` : ''}`)
       .then(r => r.ok ? r.json() : null)
       .then(full => {
         if (!full) return;
+        // This browser remembers a sign-in the server no longer accepts: the
+        // session lapsed. Say so, instead of quietly showing the visitor page.
+        if (!(full.viewer && full.viewer.signed_in)) { expiredBar(); return; }
         staffBar(full.viewer);
         if (full.full) upgrade(full);
       })

@@ -13,6 +13,8 @@ a:hover { color: var(--accent-dark); }
 
 /* staff preview bar (drawn by book.js for full readers only) */
 .bk-staff { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 10px 14px; border: 1px dashed var(--line); border-radius: 10px; font-size: 13px; color: var(--muted); }
+.bk-expired { padding: 10px 14px; border: 1px solid color-mix(in srgb, #a3382b 35%, var(--line)); border-radius: 10px; background: color-mix(in srgb, #a3382b 6%, var(--card)); font-size: 14px; color: var(--ink); }
+.bk-expired a { margin-left: 6px; }
 .bk-staff .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
 .bk-staff .seg a { padding: 6px 12px; background: var(--card); color: var(--ink); font-weight: 400; }
 .bk-staff .seg a[aria-current="true"] { background: var(--accent); color: #fff; }
