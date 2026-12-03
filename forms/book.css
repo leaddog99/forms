@@ -23,7 +23,11 @@ a:hover { color: var(--accent-dark); }
 /* the dish */
 .dish, .recipes { display: flex; flex-direction: column; gap: 20px; }
 .recipes { gap: 14px; }
-.crumb { font-size: 14px; color: var(--muted); }
+.crumb { font-size: 16px; color: var(--muted); }
+/* Crumb parts become links once the cookbook and chapter pages exist
+   (book_render.render book_url/chapter_url): no underline, pointer. */
+.crumb a { color: inherit; text-decoration: none; cursor: pointer; }
+.crumb a:hover { color: var(--ink); }
 .hero { display: flex; flex-wrap: wrap; gap: 24px; align-items: stretch; }
 .hero-text { flex: 1 1 400px; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
 .hero h1 { margin: 0; font-size: 40px; line-height: 1.05; font-weight: 400; }

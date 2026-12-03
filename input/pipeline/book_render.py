@@ -184,16 +184,29 @@ def _haze(n: int, shown: int, hazed: list | None = None) -> str:
             f'<a class="cta" href="{JOIN_URL}">{_e(STR["join"])}</a></div></div>')
 
 
-def render(payload: dict, *, canonical_url: str, brand: str, dish_url) -> str:
+def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
+           book_url=None, chapter_url=None) -> str:
     """The whole page. `payload` is book_page.build(..., full=False) — the visitor
     cut, never the member one, because this HTML goes to everybody. `dish_url`
-    maps a dish name to its page path (for previous/next)."""
+    maps a dish name to its page path (for previous/next).
+
+    `book_url(ethnicity)` / `chapter_url(ethnicity, chapter)` make the crumb's
+    two parts links. TODO (curator, 2026-12-03): no public cookbook or chapter
+    page exists yet, so the caller passes neither and the crumb is plain text;
+    pass them from the /book/{key} route once those pages are built."""
     if payload.get("full"):
         raise ValueError("book_render.render takes the visitor cut only")
     d = payload["dish"]
     recipes = payload["recipes"]
     book = STR["book"](d.get("ethnicity"))
     name = d.get("display_name") or d["name"]
+
+    def _crumb_part(text, href):
+        return f'<a href="{_e(href)}">{_e(text)}</a>' if href else _e(text)
+    crumb_html = _crumb_part(book, book_url(d.get("ethnicity")) if book_url else None)
+    if d.get("chapter"):
+        crumb_html += " › " + _crumb_part(
+            d["chapter"], chapter_url(d.get("ethnicity"), d["chapter"]) if chapter_url else None)
 
     cooks = []
     for r in recipes:
@@ -273,7 +286,7 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url) -> str:
 <main class="bk" id="bk">
   <div id="bk-staff"></div>
   <section aria-label="The dish" class="dish">
-    <div class="crumb">{_e(book)}{(' › ' + _e(d.get("chapter"))) if d.get("chapter") else ""}</div>
+    <div class="crumb">{crumb_html}</div>
     <div class="hero">
       <div class="hero-text">
         <h1>{_e(name)}</h1>
