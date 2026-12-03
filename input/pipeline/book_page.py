@@ -55,7 +55,7 @@ TEASER_RECIPES = 2
 # of the review. A reader of the page source can read these few; that is the
 # trade the curator chose. The rest stay counted, never listed.
 TEASER_HAZED = 2
-HAZED_FIELDS = ("rank", "title", "author", "site", "site_icon", "grade", "rating", "page_image",
+HAZED_FIELDS = ("rank", "title", "author", "site", "site_icon", "grade", "rating", "page_image", "photo",
                 "snippet", "snippet_from")
 
 # Review fields, in reading order. Our reviews are for members only (curator
@@ -288,6 +288,9 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
             "grade": r.get("grade"),
             "rating": _rating(d),
             "page_image": local_url(src.get("pageScreenshot") or ""),
+            # OUR stored copy of the recipe's own photo (og-thumbs in our store), for
+            # the panes list (curator 12-03: the dish, not their page, in the list).
+            "photo": local_url(src.get("previewImage") or ""),
             "has_review": bool(rv),
         }
         if rv:

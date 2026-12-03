@@ -223,7 +223,8 @@
     const PUB_WIN = 'bcc-publisher';
     const isPub = (href) => data.recipes.some(r => r.source_url === href);   // read live: a member upgrade replaces data
     let pubWin = null;
-    function placedFeatures() {
+    // The right-hand panel's rectangle on the SCREEN (outer-window coordinates).
+    function panelOnScreen() {
       const pane = document.getElementById('pane-recipe').getBoundingClientRect();
       // window.screenX/Y is the outer frame; add our own browser chrome to reach
       // the page's top-left on the screen (the side frame is split evenly).
@@ -231,9 +232,19 @@
       const chromeSide = Math.max(0, (window.outerWidth - window.innerWidth) / 2);
       const left = Math.round(window.screenX + chromeSide + pane.left);
       const top = Math.round(window.screenY + chromeTop + pane.top);
-      // width/height size the popup's CONTENT; its own title + address bar
-      // (~60 px, no tab strip) sits on top, so take that off to end at our bottom.
-      return `popup,left=${left},top=${top},width=${Math.round(pane.width)},height=${Math.max(300, Math.round(pane.height) - 60)}`;
+      return { left, top, width: Math.round(pane.width), height: Math.round(pane.height) };
+    }
+    function placedFeatures() {
+      // width/height here size the popup's CONTENT; placeWindow() then fits its
+      // OUTER frame exactly, once the window exists and its frame can be measured.
+      const p = panelOnScreen();
+      return `popup,left=${p.left},top=${p.top},width=${p.width},height=${Math.max(300, p.height - 80)}`;
+    }
+    // While the new window is still about:blank it is ours, so we may move and
+    // size it by its outer frame: its top and bottom then land on our panel's.
+    function placeWindow(w) {
+      const p = panelOnScreen();
+      try { w.moveTo(p.left, p.top); w.resizeTo(p.width, p.height); } catch (_) { /* features already placed it */ }
     }
     strip.addEventListener('click', (e) => {
       const a = e.target.closest('a[href]');
@@ -246,6 +257,7 @@
       } else {
         pubWin = window.open('about:blank', PUB_WIN, placedFeatures());
         if (!pubWin) { window.open(a.href, '_blank', 'noopener'); return; }   // popup blocked: a tab
+        placeWindow(pubWin);
         try { pubWin.opener = null; } catch (_) { /* cut the back-reference to our page */ }
         pubWin.location.href = a.href;
       }

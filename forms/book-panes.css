@@ -47,30 +47,50 @@ body.panes-page { padding-bottom: 0; }
 .panes .notes-grid { grid-template-columns: 1fr; }
 .panes .next { padding-top: 18px; }
 
-/* ---- the recipes panel: compact cards; the whole card opens the recipe */
+/* ---- the recipes panel: a quiet list; the whole card opens the recipe.
+   Hierarchy, top down: the recipe's name; who made it; our one verdict (grade,
+   readers' rating) as a single small line; our opening words, muted. The rank
+   rides on the photo. Colour is spent once per card (the grade); links in the
+   byline read as text until hovered. */
 .panes .rec-head h2 { font-size: 24px; }
-.panes .recs .card { cursor: pointer; content-visibility: visible; }
-.panes .recs .card:hover { border-color: var(--accent); }
-.panes .recs .card.selected { border: 2px solid var(--accent); padding: 13px 17px; }
+.panes .recs { gap: 10px; }
+.panes .card { content-visibility: visible; padding: 12px; gap: 0; border-radius: 14px; }
+.panes .recs .card { cursor: pointer;
+  transition: border-color .15s, box-shadow .15s; }
+.panes .recs .card:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+  box-shadow: 0 2px 10px rgb(0 0 0 / .05); }
+.panes .recs .card.selected { border: 2px solid var(--accent); padding: 11px; }
 .pane-open { color: inherit; font-weight: inherit; }
 .pane-open:hover { color: var(--accent); }
 /* the controls move to the recipe panel; a card is its own control here */
-.panes .recs .stats .btn, .panes .snip-more { display: none; }
-.panes .recs .snip p { -webkit-line-clamp: 3; line-clamp: 3; }
-.panes .card:not(.open) .row { display: grid;
-  grid-template-columns: 24px 176px minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr;
-  column-gap: 14px; row-gap: 3px; align-items: start; }
-.panes .card:not(.open) .rank { grid-column: 1; grid-row: 1 / -1; font-size: 22px; }
-.panes .card:not(.open) .thumb-link { grid-column: 2; grid-row: 1 / -1; flex: none; margin: 0; align-self: start; }
-.panes .card .thumb-link .thumb { width: 176px; height: 94px; border: 1px solid var(--line); border-radius: 8px; }
+.panes .stats .btn, .panes .snip-more, .panes .card .hook { display: none; }
+
+.panes .card:not(.open) .row { display: grid; grid-template-columns: 132px minmax(0, 1fr);
+  grid-template-rows: auto auto auto 1fr; column-gap: 16px; align-items: start; }
+.panes .card:not(.open) .thumb-link { grid-column: 1; grid-row: 1 / -1; margin: 0; align-self: start; }
+.panes .card .thumb.photo { width: 132px; height: 99px; object-fit: cover; border-radius: 10px; border: 0; background: var(--lock); }
+/* the rank: a small numeral on the photo's corner */
+.panes .card:not(.open) .rank { grid-column: 1; grid-row: 1 / -1; z-index: 1; align-self: start; justify-self: start;
+  margin: 6px; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 999px; display: grid; place-items: center;
+  background: rgb(255 255 255 / .92); color: var(--ink); font: 600 14px/1 var(--font-body);
+  box-shadow: 0 1px 3px rgb(0 0 0 / .15); }
 .panes .card:not(.open) .who-block { display: contents; }
-.panes .card:not(.open) .who-block h3 { grid-column: 3; grid-row: 1; font-size: 18px; }
-.panes .card:not(.open) .who { grid-column: 3; grid-row: 2; font-size: 15px; }
-.panes .card:not(.open) .stats { grid-column: 3; grid-row: 3; justify-content: flex-start; gap: 18px; }
-.panes .card:not(.open) .stat { display: flex; align-items: baseline; gap: 6px; text-align: left; }
-.panes .card:not(.open) .stat b { display: inline; font-size: 16px; }
-.panes .card:not(.open) .hook,
-.panes .card:not(.open) .snip { grid-column: 3; grid-row: 4; margin-top: 4px; }
+.panes .card:not(.open) .who-block h3 { grid-column: 2; grid-row: 1; font-size: 18px; line-height: 1.25;
+  font-weight: 600; letter-spacing: -.005em; margin: 1px 0 3px; }
+.panes .card:not(.open) .who { grid-column: 2; grid-row: 2; font-size: 14px; line-height: 1.35; color: var(--muted); }
+.panes .card:not(.open) .who > span:first-child { color: var(--ink); }
+.panes .card:not(.open) .who a { color: var(--muted); font-weight: 400; }
+.panes .card:not(.open) .who a:hover { color: var(--accent); }
+.panes .card:not(.open) .who .icon { width: 14px; height: 14px; vertical-align: -2px; margin-right: 4px; border-radius: 3px; }
+.panes .card:not(.open) .who .launch { display: none; }
+.panes .card:not(.open) .stats { grid-column: 2; grid-row: 3; display: flex; gap: 14px; margin-top: 7px; }
+.panes .card:not(.open) .stat { display: flex; align-items: baseline; gap: 5px; text-align: left; }
+.panes .card:not(.open) .stat b { display: inline; font-size: 15px; font-weight: 700; }
+.panes .card:not(.open) .stat b.ink { font-weight: 600; }
+.panes .card:not(.open) .stat span { font-size: 12.5px; }
+.panes .card:not(.open) .snip { grid-column: 2; grid-row: 4; margin-top: 7px; }
+.panes .card:not(.open) .snip p { margin: 0; font-size: 14px; line-height: 1.5; color: color-mix(in srgb, var(--ink) 72%, var(--bg));
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 
 /* ---- the recipe panel: the chosen card's face, then our review */
 .recipe-detail { display: flex; flex-direction: column; gap: 18px; }

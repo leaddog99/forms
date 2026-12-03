@@ -111,7 +111,14 @@ def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False, panes: boo
     who.append(_link_out(r.get("source_url"), icon + _e(r.get("site"))))
     who_html = '<span class="sep"> &nbsp;·&nbsp; </span>'.join(who)
     thumb = ""
-    if r.get("page_image") and hazed:   # under the haze: a picture, not a link
+    if panes:
+        # PANES: our copy of the recipe's own photo, not their page. The card is
+        # the control here (it opens the recipe panel), so the photo is no link.
+        img = r.get("photo") or r.get("page_image")
+        if img:
+            thumb = (f'<span class="thumb-link"><img class="thumb photo" src="{_e(img)}" alt="" '
+                     f'width="400" height="300" loading="lazy" decoding="async"></span>')
+    elif r.get("page_image") and hazed:   # under the haze: a picture, not a link
         thumb = (f'<span class="thumb-link"><img class="thumb" src="{_e(r["page_image"])}" alt="" '
                  f'width="800" height="427" loading="lazy" decoding="async"></span>')
     elif r.get("page_image"):
@@ -173,14 +180,14 @@ def list_html(recipes: list, teaser: bool = False, panes: bool = False) -> str:
     return f'<div class="recs">{"".join(_card(r, i, teaser) for i, r in enumerate(recipes))}</div>{more}'
 
 
-def _haze(n: int, shown: int, hazed: list | None = None) -> str:
+def _haze(n: int, shown: int, hazed: list | None = None, panes: bool = False) -> str:
     """What a visitor sees past the free versions: placeholder cards under a haze
     and the way in. The placeholders hold NO data (a blur over real text would
     still ship the text), only the next rank numbers."""
     if n <= 0:
         return ""
     if hazed:   # the real next versions, card face only (book_page.TEASER_HAZED)
-        cards = "".join(_card(r, -1, teaser=True, hazed=True) for r in hazed)
+        cards = "".join(_card(r, -1, teaser=True, hazed=True, panes=panes) for r in hazed)
         return (f'<div class="haze" id="bk-haze"><div class="haze-cards" aria-hidden="true" inert>{cards}</div>'
                 f'<div class="haze-cta"><strong>{_e(STR["more_title"](n))}</strong>'
                 f'<span>{_e(STR["more_body"])}</span>'
@@ -296,7 +303,7 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
     recipes_html = f"""<section aria-label="The recipes" class="recipes">
     <div class="rec-head"><h2>{_e(STR["rec_title"])}</h2><div>{_e(STR["rec_sub"])}</div></div>
     <div id="bk-list">{list_html(recipes, teaser=True, panes=panes)}</div>
-    {_haze(payload.get("more_locked") or 0, len(recipes), payload.get("hazed"))}
+    {_haze(payload.get("more_locked") or 0, len(recipes), payload.get("hazed"), panes=panes)}
   </section>"""
     next_html = f'<nav class="next" aria-label="More dishes">{nb_html}</nav>' if nb_html else ""
     if panes:
