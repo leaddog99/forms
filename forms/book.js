@@ -32,9 +32,8 @@
     lockedHas: (parts) => `It covers ${parts}.`,
     noReview: 'We have not written our review of this version yet.',
     join: 'Join Best Cooks Club',
-    viewing: 'Staff preview. Viewing as:', asMember: 'Member', asVisitor: 'Visitor',
     expired: 'Your session has expired, so this is the visitor page.', signInAgain: 'Sign in again',
-    openDish: 'Open', dishPh: 'another dish',
+    recipesBtn: 'Recipes', backToList: 'Back to the recipes', backTo: (d) => `Back to ${d}`, memberView: 'Member view',
     sections: { summary: 'a summary', tradition: 'how it sits against tradition', why_changed: 'why it changed',
       our_notes: 'how it follows our notes', wobbles: 'where it wobbles', best_for: 'who it suits',
       hint: 'the cook’s tip', analytics: 'the analytics', key_tools: 'tools worth having' },
@@ -122,11 +121,13 @@
 
   // ---- PANES layout (?layout=panes, book_render.render): a strip of panels,
   // two in view. A card opens its recipe in the next panel instead of in place;
-  // the back bar atop the recipe panel (or the browser's Back) slides back. History:
+  // the back button in the header's control bar (or the browser's Back) slides
+  // back; with one panel in view, "Recipes" there moves on to the list. History:
   // opening from the list pushes #v<rank>; switching recipes replaces it.
   const strip = document.getElementById('bk-strip');
   const PANES = !!strip;
   const backBtn = document.getElementById('bk-back');
+  const fwdBtn = document.getElementById('bk-fwd');
   const PAGE_TITLE = document.title;
   const BOOK_TITLE = PAGE_TITLE.split(' · ').pop();     // "The Greek Cookbook"
   // The recipe view's tab title: its own name and cook, then the book. The dish
@@ -143,6 +144,16 @@
   function setInert(left) {
     const n = perView();
     paneList().forEach((p, k) => p.toggleAttribute('inert', k < left || k >= left + n));
+    // The control bar follows what is on screen. Back names where it goes: the
+    // dish (from the list, or from a recipe beside the list), or the list (from
+    // a recipe shown alone). "Recipes" only when the dish is shown alone.
+    if (backBtn) {
+      backBtn.hidden = left === 0;
+      const toList = n === 1 && left >= 2;
+      backBtn.querySelector('span').textContent = toList ? STR.recipesBtn : data.dish.name;
+      backBtn.setAttribute('aria-label', toList ? STR.backToList : STR.backTo(data.dish.name));
+    }
+    if (fwdBtn) fwdBtn.hidden = !(n === 1 && left === 0);
   }
   // Bring pane `idx` into view as the RIGHT-most of the panels shown.
   function slideTo(idx, behavior = 'auto') {
@@ -178,36 +189,41 @@
     // Move focus for keyboard and screen-reader users, without a ring after a mouse click.
     if (focus) backBtn.focus({ preventScroll: true, focusVisible: false });
   }
-  function showStart(behavior = 'auto') {
+  // Leave the recipe. `to` is the pane to land on as the right-most in view:
+  // the list (1) when coming back from a recipe, so one-panel screens land on
+  // the list too; the first paint passes perView()-1 (the dish, shown alone).
+  function showStart(behavior = 'auto', to = 1) {
     const card = document.querySelector('.recs .card.selected');
     shownI = -1;
     document.title = PAGE_TITLE;
-    slideTo(perView() - 1, behavior);
+    slideTo(to, behavior);
     card?.querySelector('.pane-open')?.focus({ preventScroll: true });
   }
-  function fromLocation(behavior) {
+  function fromLocation(behavior, first = false) {
     const m = /^#v(\d+)$/.exec(location.hash);
     const card = m && document.getElementById(`v${m[1]}`);
     if (card && card.dataset.i != null) showRecipe(+card.dataset.i, { history: 'none', behavior, focus: false });
-    else showStart(behavior);
+    else showStart(behavior, first ? perView() - 1 : 1);
   }
   if (PANES) {
     // Multi-panel jumps and the first paint are instant; one step slides
     // (unless the reader asks for reduced motion: CSS scroll-behavior).
-    fromLocation('instant');
+    fromLocation('instant', true);
     window.addEventListener('popstate', () => fromLocation('auto'));
-    // Back: the bar atop the recipe panel (and, one panel at a time, atop the list).
-    document.querySelectorAll('.pane-back').forEach(b => b.addEventListener('click', () => {
-      if (history.state && history.state.pane) history.back();      // undo our own push
-      else { history.replaceState(null, '', location.pathname + location.search); showStart(); }   // arrived by deep link
-    }));
+    backBtn.addEventListener('click', () => {
+      if (shownI >= 0 && leftIndex() + perView() > 2) {             // a recipe is on screen: leave it
+        if (history.state && history.state.pane) history.back();    // undo our own push
+        else { history.replaceState(null, '', location.pathname + location.search); showStart(); }   // arrived by deep link
+      } else slideTo(0);                                            // one panel: the list -> the dish
+    });
+    fwdBtn.addEventListener('click', () => slideTo(1));
     // A trackpad swipe moves the strip without us: when it settles, keep the
     // inert panels, the arrow and the address in step with what is on screen.
     let settle;
     const settled = () => {
       const left = leftIndex();
       setInert(left);
-      if (left === 0 && /^#v\d+$/.test(location.hash)) {
+      if (left + perView() <= 2 && /^#v\d+$/.test(location.hash)) {   // the recipe panel left the screen
         if (history.state && history.state.pane) history.back();
         else { history.replaceState(null, '', location.pathname + location.search); document.title = PAGE_TITLE; }
       }
@@ -351,19 +367,26 @@
       if (shownI >= 0) showRecipe(shownI, { history: 'none', behavior: 'instant', focus: false });
     } else document.querySelectorAll('.card.open').forEach(c => setOpen(c, true));   // redraw an open one
   }
+  // Staff only: one box, "Member view". Ticked = what a member sees; unticked
+  // = the visitor page. In the panes layout it sits in the header's control
+  // bar; the classic page shows it above the content.
   function staffBar(viewer) {
     if (!viewer || !viewer.can_read_full) return;
-    const base = location.pathname;
     const lay = PANES ? 'layout=panes' : '';      // the preview keeps the layout being viewed
-    const q = (teaser) => { const p = [lay, teaser ? 'view=teaser' : ''].filter(Boolean).join('&'); return p ? `?${p}` : ''; };
-    document.getElementById('bk-staff').innerHTML = `<div class="bk-staff"><span>${esc(STR.viewing)}</span>
-      <span class="seg"><a href="${base}${q(false)}" aria-current="${!teaserView}">${esc(STR.asMember)}</a><a href="${base}${q(true)}" aria-current="${teaserView}">${esc(STR.asVisitor)}</a></span>
-      <form id="dishForm"><input name="d" placeholder="${esc(STR.dishPh)}" aria-label="${esc(STR.dishPh)}"><button type="submit">${esc(STR.openDish)}</button></form></div>`;
-    document.getElementById('dishForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const v = new FormData(e.target).get('d')?.toString().trim();
-      if (v) location.href = `/book/${encodeURIComponent(v)}${q(teaserView)}`;
-    });
+    const go = (teaser) => {
+      const p = [lay, teaser ? 'view=teaser' : ''].filter(Boolean).join('&');
+      location.href = location.pathname + (p ? `?${p}` : '') + location.hash;
+    };
+    let box = document.querySelector('#bk-member');
+    if (!box) {
+      document.getElementById('bk-staff').innerHTML =
+        `<div class="bk-staff"><label class="bar-check" id="bk-member"><input type="checkbox"> ${esc(STR.memberView)}</label></div>`;
+      box = document.querySelector('#bk-member');
+    }
+    box.hidden = false;
+    const cb = box.querySelector('input');
+    cb.checked = !teaserView;
+    cb.addEventListener('change', () => go(!cb.checked));
   }
   function expiredBar() {
     // Where to sign in: the customer host's front door is its sign-in page;

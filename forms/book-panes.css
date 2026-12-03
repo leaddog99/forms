@@ -27,18 +27,19 @@ body.panes-page { padding-bottom: 0; }
   padding: 24px 22px 56px; display: flex; flex-direction: column; gap: 22px; }
 .pane + .pane { border-left: 1px solid var(--line); }
 
-/* The back control: a bar pinned to the top of the recipe panel, "< Moussaka",
-   in the panel it belongs to (it used to float on the seam). It stays in view
-   while the review scrolls under it. One panel at a time, the list gets one too. */
-.pane-bar { position: sticky; top: -24px; z-index: 3; margin: -24px -22px 0; padding: 12px 22px 10px;
-  background: var(--bg); border-bottom: 1px solid var(--line); }
-.pane-back { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px 0 8px;
+/* ---- the control bar = the header row (curator 12-03): brand, the page's own
+   controls, then the shared menus. As wide as the panels below it. */
+body.panes-page .app-header .header-inner { max-width: 1640px; }
+.bk-controls { display: flex; align-items: center; gap: 10px; margin-left: 18px; min-width: 0; }
+.bar-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px;
   border: 1px solid var(--line); border-radius: 999px; background: var(--card); color: var(--ink);
-  font: 600 14px var(--font-body); cursor: pointer; }
-.pane-back svg { width: 16px; height: 16px; flex: none; }
-.pane-back:hover { color: var(--accent); border-color: var(--accent); }
-.pane-back:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.pane-bar.narrow-only { display: none; }
+  font: 600 14px var(--font-body); cursor: pointer; white-space: nowrap; }
+.bar-btn#bk-back { padding-left: 9px; }
+.bar-btn#bk-fwd { padding-right: 9px; }
+.bar-btn svg { width: 16px; height: 16px; flex: none; }
+.bar-btn:hover { color: var(--accent); border-color: var(--accent); }
+.bar-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.bar-btn[hidden], .bar-check[hidden] { display: none; }
 
 /* ---- the dish panel: a half-width column, so the photo leads and is wide */
 .panes .hero { flex-direction: column; gap: 16px; }
@@ -104,9 +105,10 @@ body.panes-page { padding-bottom: 0; }
 .recipe-detail .review-side { flex-direction: row; flex-wrap: wrap; }
 .recipe-detail .review-side .box { flex: 1 1 240px; }
 
-/* Narrower than a desktop: one panel at a time; the list gets a back bar too. */
+/* Narrower than a desktop: one panel at a time; the control bar's Back and
+   "Recipes" move between them. */
 @media (max-width: 1099px) {
   .strip { grid-auto-columns: 100%; }
   .pane + .pane { border-left: 0; }
-  .pane-bar.narrow-only { display: block; }
+  .bk-controls { margin-left: 8px; gap: 8px; }
 }

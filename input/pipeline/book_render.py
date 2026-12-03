@@ -75,6 +75,8 @@ STR = {
     "list_name": lambda dish: f"The best {dish} recipes, ranked",
     "the_recipe": "The recipe",
     "back_to": lambda dish: f"Back to {dish}",
+    "recipes_btn": "Recipes",
+    "member_view": "Member view",
 }
 JOIN_URL = "/"           # no subscribe flow yet; the front door is the nearest real place
 
@@ -306,14 +308,26 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
     {_haze(payload.get("more_locked") or 0, len(recipes), payload.get("hazed"), panes=panes)}
   </section>"""
     next_html = f'<nav class="next" aria-label="More dishes">{nb_html}</nav>' if nb_html else ""
+    # The control bar IS the header row (curator 12-03): brand, then the page's
+    # own controls (back, "Recipes" when one panel fits, staff's member-view
+    # box), then the shared menus. book.js shows each control when it applies.
+    controls = ""
+    if panes:
+        controls = (f'<div class="bk-controls" id="bk-controls">'
+                    f'<button type="button" class="bar-btn" id="bk-back" hidden aria-label="{_e(STR["back_to"](name))}">'
+                    f'<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg><span>{_e(name)}</span></button>'
+                    f'<button type="button" class="bar-btn" id="bk-fwd" hidden><span>{_e(STR["recipes_btn"])}</span>'
+                    f'<svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg></button>'
+                    f'<label class="bar-check" id="bk-member" hidden><input type="checkbox"> {_e(STR["member_view"])}</label>'
+                    f'</div>')
     if panes:
         main = f"""<main class="bk panes" id="bk">
   <div id="bk-staff"></div>
   <div class="stage">
     <div class="strip" id="bk-strip">
       <div class="pane" id="pane-dish">{dish_html}{next_html}</div>
-      <div class="pane" id="pane-recs"><div class="pane-bar narrow-only"><button type="button" class="pane-back" aria-label="{_e(STR["back_to"](name))}"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg><span>{_e(name)}</span></button></div>{recipes_html}</div>
-      <div class="pane" id="pane-recipe" inert><div class="pane-bar"><button type="button" class="pane-back" id="bk-back" aria-label="{_e(STR["back_to"](name))}"><svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg><span>{_e(name)}</span></button></div><section aria-label="{_e(STR["the_recipe"])}" class="recipe-detail" id="bk-detail"></section></div>
+      <div class="pane" id="pane-recs">{recipes_html}</div>
+      <div class="pane" id="pane-recipe" inert><section aria-label="{_e(STR["the_recipe"])}" class="recipe-detail" id="bk-detail"></section></div>
     </div>
   </div>
 </main>"""
@@ -348,7 +362,7 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
 <script type="application/ld+json">{_json_for_script(item_list)}</script>
 </head>
 <body{' class="panes-page"' if panes else ""}>
-<header class="app-header"><div class="header-inner"><h1>{_e(brand)}</h1></div></header>
+<header class="app-header"><div class="header-inner"><h1>{_e(brand)}</h1>{controls}</div></header>
 {main}
 <script type="application/json" id="bk-data">{_json_for_script(payload)}</script>
 </body>
