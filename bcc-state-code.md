@@ -13957,6 +13957,29 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-12-03 (14:30) - BOOK STRUCTURE: THE GRID AND THE "SECTION"; BRAND ALTERNATIVES. NO CODE CHANGED.**
+  BOOK GRID (curator: "ok section it is"). Books are cut from a grid: rows = the 24 CHAPTERS
+  (`extract/chapter_classifier.py` CHAPTERS; the word stays, code already uses it), columns =
+  CUISINES, cell = a SECTION (cuisine x chapter, e.g. Greek Soups & Stews): the reusable unit with
+  that cell's dishes and ranked recipes, written once, placed in many books. A cuisine book = a
+  column; a course book (curator: some WILL be by course, e.g. Soups & Stews) = a row, whose
+  chapters are the cuisines; a combined book = one section or a hand-picked set. Order and chapter
+  title belong to the book, content to the section. Rejected: "course" (fits ~4 of 24 chapters;
+  "a course in poultry" reads as a class), "signature"/"gathering" ("too geeky"). Memory
+  `project_greek_cookbook_product`. Not yet in the data model: no section record exists; today a
+  section is just dishes WHERE chapter = ? AND ethnicity = ? (book_page prev/next already does this).
+  BRAND. Curator agreed with my critique of The World Can Cook! ("can cook" reads as a concession
+  for some cuisines; says ability not selection; echoes Ratatouille; generic in search): keep it
+  for the Greek edition at most. Alternatives screened (.com RDAP + USPTO, zero filings): A
+  Thousand Kitchens (my pick; athousandkitchens / thousandkitchens / tenthousandkitchens .com all
+  free), The Great Potluck (thegreatpotluck.com free), Worth Its Salt (mark clear, .coms taken; a
+  quality seal), Pick of the Pot (free), A Thousand Tables (athousandtables.com free). CHEF'S TABLE
+  is out: Chef's Partners Holdco holds live marks in 7 classes incl. TV series and downloadable
+  cookbooks. bestchefsclub.com (curator's): not the parent brand ("chef" = the pro hierarchy the
+  ranking ignores); redirect or a hall of fame of cooks. Naming pattern offered: series name +
+  plain label ("A Thousand Kitchens · Greek", "· Soups & Stews"), nickname for flagships only, one
+  domain with books as paths (thegreekscancook.com -> /greek). NOTHING REGISTERED OR FILED; brand
+  not chosen. Memory `project_brand_the_world_can_cook`.
 * **2026-12-03 (13:30) - BRAND: "THE WORLD CAN COOK!" SCREENED. NO CODE CHANGED.**
   The curator's ChatGPT naming session (share 6b11ac9e-...) ended on The World Can Cook! as the
   umbrella over per-cuisine editions (The Greeks Can Cook!, The Italians Can Cook!, ...): one master
@@ -14630,8 +14653,9 @@ resolve to an address (14:15 entry): `nslookup -type=A <name> ns53.worldnic.com`
    session on BAILEY or here with push and pull? Set time limits and wake-to-run on BAILEY's three
    tasks? When does the trial week end and MARLEY become the reverse standby?
 2. DPI BRIDGE: a brief for a DPI session, or a read-only export of DPI's leaves run from here.
-2a. BRAND (12-03 13:30 entry): adopt The World Can Cook!? Register theworldcancook.com; file the
-   two trademarks; attorney clearance against Caldero's THE WORLD COOKS HERE.
+2a. BRAND (12-03 13:30 and 14:30 entries): pick the series name (A Thousand Kitchens is my
+   pick; The World Can Cook! for the Greek edition at most); register the domains; file marks;
+   attorney clearance. Book grid settled: chapters x cuisines, cell = SECTION.
 3. A name to replace "Versions" in the book ("Takes" offered and held).
 4. Does the shared search block work in use on Authors and Places? Then dishes, domains, users
    and the other editors get it.
