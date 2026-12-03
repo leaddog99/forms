@@ -1100,6 +1100,9 @@
     // domains, recipes and authors, with cookbook details drafted from Wikipedia:
     // input/pipeline/cuisines.py.
     { page: 'cuisines',  label: 'Cuisines',  href: '/forms/cuisines.html', perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
+    // Standalone, reusable cookbook features between chapters ("A Taste of Crete"),
+    // drafted from a cuisine, place or occasion: input/pipeline/interludes.py.
+    { page: 'interludes', label: 'Interludes', href: '/forms/interludes.html', perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
     { page: 'chefs',     label: 'Authors',   href: '/forms/chefs.html',  perm: 'manage_dishes', group: 'admin', section: 'Corpus' },
     // The book's dish page (one template, any dish; server-rendered at /book/<slug>),
     // staff preview until the public host serves it; it has a Member/Visitor

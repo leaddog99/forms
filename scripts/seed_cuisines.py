@@ -59,7 +59,8 @@ CONTINENTS = {"African cuisine": "Africa", "Cuisine of the Americas": "Americas"
 GROUP_NAMES = {"Balkan", "Levantine", "Eastern Arabian", "Caucasian", "Baltic", "Nordic", "Maghrebi"}
 SEE_THROUGH = {"Fusion", "Chinese religious", "Islands of the North Atlantic"}
 # Article titles whose link text would collide with another cuisine once " cuisine" is dropped.
-TITLE_NAMES = {"Macedonian cuisine (Greek)": "Greek Macedonian"}
+# Curator 2026-12-03 (after comparing Diane Kochilas's regions): Greek Macedonia is shown with Thrace.
+TITLE_NAMES = {"Macedonian cuisine (Greek)": "Macedonia & Thrace"}
 EXTRA_GROUPS = [
     # name, wikipedia title, members (names as seeded)
     ("Mediterranean", "Mediterranean cuisine",
@@ -82,14 +83,36 @@ EXTRA_ALIASES = {
     "Sicilian": ["Sicilian Italian"],
     "Chinese American": ["American-Chinese", "Chinese-American"],
     "Middle Eastern": ["Arab"],
-    "Greek Macedonian": ["Macedonian (Greek)"],
+    "Macedonia & Thrace": ["Greek Macedonian", "Macedonian (Greek)", "Thracian", "Thrace"],
+    "Mainland Greece": ["Central Greece", "Thessalian", "Roumeli", "Attica"],
     "Asia Minor Greek": ["Mikrasiatiki", "Politiki"],
 }
 # Greek cuisines the Greek_cuisine article names that the list does not (verbatim in its Regions section).
-EXTRA_GREEK = [("Peloponnesian", None), ("Aegean Islands", None), ("Asia Minor Greek", None)]
+EXTRA_GREEK = [("Peloponnesian", None), ("Aegean Islands", None), ("Asia Minor Greek", None),
+               ("Mainland Greece", None)]
+# Main parent moves (curator 2026-12-03): the refugee cuisines sit under Asia Minor Greek; the
+# list's own parent (Turkish for Pontic) stays as a second parent. -> (cuisine, new main parent)
+REPARENT = [("Pontic Greek", "Asia Minor Greek"), ("Cappadocian Greek", "Asia Minor Greek")]
+# The starting "in use" set beyond every cuisine some content links to: cuisines a cookbook
+# publisher obviously wants (seed only; the editor's switch is the record from then on).
+IN_USE = ["Moroccan", "Lebanese", "Turkish", "Iranian", "Israeli", "Syrian", "Palestinian", "Armenian",
+          "Georgian", "Egyptian", "Tunisian", "Algerian", "Ethiopian", "Nigerian", "South African",
+          "Brazilian", "Argentine", "Peruvian", "Colombian", "Venezuelan", "Cuban", "Jamaican", "Puerto Rican",
+          "Chinese", "Sichuan", "Cantonese", "Hunan", "Taiwanese", "Hong Kong", "Japanese", "Okinawan", "Korean",
+          "Vietnamese", "Thai", "Lao", "Cambodian", "Burmese", "Filipino", "Indonesian", "Malaysian",
+          "Singaporean", "Indian", "Punjabi", "Kerala", "Goan", "Bengali", "Sri Lankan", "Pakistani", "Afghan",
+          "Uzbek", "Nepalese", "Spanish", "Basque", "Catalan", "Andalusian", "Portuguese", "Italian", "Sicilian",
+          "Tuscan", "Roman", "Neapolitan", "Sardinian", "Venetian", "French", "Lyonnaise", "Occitan", "German",
+          "Bavarian", "Austrian", "Swiss", "Belgian", "Dutch", "Danish", "Swedish", "Norwegian", "Finnish",
+          "Polish", "Hungarian", "Czech", "Russian", "Ukrainian", "Romanian", "Bulgarian", "Serbian", "Croatian",
+          "Albanian", "British", "English", "Scottish", "Welsh", "Irish", "American", "Southern American",
+          "Cajun", "Louisiana Creole", "Soul food", "Tex-Mex", "New England", "Hawaiian", "California",
+          "Canadian", "Quebec", "Mexican", "Oaxacan", "Australian", "New Zealand", "Jewish",
+          "Ashkenazi Jewish", "Sephardic Jewish", "Mizrahi Jewish", "Cypriot", "Maltese"]
 CUISINE_PLACES = {
     "Greek": ["gr"], "Cypriot": ["cy"], "Cretan": ["gr-crete"], "Epirotic": ["gr-epirus"],
-    "Ionian Islands": ["gr-ionian"], "Greek Macedonian": ["gr-macedonia"], "Pontic Greek": ["gr-asia-minor"],
+    "Ionian Islands": ["gr-ionian"], "Macedonia & Thrace": ["gr-macedonia", "gr-thrace"],
+    "Mainland Greece": ["gr-central", "gr-thessaly"], "Pontic Greek": ["gr-asia-minor"],
     "Asia Minor Greek": ["gr-asia-minor"], "Cappadocian Greek": ["gr-asia-minor"],
     "Peloponnesian": ["gr-peloponnese"], "Aegean Islands": ["gr-cyclades", "gr-dodecanese", "gr-north-aegean"],
     "Basque": [],
@@ -212,6 +235,8 @@ def main():
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--db", default=os.environ.get("BCC_DB", "recipes.db"))
     ap.add_argument("--wikitext", help="a saved copy of the List of cuisines wikitext")
+    ap.add_argument("--init-in-use", action="store_true",
+                    help="only (re)set the starting in-use set on an already seeded table, then stop")
     args = ap.parse_args()
 
     if args.wikitext:
@@ -224,6 +249,11 @@ def main():
         recs.setdefault(name, {"name": name, "kind": "cuisine", "title": title, "continent": "Europe",
                                "region": "Southern European cuisine", "aka": set()})
         edges.append((name, "Greek", True))
+    for child, parent in REPARENT:
+        if child in recs:
+            edges[:] = [(c, p, False if c == child else pr) for c, p, pr in edges
+                        if not (c == child and p == "Greek")]
+            edges.append((child, parent, True))
     for name, title, _members in EXTRA_GROUPS:
         r = recs.setdefault(name, {"name": name, "kind": "group", "title": title, "continent": None,
                                    "region": None, "aka": set()})
@@ -260,6 +290,10 @@ def main():
           f"{len(recs)} cuisines ({sum(r['kind'] == 'group' for r in recs.values())} groups), {len(edges)} parent links")
 
     conn = sqlite3.connect(args.db, timeout=30)
+    if args.init_in_use:
+        init_in_use(conn, apply=args.apply)
+        conn.close()
+        return
     conn.execute("PRAGMA busy_timeout = 30000")
     C.ensure_tables(conn)
     keys: dict = {}
@@ -344,6 +378,32 @@ def _terms(value: str) -> list[str]:
             if p:
                 parts.append(p)
     return parts
+
+
+def init_in_use(conn: sqlite3.Connection, *, apply: bool) -> None:
+    """The starting in-use set: every cuisine some content links to, the Greek family, the
+    IN_USE list, each with its main-parent chain, and every group with a member in use.
+    Everything else stays stored but hidden."""
+    C.ensure_tables(conn)
+    on = {r[0] for r in conn.execute("SELECT DISTINCT cuisine_key FROM cuisine_links")}
+    on |= set(C.descendants(conn, "greek"))
+    for name in IN_USE:
+        c = C.find(conn, name)
+        if c is None:
+            print("   IN_USE name not found:", name)
+        else:
+            on.add(c["key"])
+    for k in list(on):
+        on |= {p["key"] for p in C.primary_path(conn, k)}
+    for (g,) in conn.execute("SELECT key FROM cuisines WHERE kind = 'group'").fetchall():
+        if any(ck in on for (ck,) in conn.execute("SELECT cuisine_key FROM cuisine_parents WHERE parent_key=?", (g,))):
+            on.add(g)
+    total = conn.execute("SELECT COUNT(*) FROM cuisines").fetchone()[0]
+    print(f"in use: {len(on)} of {total}")
+    if apply:
+        conn.execute("UPDATE cuisines SET in_use = 0")
+        conn.executemany("UPDATE cuisines SET in_use = 1 WHERE key = ?", [(k,) for k in on])
+        conn.commit()
 
 
 def propose(conn: sqlite3.Connection) -> None:

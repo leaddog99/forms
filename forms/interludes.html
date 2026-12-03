@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Best Cooks Club — Admin · Interludes</title>
+  <!-- Interludes editor on the shared master/detail editor shell. An INTERLUDE is a
+       standalone, reusable cookbook feature that sits between chapters ("A Taste of
+       Crete"): about a cuisine, a place, an occasion or a theme, with a title, an
+       introduction, a sidebar and an ordered list of dishes (input/pipeline/interludes.py).
+       A cookbook will point to it; it is never part of one book (curator 2026-12-03).
+       "Draft with AI" fills the whole form from the subject (interlude_writer.py) and saves
+       nothing. Cloned from cuisines.html (memory/feedback_editor_template_not_runtime). -->
+  <link rel="stylesheet" href="/forms/editor-shell.css?v=20261129a">
+  <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
+  <link rel="stylesheet" href="/forms/components.css?v=20260813b">
+  <style>
+    .pl { --pl-pill-bg: #f1e9dc; --pl-pill-ink: #4a3b30; }
+    .pl .ed-btn { min-height: 44px; padding: 6px 20px; border-radius: 10px; font-weight: 600; font-size: .92rem;
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px; line-height: 1.2; }
+    .pl .ed-btn.ed-save-clean { font-weight: 400; }
+    .pl .ed-back { height: 40px; border-radius: 10px; }
+    .pl .ed-btn.sm { min-height: 40px; padding: 4px 14px; font-size: .88rem; }
+    .pl .ed-btn.icon { width: 40px; min-width: 40px; padding: 0; font-weight: 400; color: var(--muted); }
+    .pl .ed-btn.quiet { border-color: transparent; background: transparent; color: var(--accent); }
+    .pl .ed-sidebar-head .ed-icon-btn { width: 40px; height: 40px; border-radius: 10px; }
+    .il-form .ed-field { margin-bottom: 16px; display: flex; flex-direction: column; gap: 6px; }
+    .il-form label, .il-lbl { font-size: .8rem; font-weight: 600; color: var(--ed-ink-soft); }
+    .il-form input, .il-form textarea, .il-form select {
+      width: 100%; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px;
+      font: inherit; font-size: 1rem; background: var(--card); color: var(--ink); }
+    .il-form textarea { padding: 10px 14px; min-height: 96px; resize: vertical; line-height: 1.55; }
+    .il-form textarea.tall { min-height: 260px; }
+    .il-help { font-size: .8rem; color: var(--muted); line-height: 1.45; }
+    .il-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: end; }
+    .il-pill { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border-radius: 999px;
+      background: var(--pl-pill-bg); color: var(--pl-pill-ink); font-size: .8rem; }
+    .il-dishes { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+    .il-dish { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; align-items: start;
+      padding: 10px 0; border-bottom: 1px solid var(--line); }
+    .il-dish .n { font-variant-numeric: tabular-nums; color: var(--muted); padding-top: 10px; text-align: right; }
+    .il-dish .main { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .il-dish .main a { color: var(--accent); overflow-wrap: anywhere; }
+    .il-dish .sub { font-size: .8rem; color: var(--muted); }
+    .il-dish .acts { display: flex; gap: 6px; }
+    .il-add { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; padding: 12px 0; }
+    .il-add .grow { flex: 1 1 260px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .il-bar { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap;
+      margin: 24px -40px -40px; padding: 12px 40px; background: var(--card); border-top: 1px solid var(--line); }
+    .il-bar .spacer { flex: 1 1 auto; }
+    .il-dirty { font-size: .86rem; font-weight: 600; color: var(--accent-dark); }
+    .il-count { margin-left: auto; font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .ed-item { min-height: 44px; display: flex; align-items: center; }
+    .ed-item .ed-item-top { flex: 1 1 auto; min-width: 0; }
+    .ed-item-sub { display: block; font-size: .78rem; color: var(--muted); }
+    .ed-list .il-head { padding: 14px 16px 4px; font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); list-style: none; }
+    /* the preview: roughly how the page will read in a book */
+    .il-preview { margin-top: 28px; padding: 32px 36px; border: 1px solid var(--line); border-radius: 12px; background: #fffdf8; }
+    .il-preview .kicker { font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+    .il-preview h2 { font-size: 2rem; margin: 6px 0 4px; }
+    .il-preview .subt { font-style: italic; color: var(--ed-ink-soft); margin: 0 0 18px; }
+    .il-preview p { line-height: 1.65; margin: 0 0 12px; }
+    .il-preview aside { margin: 20px 0; padding: 16px 20px; background: var(--pl-pill-bg); border-radius: 10px; }
+    .il-preview aside h4 { margin: 0 0 6px; font-size: .95rem; }
+    .il-preview ol { padding-left: 20px; }
+    .il-preview li { margin: 0 0 8px; line-height: 1.5; }
+    .muted { color: var(--muted); }
+    @media (max-width: 1024px) { .il-bar { margin: 24px -20px -36px; padding: 12px 20px; } }
+    @media (max-width: 700px) {
+      .il-row2 { grid-template-columns: 1fr; }
+      .il-dish { grid-template-columns: 1fr; }
+      .il-dish .n { display: none; }
+      .il-bar .ed-btn { flex: 1 1 140px; }
+      .il-preview { padding: 20px; }
+    }
+  </style>
+</head>
+<body class="pl">
+  <header class="app-header">
+    <div class="header-inner">
+      <button class="ed-back" id="edBack" aria-label="Toggle list"></button>
+      <div class="ed-brand">Best Cooks Club</div>
+    </div>
+  </header>
+  <div class="ed-scrim" id="edScrim"></div>
+
+  <div class="ed-app">
+    <aside class="ed-sidebar">
+      <div class="ed-sidebar-head">
+        <h2>Interludes <span class="ed-count" id="count"></span></h2>
+        <div class="ed-head-actions">
+          <button class="ed-icon-btn" id="addToggle" title="New interlude" aria-label="New interlude">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+          </button>
+        </div>
+      </div>
+      <div id="controls"></div>
+      <ul class="ed-list" id="list"><li class="ed-empty">Loading…</li></ul>
+    </aside>
+    <main class="ed-content"><div class="ed-page" id="page"></div></main>
+  </div>
+
+  <datalist id="cuisineNames"></datalist>
+  <datalist id="dishNames"></datalist>
+
+  <script src="/forms/library-shell.js?v=20261129b"></script>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    LibraryShell.initNav({ currentPage: 'interludes' });
+    const nav = LibraryShell.initEditorNav({ backButton: '#edBack', scrim: '#edScrim',
+      listLabel: 'Interludes', listMode: 'docked', shellWidth: 1200 });
+    const { escapeHtml, flash } = LibraryShell;
+
+    const KIND_WORDS = { cuisine: 'A regional cuisine', place: 'A place', occasion: 'An occasion', theme: 'A theme' };
+    const KIND_HEADS = { cuisine: 'Cuisines', place: 'Places', occasion: 'Occasions', theme: 'Themes' };
+    const X_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="6" y1="6" x2="18" y2="18"></line><line x1="18" y1="6" x2="6" y2="18"></line></svg>';
+
+    let rows = [], selected = null, isNew = false;
+    let cuisines = [], allCuisines = [], places = [], allDishes = [];
+    let cur = null;            // the interlude in the form (working copy)
+    let candidates = [];
+    let base = '', dirty = false, saving = false, drafting = false;
+
+    async function api(url, opts){
+      const r = await fetch(url, opts && opts.body ? { ...opts, headers: { 'Content-Type': 'application/json' } } : opts);
+      let d = null; try { d = await r.json(); } catch (_) {}
+      if (!r.ok) throw new Error((d && (typeof d.detail === 'string' ? d.detail : JSON.stringify(d.detail))) || `HTTP ${r.status}`);
+      return d;
+    }
+
+    async function loadLookups(){
+      try { allCuisines = (await api('/cuisines')).cuisines || []; } catch (_) { allCuisines = []; }
+      cuisines = allCuisines.filter(c => c.in_use);          // pickers offer cuisines in use only
+      try { places = (await api('/places')).places || []; } catch (_) { places = []; }
+      try { allDishes = (await api('/dishes')).map(d => ({ key: d.name, shown: d.display_name || d.name })); } catch (_) { allDishes = []; }
+      $('#cuisineNames').innerHTML = cuisines.map(c => `<option value="${escapeHtml(c.name)}"></option>`).join('');
+      $('#dishNames').innerHTML = allDishes.map(d => `<option value="${escapeHtml(d.shown)}"></option>`).join('');
+    }
+    const cuisineKeyByName = (v) => { v = (v || '').trim().toLowerCase(); const c = allCuisines.find(c => c.name.toLowerCase() === v) || allCuisines.find(c => (c.also_known || []).some(a => a.toLowerCase() === v)); return c ? c.key : null; };
+    const cuisineName = (k) => (allCuisines.find(c => c.key === k) || {}).name || k || '';
+    const dishKeyByShown = (v) => { v = (v || '').trim().toLowerCase(); if (!v) return null;
+      const d = allDishes.find(d => d.key.toLowerCase() === v) || allDishes.find(d => d.shown.toLowerCase() === v); return d ? d.key : null; };
+
+    async function load(keep){
+      try {
+        rows = (await api('/interludes')).interludes || [];
+        $('#count').textContent = rows.length ? `(${rows.length})` : '';
+        if (keep) selected = keep;
+        if (!isNew && (!selected || !rows.some(r => r.key === selected))) selected = rows[0] ? rows[0].key : null;
+        if (!selected && !rows.length) isNew = true;
+        renderList(); await openSelected();
+      } catch (e) { $('#page').innerHTML = `<p class="muted">The interludes could not be loaded: ${escapeHtml(e.message || e)}</p>`; }
+    }
+
+    const search = LibraryShell.initSearchBlock($('#controls'), {
+      placeholder: 'A title, cuisine or place…', label: 'Search interludes',
+      filters: [{ key: 'kind', label: 'About', options: [['', 'Anything'], ['cuisine', 'A cuisine'], ['place', 'A place'], ['occasion', 'An occasion'], ['theme', 'A theme']] }],
+      defaults: { q: '', kind: '' }, onSearch: () => renderList(),
+    });
+
+    function renderList(){
+      const a = search.applied(), t = (a.q || '').toLowerCase();
+      const list = rows.filter(r => (!a.kind || r.subject_kind === a.kind)
+        && (!t || (r.title + ' ' + (r.subject_name || '')).toLowerCase().includes(t)));
+      let html = '', last = null;
+      ['cuisine', 'place', 'occasion', 'theme'].forEach(k => {
+        const part = list.filter(r => r.subject_kind === k); if (!part.length) return;
+        html += `<li class="il-head">${KIND_HEADS[k]}</li>` + part.map(r => `
+          <li class="ed-item ${r.key === selected && !isNew ? 'selected' : ''}" data-key="${escapeHtml(r.key)}">
+            <div class="ed-item-top"><i class="ed-item-flag ${r.source === 'curator' ? 'ok' : 'pending'}" title="${r.source === 'curator' ? 'saved by you' : 'a draft, not reviewed'}"></i>
+              <span class="ed-item-name">${escapeHtml(r.title)}<span class="ed-item-sub">${escapeHtml(r.subject_name || '')}</span></span>
+              <span class="il-count">${r.dishes || ''}</span></div></li>`).join('');
+      });
+      $('#list').innerHTML = html || `<li class="ed-empty">${rows.length ? 'No interlude matches.' : 'No interludes yet. Use + to make the first.'}</li>`;
+      $('#list').querySelectorAll('li[data-key]').forEach(li => li.addEventListener('click', () => go(li.dataset.key)));
+    }
+
+    async function go(key){
+      if (dirty && !confirmLeave()) return;
+      selected = key; isNew = false; history.replaceState(null, '', '#' + encodeURIComponent(key));
+      renderList(); await openSelected(); nav.afterSelect();
+    }
+    function confirmLeave(){ flash && flash('Save or cancel your changes first'); return false; }
+
+    async function openSelected(){
+      base = '';
+      if (isNew) {
+        cur = { key: null, title: '', subtitle: '', subject_kind: 'cuisine', cuisine_key: '', place_key: '', subject_text: '',
+                intro: '', sidebar_title: '', sidebar: '', image_url: '', notes: '', dishes: [], source: null };
+        candidates = []; renderForm(); return;
+      }
+      if (!selected) { $('#page').innerHTML = ''; return; }
+      try { const d = await api(`/interludes/${encodeURIComponent(selected)}`); cur = d; candidates = d.candidates || []; delete cur.candidates; }
+      catch (e) { $('#page').innerHTML = `<p class="muted">This interlude could not be loaded: ${escapeHtml(e.message || e)}</p>`; return; }
+      renderForm();
+    }
+
+    /* ---------------- the form ---------------- */
+    function subjectHtml(){
+      const k = cur.subject_kind;
+      const cuisineInput = (label, help) => `<div class="ed-field"><label for="f_cuisine">${label}</label>
+          <input id="f_cuisine" list="cuisineNames" value="${escapeHtml(cuisineName(cur.cuisine_key))}" placeholder="Start typing a cuisine" autocomplete="off">
+          ${help ? `<span class="il-help">${help}</span>` : ''}</div>`;
+      if (k === 'cuisine') return cuisineInput('Cuisine', 'A regional cuisine with details (Cuisines editor). Its dishes and its places’ dishes are the candidates.');
+      if (k === 'place') return `<div class="ed-field"><label for="f_place">Place</label>
+          <select id="f_place"><option value="">Choose a place…</option>${places.map(p => `<option value="${escapeHtml(p.key)}" ${p.key === cur.place_key ? 'selected' : ''}>${'  '.repeat(p.depth || 0)}${escapeHtml(p.name)}</option>`).join('')}</select></div>`;
+      return `<div class="il-row2"><div class="ed-field"><label for="f_subject">${k === 'occasion' ? 'Occasion' : 'Theme'}</label>
+          <input id="f_subject" value="${escapeHtml(cur.subject_text || '')}" placeholder="${k === 'occasion' ? 'Easter, Lent, Christmas…' : 'The Ikaria longevity table'}" autocomplete="off"></div>
+          ${cuisineInput('Within a cuisine (optional)', '')}</div>`;
+    }
+
+    function dishRow(d, i){
+      return `<li class="il-dish" data-i="${i}">
+        <span class="n">${i + 1}</span>
+        <div class="main"><a href="/forms/dishes_v2.html?dish=${encodeURIComponent(d.dish)}" target="_blank" rel="noopener">${escapeHtml(d.display_name || d.dish)}</a>
+          <span class="sub">${escapeHtml(d.chapter || '')}</span>
+          <input class="il-blurb" value="${escapeHtml(d.blurb || '')}" placeholder="One line: why this dish is here" aria-label="Why this dish is here"></div>
+        <div class="acts">
+          <button type="button" class="ed-btn sm icon il-up" title="Move up" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" class="ed-btn sm icon il-down" title="Move down" aria-label="Move down" ${i === cur.dishes.length - 1 ? 'disabled' : ''}>↓</button>
+          <button type="button" class="ed-btn sm icon il-rm" title="Remove from this interlude (the dish stays)" aria-label="Remove">${X_ICON}</button></div>
+      </li>`;
+    }
+
+    function renderForm(){
+      const inList = new Set((cur.dishes || []).map(d => d.dish.toLowerCase()));
+      const avail = candidates.filter(c => !inList.has(c.dish.toLowerCase()));
+      $('#page').innerHTML = `
+        <h1 class="ed-title">${isNew ? 'New interlude' : escapeHtml(cur.title || 'Interlude')}</h1>
+        ${isNew ? '' : `<div class="ed-status-strip"><span class="il-pill">${escapeHtml(KIND_WORDS[cur.subject_kind])}: ${escapeHtml(cur.subject_name || '')}</span>
+          <span class="il-pill">${cur.source === 'curator' ? 'saved by you' : 'a draft, not reviewed'}</span></div>`}
+        <p class="il-help">An interlude is a feature between a cookbook’s chapters. It stands on its own: a book points to it, so the same one can sit in several books or be swapped out.
+          <button type="button" class="info-dot" data-info-title="Drafting" data-info="<b>Draft with AI</b> writes the whole interlude from its subject: a cuisine’s details and places, a place’s cuisines, or an occasion within a cuisine. It picks dishes only from the candidates below, so every dish is one we have. It fills the form and saves nothing.">i</button></p>
+
+        <div class="il-form" id="ilForm">
+          <section class="ed-block">
+            <h3 class="ed-block-label">What it is about</h3>
+            <div class="ed-field"><label for="f_kind">Subject</label>
+              <select id="f_kind">${Object.entries(KIND_WORDS).map(([k, w]) => `<option value="${k}" ${k === cur.subject_kind ? 'selected' : ''}>${w}</option>`).join('')}</select></div>
+            <div id="subjectBox">${subjectHtml()}</div>
+          </section>
+
+          <section class="ed-block">
+            <h3 class="ed-block-label">Words</h3>
+            <div class="ed-field"><label for="f_title">Title</label><input id="f_title" value="${escapeHtml(cur.title || '')}" placeholder="A Taste of Crete" autocomplete="off"></div>
+            <div class="ed-field"><label for="f_subtitle">Subtitle</label><input id="f_subtitle" value="${escapeHtml(cur.subtitle || '')}" autocomplete="off"></div>
+            <div class="ed-field"><label for="f_intro">Introduction</label><span class="il-help">Two to four paragraphs; a blank line between them.</span>
+              <textarea id="f_intro" class="tall">${escapeHtml(cur.intro || '')}</textarea></div>
+            <div class="ed-field"><label for="f_sbt">Sidebar title</label><input id="f_sbt" value="${escapeHtml(cur.sidebar_title || '')}" autocomplete="off"></div>
+            <div class="ed-field"><label for="f_sb">Sidebar</label><span class="il-help">A boxed aside on one thing: a custom, an ingredient, a festival.</span>
+              <textarea id="f_sb">${escapeHtml(cur.sidebar || '')}</textarea></div>
+            <div class="ed-field"><label for="f_img">Image address</label><input id="f_img" value="${escapeHtml(cur.image_url || '')}" placeholder="https://…" autocomplete="off">
+              ${cur.image_url ? LibraryShell.urlControl(cur.image_url) : ''}</div>
+          </section>
+
+          <section class="ed-block">
+            <h3 class="ed-block-label">Dishes, in order <span class="muted">(${(cur.dishes || []).length})</span></h3>
+            <ul class="il-dishes" id="dishes">${(cur.dishes || []).map(dishRow).join('') || '<li class="ed-empty" style="padding:14px 0">No dishes yet.</li>'}</ul>
+            <div class="il-add">
+              ${avail.length ? `<div class="grow"><label class="il-lbl" for="addCand">Add from this subject’s dishes (${avail.length})</label>
+                <select id="addCand"><option value="">Choose a dish…</option>${avail.map(c => `<option value="${escapeHtml(c.dish)}">${escapeHtml(c.display_name)}${c.chapter ? ' · ' + escapeHtml(c.chapter) : ''}</option>`).join('')}</select></div>` : ''}
+              <div class="grow"><label class="il-lbl" for="addAny">Or any dish</label>
+                <input id="addAny" list="dishNames" placeholder="Start typing a dish" autocomplete="off"></div>
+              <button type="button" class="ed-btn sm" id="addDish" disabled>Add</button>
+            </div>
+          </section>
+
+          <section class="ed-block">
+            <div class="ed-field"><label for="f_notes">Staff notes</label><textarea id="f_notes">${escapeHtml(cur.notes || '')}</textarea></div>
+          </section>
+        </div>
+
+        <h3 class="ed-block-label" style="margin-top:28px">Preview</h3>
+        <div class="il-preview" id="preview"></div>
+
+        <div class="il-bar">
+          <button type="button" class="ed-btn ed-save-clean" id="save" disabled>${isNew ? 'Create interlude' : 'Saved'}</button>
+          <button type="button" class="ed-btn" id="draftBtn">Draft with AI</button>
+          <span class="il-dirty" id="dirtyNote"></span><span class="muted" id="formStatus"></span>
+          <span class="spacer"></span>
+          ${isNew ? '<button type="button" class="ed-btn quiet" id="cancel">Cancel</button>' : '<button type="button" class="ed-btn danger" id="delBtn">Delete</button>'}
+        </div>`;
+      wire();
+      readForm();
+      if (!base) base = snapshot();
+      paint();
+    }
+
+    function readForm(){
+      const k = $('#f_kind').value;
+      cur.subject_kind = k;
+      cur.cuisine_key = $('#f_cuisine') ? (cuisineKeyByName($('#f_cuisine').value) || '') : '';
+      cur.place_key = $('#f_place') ? $('#f_place').value : '';
+      cur.subject_text = $('#f_subject') ? $('#f_subject').value.trim() : '';
+      cur.title = $('#f_title').value.trim(); cur.subtitle = $('#f_subtitle').value.trim();
+      cur.intro = $('#f_intro').value.trim(); cur.sidebar_title = $('#f_sbt').value.trim();
+      cur.sidebar = $('#f_sb').value.trim(); cur.image_url = $('#f_img').value.trim(); cur.notes = $('#f_notes').value.trim();
+      $('#dishes').querySelectorAll('.il-dish').forEach(li => { cur.dishes[+li.dataset.i].blurb = li.querySelector('.il-blurb').value.trim(); });
+    }
+    const payload = () => ({ title: cur.title, subtitle: cur.subtitle, subject_kind: cur.subject_kind,
+      cuisine_key: cur.cuisine_key || null, place_key: cur.place_key || null, subject_text: cur.subject_text || null,
+      intro: cur.intro, sidebar_title: cur.sidebar_title, sidebar: cur.sidebar, image_url: cur.image_url, notes: cur.notes,
+      dishes: (cur.dishes || []).map(d => ({ dish: d.dish, blurb: d.blurb || null })), model: cur.model || null });
+    const snapshot = () => { const p = payload(); delete p.model; return JSON.stringify(p); };
+    const subjectReady = () => cur.subject_kind === 'cuisine' ? !!cur.cuisine_key : cur.subject_kind === 'place' ? !!cur.place_key : !!cur.subject_text;
+
+    function paint(){
+      readForm();
+      dirty = snapshot() !== base;
+      const ok = (dirty || isNew) && !!cur.title && subjectReady();
+      const b = $('#save'); b.disabled = !ok || saving; b.classList.toggle('ed-save-clean', !ok); b.classList.toggle('primary', ok);
+      b.textContent = isNew ? 'Create interlude' : (dirty ? 'Save changes' : 'Saved');
+      $('#dirtyNote').textContent = dirty ? (isNew ? 'Not saved yet' : 'Unsaved changes') : '';
+      $('#draftBtn').disabled = drafting || !subjectReady();
+      renderPreview();
+    }
+
+    function renderPreview(){
+      const paras = (cur.intro || '').split(/\n\s*\n/).filter(Boolean).map(p => `<p>${escapeHtml(p)}</p>`).join('');
+      const kicker = cur.subject_kind === 'cuisine' ? cuisineName(cur.cuisine_key)
+        : cur.subject_kind === 'place' ? ((places.find(p => p.key === cur.place_key) || {}).name || '') : cur.subject_text;
+      $('#preview').innerHTML = (cur.title || paras) ? `
+        <div class="kicker">Interlude${kicker ? ' · ' + escapeHtml(kicker) : ''}</div>
+        <h2>${escapeHtml(cur.title || '')}</h2>${cur.subtitle ? `<p class="subt">${escapeHtml(cur.subtitle)}</p>` : ''}
+        ${paras}
+        ${cur.sidebar ? `<aside><h4>${escapeHtml(cur.sidebar_title || '')}</h4><p>${escapeHtml(cur.sidebar)}</p></aside>` : ''}
+        ${(cur.dishes || []).length ? `<h4>In this interlude</h4><ol>${cur.dishes.map(d => `<li><b>${escapeHtml(d.display_name || d.dish)}</b>${d.blurb ? ' — ' + escapeHtml(d.blurb) : ''}</li>`).join('')}</ol>` : ''}`
+        : '<p class="muted">Nothing to preview yet.</p>';
+    }
+
+    function rerenderDishes(){ readForm(); const keepBase = base; renderForm(); base = keepBase; paint(); }
+
+    function wire(){
+      const form = $('#ilForm');
+      form.addEventListener('input', paint); form.addEventListener('change', paint);
+      $('#f_kind').addEventListener('change', () => { readForm(); cur.cuisine_key = ''; cur.place_key = ''; cur.subject_text = '';
+        $('#subjectBox').innerHTML = subjectHtml(); candidates = []; paint(); });
+      $('#subjectBox').addEventListener('change', async () => { readForm();
+        if (!subjectReady()) { candidates = []; return; }
+        try { const q = new URLSearchParams({ subject_kind: cur.subject_kind, cuisine_key: cur.cuisine_key || '', place_key: cur.place_key || '' });
+              candidates = (await api('/interlude-candidates?' + q)).candidates || []; rerenderDishes(); } catch (_) {} });
+      $('#dishes').querySelectorAll('.il-dish').forEach(li => {
+        const i = +li.dataset.i;
+        li.querySelector('.il-up').addEventListener('click', () => { readForm(); const d = cur.dishes; [d[i - 1], d[i]] = [d[i], d[i - 1]]; rerenderDishes(); });
+        li.querySelector('.il-down').addEventListener('click', () => { readForm(); const d = cur.dishes; [d[i + 1], d[i]] = [d[i], d[i + 1]]; rerenderDishes(); });
+        li.querySelector('.il-rm').addEventListener('click', (ev) => { const b = ev.currentTarget;
+          if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = '?'; setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.innerHTML = X_ICON; } }, 3000); return; }
+          readForm(); cur.dishes.splice(i, 1); rerenderDishes(); });
+      });
+      const addBtn = $('#addDish'), cand = $('#addCand'), any = $('#addAny');
+      const pick = () => (cand && cand.value) || dishKeyByShown(any.value);
+      cand && cand.addEventListener('change', () => { addBtn.disabled = !pick(); });
+      any.addEventListener('input', () => { addBtn.disabled = !pick(); });
+      addBtn.addEventListener('click', () => { const k = pick(); if (!k) return; readForm();
+        if (cur.dishes.some(d => d.dish.toLowerCase() === k.toLowerCase())) { flash && flash('Already in the list'); return; }
+        const c = candidates.find(c => c.dish === k) || {};
+        cur.dishes.push({ dish: k, display_name: c.display_name || (allDishes.find(d => d.key === k) || {}).shown || k, chapter: c.chapter || '', blurb: '' });
+        rerenderDishes(); });
+      $('#save').addEventListener('click', save);
+      $('#draftBtn').addEventListener('click', draft);
+      $('#cancel')?.addEventListener('click', () => { dirty = false; base = ''; isNew = false; load(selected); });
+      const del = $('#delBtn');
+      del && del.addEventListener('click', async () => {
+        if (del.dataset.armed !== '1') { del.dataset.armed = '1'; del.textContent = 'Confirm delete?';
+          setTimeout(() => { if (del.isConnected) { del.dataset.armed = ''; del.textContent = 'Delete'; } }, 3000); return; }
+        del.disabled = true;
+        try { await api(`/interludes/${encodeURIComponent(cur.key)}`, { method: 'DELETE' }); dirty = false; base = ''; selected = null; await load(); flash && flash('Deleted'); }
+        catch (e) { del.disabled = false; del.textContent = 'Delete'; flash && flash('Not deleted: ' + (e.message || e)); }
+      });
+    }
+
+    async function save(){
+      if (saving) return; readForm();
+      const st = $('#formStatus'), b = $('#save'); saving = true; b.disabled = true; st.textContent = 'Saving…';
+      try {
+        const d = isNew ? await api('/interludes', { method: 'POST', body: JSON.stringify(payload()) })
+                        : await api(`/interludes/${encodeURIComponent(cur.key)}`, { method: 'PATCH', body: JSON.stringify(payload()) });
+        dirty = false; base = ''; isNew = false; selected = d.key; history.replaceState(null, '', '#' + encodeURIComponent(d.key));
+        await load(d.key); flash && flash('Saved');
+      } catch (e) { st.textContent = 'Not saved: ' + (e.message || e); b.disabled = false; }
+      finally { saving = false; }
+    }
+
+    async function draft(){
+      readForm(); if (!subjectReady() || drafting) return;
+      const hasWords = cur.intro || cur.title || (cur.dishes || []).length;
+      const b = $('#draftBtn');
+      if (hasWords && b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Replace the words and dishes?';
+        setTimeout(() => { if (b.isConnected) { b.dataset.armed = ''; b.textContent = 'Draft with AI'; } }, 4000); return; }
+      drafting = true; b.disabled = true; b.dataset.armed = ''; b.textContent = 'Draft with AI';
+      $('#formStatus').textContent = 'Drafting… (about half a minute)';
+      try {
+        const d = await api('/interlude-draft', { method: 'POST', body: JSON.stringify({ subject_kind: cur.subject_kind,
+          cuisine_key: cur.cuisine_key || null, place_key: cur.place_key || null, subject_text: cur.subject_text || null }) });
+        Object.assign(cur, { title: d.interlude.title, subtitle: d.interlude.subtitle, intro: d.interlude.intro,
+          sidebar_title: d.interlude.sidebar_title, sidebar: d.interlude.sidebar, dishes: d.interlude.dishes, model: d.model });
+        const keepBase = base; renderForm(); base = keepBase; paint();
+        $('#formStatus').textContent = `Drafted (${d.interlude.dishes.length} dishes from ${d.candidates}). Read it through, then save.`;
+      } catch (e) { $('#formStatus').textContent = 'No draft: ' + (e.message || e); }
+      finally { drafting = false; const bb = $('#draftBtn'); if (bb) bb.disabled = !subjectReady(); }
+    }
+
+    $('#addToggle').addEventListener('click', () => { if (dirty) { confirmLeave(); return; } isNew = true; base = ''; renderList(); openSelected(); nav.afterSelect(); });
+    window.addEventListener('beforeunload', (e) => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+    let _deep; try { _deep = decodeURIComponent((location.hash || '').slice(1)) || undefined; } catch (_) {}
+    loadLookups().then(() => load(_deep));
+  </script>
+</body>
+</html>

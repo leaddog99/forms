@@ -5149,6 +5149,24 @@ async def confirm_cuisine_links_endpoint(key: str, request: Request):
                                                        etype=(body or {}).get("entity_type") or None)}
 
 
+@app.post("/cuisines/{key}/in-use")
+async def cuisine_in_use_endpoint(key: str, request: Request):
+    """Switch a cuisine in or out of use. Body: {on: bool}. Hidden cuisines stay stored
+    (with their Wikipedia link and tree) but leave pickers, lists and books; switching one
+    on also switches on its main parents."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import cuisines as cuisines_lib
+    with _db() as conn:
+        if cuisines_lib.get(conn, key) is None:
+            raise HTTPException(status_code=404, detail="Cuisine not found")
+        n = cuisines_lib.set_in_use(conn, [key], bool((body or {}).get("on")))
+        return {"changed": n, "cuisine": cuisines_lib.get(conn, key)}
+
+
 @app.post("/cuisines/{key}/draft")
 def draft_cuisine_details_endpoint(key: str, request: Request):
     """Draft the cuisine's details from its Wikipedia article, in our own words (one model
@@ -5160,6 +5178,117 @@ def draft_cuisine_details_endpoint(key: str, request: Request):
             return cuisine_details.draft(conn, (key or "").strip().lower())
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    except RuntimeError as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+
+
+# ---- Interludes: standalone, reusable cookbook features ("A Taste of Crete"), about a
+# cuisine, a place, an occasion or a theme; a cookbook will point to them
+# (input/pipeline/interludes.py; drafted by input/pipeline/interlude_writer.py).
+def _interlude_fields(body: dict) -> dict:
+    if not isinstance(body, dict):
+        raise ValueError("the request body must be a JSON object")
+    keep = ("title", "subtitle", "subject_kind", "cuisine_key", "place_key", "subject_text", "intro",
+            "sidebar_title", "sidebar", "image_url", "notes")
+    f = {k: body.get(k) for k in keep}
+    f["title"] = str(f.get("title") or "").strip()
+    f["subject_kind"] = str(f.get("subject_kind") or "").strip().lower()
+    if "dishes" in body:
+        f["dishes_list"] = [{"dish": str((d or {}).get("dish") or "").strip(), "blurb": (d or {}).get("blurb")}
+                            for d in (body.get("dishes") or []) if isinstance(d, dict)]
+    if body.get("model"):
+        f["model"] = str(body["model"])
+    return f
+
+
+@app.get("/interludes")
+def list_interludes_endpoint():
+    from input.pipeline import interludes as il
+    with _db() as conn:
+        return {"interludes": il.list_all(conn)}
+
+
+@app.get("/interludes/{key}")
+def get_interlude_endpoint(key: str):
+    """One interlude with its dishes, plus the dishes its subject reaches (candidates)."""
+    from input.pipeline import interludes as il
+    with _db() as conn:
+        d = il.get(conn, key)
+        if d is None:
+            raise HTTPException(status_code=404, detail="Interlude not found")
+        d["candidates"] = il.candidates(conn, subject_kind=d["subject_kind"], cuisine_key=d.get("cuisine_key"),
+                                        place_key=d.get("place_key"))
+        return d
+
+
+@app.get("/interlude-candidates")
+def interlude_candidates_endpoint(subject_kind: str, cuisine_key: str = "", place_key: str = ""):
+    from input.pipeline import interludes as il
+    with _db() as conn:
+        return {"candidates": il.candidates(conn, subject_kind=subject_kind, cuisine_key=cuisine_key or None,
+                                            place_key=place_key or None)}
+
+
+@app.post("/interludes")
+async def create_interlude_endpoint(request: Request):
+    """Create an interlude. Body: {title, subject_kind, cuisine_key|place_key|subject_text, subtitle?,
+    intro?, sidebar_title?, sidebar?, image_url?, notes?, dishes?: [{dish, blurb}], model?}."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import interludes as il
+    with _db() as conn:
+        try:
+            return il.upsert(conn, key=None, source="curator", **_interlude_fields(body))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.patch("/interludes/{key}")
+async def update_interlude_endpoint(key: str, request: Request):
+    """Save an interlude (the whole form; a saved interlude is the curator's). The key never changes."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import interludes as il
+    with _db() as conn:
+        if il.get(conn, key) is None:
+            raise HTTPException(status_code=404, detail="Interlude not found")
+        try:
+            return il.upsert(conn, key=key, source="curator", **_interlude_fields(body))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+@app.delete("/interludes/{key}")
+def delete_interlude_endpoint(key: str, request: Request):
+    _require_perm(request, "manage_dishes")
+    from input.pipeline import interludes as il
+    with _db() as conn:
+        if not il.delete(conn, key):
+            raise HTTPException(status_code=404, detail="Interlude not found")
+    return {"deleted": True, "key": key}
+
+
+@app.post("/interlude-draft")
+async def draft_interlude_endpoint(request: Request):
+    """Draft an interlude from its subject (one model call). Body: {subject_kind, cuisine_key?,
+    place_key?, subject_text?}. Saves NOTHING: the editor fills its form."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    from input.pipeline import interlude_writer
+    try:
+        with _db() as conn:
+            return interlude_writer.draft(conn, subject=body if isinstance(body, dict) else {})
+    except (LookupError, ValueError) as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
     except RuntimeError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
 

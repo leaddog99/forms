@@ -228,6 +228,16 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "'model does not exist'.",
     },
     {
+        "key": "interlude_writer_model",
+        "value": "claude-sonnet-5",
+        "type": "string",
+        "category": "General",
+        "label": "Interlude drafting model",
+        "description": "The Anthropic model id that drafts a cookbook interlude (title, introduction, "
+                       "sidebar, chosen dishes) from its cuisine, place or occasion, in the Interludes "
+                       "editor (input/pipeline/interlude_writer.py reads this on every call).",
+    },
+    {
         "key": "cuisine_writer_model",
         "value": "claude-sonnet-5",
         "type": "string",

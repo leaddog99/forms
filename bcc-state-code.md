@@ -13957,6 +13957,29 @@ a scheduled job is added, name folding changes.
   things are missing on DPI's side: no call an app can use for products, and the service listens
   on BAILEY only. I proposed a leaf export file that BCC imports read-only. The curator has not
   chosen between a brief for a DPI session and a read-only export run from here.
+* **2026-12-03 (18:30) - GREEK CUISINE FIXES, THE "IN USE" SWITCH, AND THE INTERLUDE OBJECT + EDITOR.**
+  GREEK (curator, after comparing Diane Kochilas's region tiles): Greek Macedonian renamed
+  "Macedonia & Thrace" (key unchanged; place Thrace added); new "Mainland Greece" (places Central
+  Greece + Thessaly; no Wikipedia article, so its details wait for the curator); Pontic and
+  Cappadocian now sit under Asia Minor Greek (Turkish kept as Pontic's second parent). Greek now has
+  10 regional cuisines. seed_cuisines.py carries the same changes (TITLE_NAMES, EXTRA_GREEK, REPARENT).
+  IN USE (curator: "far more cuisines than I would have hoped"): new column cuisines.in_use (new
+  table, no vec triggers). All 668 stay stored; 178 are in use (151 cuisines, 27 groups): every
+  cuisine some content links to, the Greek family, the IN_USE seed list, their main parents, groups
+  with a member in use (`seed_cuisines.py --init-in-use --apply`). Accepting a link to a hidden
+  cuisine puts it back in use; switching one on brings its main parents. Editor: the list shows
+  in-use by default; Show = every / not in use; "Take out of use" / "Put in use" on each cuisine.
+  INTERLUDES (curator: "is an interlude its own object.. a cookbook points to it.. ai gen.. reused or
+  swapped"): `input/pipeline/interludes.py` (new tables `interludes`, `interlude_dishes`): subject =
+  cuisine | place | occasion | theme (an occasion may sit within a cuisine: Greek Easter); title,
+  subtitle, intro, sidebar, image, ordered dishes with a one-line reason. Candidates = the cuisine's
+  linked dishes plus its places' dishes (regional dishes sit on places today). Drafter
+  `input/pipeline/interlude_writer.py` (setting `interlude_writer_model`): one grounded call, dishes
+  only from the candidates. Endpoints /interludes, /interlude-candidates, /interlude-draft; editor
+  `forms/interludes.html` (nav Corpus > Interludes) with Draft with AI, reorder, preview. Cretan test
+  draft read well ("Crete Before the Meat", 8 real dishes). No interludes saved live yet.
+  NEXT: cookbook objects (`cookbooks`, sections, `cookbook_items` pointing at sections and
+  interludes), after the Postgres migration the curator wants soon. BCC restart still owed.
 * **2026-12-03 (16:30) - CUISINES: A SHARED TABLE, SEEDED FROM WIKIPEDIA, WITH AN EDITOR AND COOKBOOK DETAILS.**
   WHY: the cookbook editor needs a real list of cuisines; today cuisine is free text
   (`dishes.ethnicity`, 130 spellings). Curator: shared by dishes, domains, recipes and authors; two

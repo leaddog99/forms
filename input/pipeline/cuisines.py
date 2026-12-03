@@ -75,6 +75,23 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+_COLUMNS_OK: set = set()
+
+
+def _ensure_columns(conn: sqlite3.Connection) -> None:
+    """Columns added after the first release of these (new, vec-free) tables.
+    `in_use` (curator 2026-12-03, "far more cuisines than I would have hoped"): the full
+    Wikipedia list stays stored; only cuisines in use show in pickers, lists and books."""
+    db = conn.execute("PRAGMA database_list").fetchone()[2]
+    if db in _COLUMNS_OK:
+        return
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(cuisines)")}
+    if "in_use" not in cols:
+        conn.execute("ALTER TABLE cuisines ADD COLUMN in_use INTEGER NOT NULL DEFAULT 1")
+        conn.commit()
+    _COLUMNS_OK.add(db)
+
+
 def ensure_tables(conn: sqlite3.Connection) -> None:
     """Idempotent; creates only its own tables (never ALTERs dishes or master_recipes,
     which carry vec triggers). Never commits when the tables already exist, so it can
@@ -83,6 +100,7 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
         f"SELECT name FROM sqlite_master WHERE type='table' AND name IN ({','.join('?' * len(_TABLES))})",
         _TABLES)}
     if have == set(_TABLES):
+        _ensure_columns(conn)
         return
     conn.execute("""
         CREATE TABLE IF NOT EXISTS cuisines (
@@ -95,6 +113,7 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
             also_known       TEXT,                  -- JSON list of other names
             notes            TEXT,                  -- staff notes, never published
             sort_order       INTEGER,
+            in_use           INTEGER NOT NULL DEFAULT 1,   -- 0 = kept but hidden from pickers and books
             -- details: our own words, drafted from Wikipedia, for cookbook descriptions
             summary          TEXT,                  -- two sentences
             overview         TEXT,                  -- the cookbook introduction, 2-3 paragraphs
@@ -151,7 +170,7 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
 # ---------------------------------------------------------------------------
 # Rows
 # ---------------------------------------------------------------------------
-_COLS = ("key, name, kind, continent, world_region, wikipedia_title, also_known, notes, sort_order, "
+_COLS = ("key, name, kind, continent, world_region, wikipedia_title, also_known, notes, sort_order, in_use, "
          + ", ".join(DETAIL_FIELDS) + ", details_source, details_model, details_revid, details_at")
 
 
@@ -169,6 +188,7 @@ def _row(r) -> dict:
     names = [c.strip() for c in _COLS.split(",")]
     d = dict(zip(names, r))
     d["also_known"] = _jlist(d.get("also_known"))
+    d["in_use"] = bool(d.get("in_use"))
     for f in DETAIL_LISTS:
         d[f] = _jlist(d.get(f))
     return d
@@ -204,7 +224,7 @@ def upsert(conn: sqlite3.Connection, *, key: str, name: str, kind: str = "cuisin
            wikipedia_title: Optional[str] = None, also_known: Optional[list] = None,
            notes: Optional[str] = None, sort_order: Optional[int] = None,
            details: Optional[dict] = None, details_source: Optional[str] = None,
-           commit: bool = True) -> dict:
+           in_use: Optional[bool] = None, commit: bool = True) -> dict:
     """Create a cuisine or update its record. `details` (any of DETAIL_FIELDS) is written
     only when given; `details_source` says who wrote them. Raises ValueError on a bad
     kind or a name another cuisine already uses (one spelling, entered once)."""
@@ -233,6 +253,8 @@ def upsert(conn: sqlite3.Connection, *, key: str, name: str, kind: str = "cuisin
         conn.execute("INSERT INTO cuisines (key, name, kind, continent, world_region, wikipedia_title, "
                      "also_known, notes, sort_order, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
                      (key, name, kind, continent, world_region, wikipedia_title, aka, notes, sort_order, now, now))
+    if in_use is not None:
+        conn.execute("UPDATE cuisines SET in_use = ? WHERE key = ?", (1 if in_use else 0, key))
     if details is not None:
         write_details(conn, key, details, source=details_source or SOURCE_CURATOR, commit=False)
     if commit:
@@ -450,6 +472,8 @@ def link(conn: sqlite3.Connection, etype: str, ekey: str, cuisine_key: str, *, r
         conn.execute("INSERT INTO cuisine_links (entity_type, entity_key, cuisine_key, role, basis, evidence, "
                      "confirmed, note, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
                      (etype, ekey, cuisine_key, role, basis, evidence, conf, note, now, now))
+    if conf:      # accepted content puts a hidden cuisine back in use (Sichuan's first dish)
+        set_in_use(conn, [cuisine_key], True, commit=False)
     if commit:
         conn.commit()
     return {"entity_type": etype, "entity_key": ekey, "cuisine_key": cuisine_key, "role": role,
@@ -474,6 +498,8 @@ def update_link(conn: sqlite3.Connection, etype: str, ekey: str, cuisine_key: st
     sets.append("updated_at = ?"); params.append(_now())
     cur = conn.execute(f"UPDATE cuisine_links SET {', '.join(sets)} WHERE entity_type = ? "
                        f"AND entity_key = ? COLLATE NOCASE AND cuisine_key = ?", (*params, etype, ekey, cuisine_key))
+    if confirmed and cur.rowcount:
+        set_in_use(conn, [cuisine_key], True, commit=False)
     conn.commit()
     return cur.rowcount > 0
 
@@ -540,8 +566,11 @@ def confirm_links(conn: sqlite3.Connection, key: str, *, etype: Optional[str] = 
         extra = " AND entity_type = ?"; params.append(etype)
     cur = conn.execute(f"UPDATE cuisine_links SET confirmed = 1, updated_at = ? "
                        f"WHERE confirmed = 0 AND cuisine_key = ?{extra}", params)
+    n = cur.rowcount
+    if n:
+        set_in_use(conn, [key], True, commit=False)
     conn.commit()
-    return cur.rowcount
+    return n
 
 
 # ---------------------------------------------------------------------------
@@ -581,6 +610,24 @@ def unlink_place(conn: sqlite3.Connection, key: str, place_key: str) -> list[dic
 # ---------------------------------------------------------------------------
 # The list, deletion, merging
 # ---------------------------------------------------------------------------
+def set_in_use(conn: sqlite3.Connection, keys, on: bool, *, commit: bool = True) -> int:
+    """Switch cuisines in or out of use. Switching one ON also switches on its main-parent
+    chain (Sichuan brings Chinese), so the tree a picker shows never has a gap."""
+    ensure_tables(conn)
+    keys = [str(k).strip().lower() for k in (keys or []) if str(k).strip()]
+    todo = set(keys)
+    if on:
+        for k in keys:
+            todo |= {p["key"] for p in primary_path(conn, k)}
+    n = 0
+    for k in todo:
+        n += conn.execute("UPDATE cuisines SET in_use = ?, updated_at = ? WHERE key = ? AND in_use <> ?",
+                          (1 if on else 0, _now(), k, 1 if on else 0)).rowcount
+    if commit:
+        conn.commit()
+    return n
+
+
 def list_all(conn: sqlite3.Connection) -> list[dict]:
     """Every cuisine as a tree along primary parents (groups first, then top-level
     cuisines A-Z, each followed by its children), with link counts per content type:
@@ -632,6 +679,7 @@ def list_all(conn: sqlite3.Connection) -> list[dict]:
             r = rows[k]
             out.append({"key": k, "name": r["name"], "kind": r["kind"], "continent": r["continent"],
                         "world_region": r["world_region"], "also_known": r["also_known"], "depth": depth,
+                        "in_use": r["in_use"],
                         "primary_parent": prim.get(k), "parents": all_parents.get(k, []),
                         "has_details": bool(r.get("overview") or r.get("summary")),
                         "details_source": r.get("details_source"),

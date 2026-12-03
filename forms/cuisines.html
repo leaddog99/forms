@@ -84,6 +84,8 @@
     .ed-item.selected.pl-d1 { padding-left: 27px; } .ed-item.selected.pl-d2 { padding-left: 45px; }
     .ed-item.pl-d0 .ed-item-name { font-weight: 600; }
     .ed-item.cu-group .ed-item-name { font-style: italic; }
+    .ed-item.cu-off .ed-item-name { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line); }
+    .pl-pill.off { background: #eee; color: var(--muted); }
     .ed-item { min-height: 44px; display: flex; align-items: center; }
     .ed-item .ed-item-top { flex: 1 1 auto; min-width: 0; }
     .muted { color: var(--muted); }
@@ -181,8 +183,9 @@
       try {
         rows = (await api('/cuisines')).cuisines || [];
         byKey = Object.fromEntries(rows.map(c => [c.key, c]));
-        $('#count').textContent = rows.length ? `(${rows.length})` : '';
-        $('#cuisineNames').innerHTML = rows.map(c => `<option value="${escapeHtml(c.name)}"></option>`).join('');
+        const nOn = rows.filter(c => c.in_use).length;
+        $('#count').textContent = rows.length ? `(${nOn} in use of ${rows.length})` : '';
+        $('#cuisineNames').innerHTML = rows.filter(c => c.in_use).map(c => `<option value="${escapeHtml(c.name)}"></option>`).join('');
         if (keep && byKey[keep]) selected = keep;
         if (!selected || !byKey[selected]) { const first = shownRows()[0] || rows[0]; selected = first ? first.key : null; }
         renderList(); await renderDetail();
@@ -193,7 +196,7 @@
     const search = LibraryShell.initSearchBlock($('#controls'), {
       placeholder: 'A cuisine, or another name for it…', label: 'Search cuisines',
       filters: [
-        { key: 'show', label: 'Show', options: [['', 'Every cuisine'], ['waiting', 'With proposals waiting'],
+        { key: 'show', label: 'Show', options: [['', 'In use'], ['all', 'Every cuisine, in use or not'], ['unused', 'Not in use'], ['waiting', 'With proposals waiting'],
           ['dishes', 'With dishes'], ['details', 'With details'], ['nodetails', 'Without details'], ['groups', 'Groups only']] },
         { key: 'continent', label: 'Continent', options: [['', 'Any'], ['Europe', 'Europe'], ['Asia', 'Asia'], ['Americas', 'Americas'],
           ['Africa', 'Africa'], ['Oceania', 'Oceania'], ['Religious', 'Religious'], ['Historical', 'Historical']] }],
@@ -204,11 +207,11 @@
     function shownRows(){
       const a = search.applied();
       const t = (a.q || '').toLowerCase();
-      const pass = { waiting: c => c.unconfirmed_links > 0, dishes: c => c.dishes_total > 0,
+      const pass = { '': c => c.in_use, all: () => true, unused: c => !c.in_use, waiting: c => c.unconfirmed_links > 0, dishes: c => c.dishes_total > 0,
                      details: c => c.has_details, nodetails: c => !c.has_details, groups: c => c.kind === 'group' }[a.show] || (() => true);
       const cont = (c) => !a.continent || c.continent === a.continent;
       const hit = (c) => (!t || (c.name + ' ' + (c.also_known || []).join(' ')).toLowerCase().includes(t)) && pass(c) && cont(c);
-      if (!t && !a.show && !a.continent) return rows;
+      if (!t && a.show === 'all' && !a.continent) return rows;
       const keep = new Set();
       rows.filter(hit).forEach(c => pathOf(c.key).forEach(p => keep.add(p.key)));
       return rows.filter(c => keep.has(c.key));
@@ -217,7 +220,7 @@
     function renderList(){
       const list = shownRows();
       $('#list').innerHTML = list.length ? list.map(c => `
-        <li class="ed-item pl-d${Math.min(c.depth, 2)} ${c.kind === 'group' ? 'cu-group' : ''} ${c.key === selected ? 'selected' : ''}" data-key="${escapeHtml(c.key)}">
+        <li class="ed-item pl-d${Math.min(c.depth, 2)} ${c.kind === 'group' ? 'cu-group' : ''} ${c.in_use ? '' : 'cu-off'} ${c.key === selected ? 'selected' : ''}" data-key="${escapeHtml(c.key)}">
           <div class="ed-item-top"><i class="ed-item-flag ${flagOf(c)}" title="${c.unconfirmed_links > 0 ? plural(c.unconfirmed_links, 'proposal', 'proposals') + ' waiting' : (linkTotal(c) ? 'every link accepted' : 'nothing linked')}"></i>
             <span class="ed-item-name">${escapeHtml(c.name)}${c.has_details ? '' : ''}</span><span class="pl-count" title="dishes here and beneath">${c.dishes_total || ''}</span></div>
         </li>`).join('') : '<li class="ed-empty">No cuisine matches.</li>';
@@ -274,6 +277,7 @@
           ${c.continent ? `<span class="pl-pill">${escapeHtml(c.continent)}${c.world_region ? ' · ' + escapeHtml(c.world_region) : ''}</span>` : ''}
           <span class="pl-pill">${plural(row.dishes_total, 'dish', 'dishes')}${kids.length ? ' with the ' + plural(kids.length, 'cuisine', 'cuisines') + ' under it' : ''}</span>
           ${waiting ? `<span class="pl-pill wait">${plural(waiting, 'proposal', 'proposals')} waiting</span>` : ''}
+          ${c.in_use ? '' : '<span class="pl-pill off">not in use</span>'}
         </div>
         ${(c.also_known || []).length ? `<p class="pl-aka">Also known as ${escapeHtml(c.also_known.join(', '))}.</p>` : ''}
         ${c.wikipedia_title ? `<div style="margin-top:8px">${LibraryShell.urlControl(wikiUrl(c.wikipedia_title))}</div>` : ''}
@@ -336,6 +340,9 @@
           <button type="button" class="ed-btn" id="editBtn">Edit cuisine</button>
           ${c.kind === 'group' ? '' : `<button type="button" class="ed-btn" id="addHere">Add a cuisine under it</button>`}
           <button type="button" class="ed-btn" id="mergeToggle">Merge into…</button>
+          <button type="button" class="ed-btn" id="inUseBtn">${c.in_use ? 'Take out of use' : 'Put in use'}</button>
+          <button type="button" class="info-dot" data-info-title="In use"
+            data-info="Wikipedia lists far more cuisines than a cookbook needs, so all of them are kept but only cuisines <b>in use</b> appear in pickers, in the list by default, and in books. Putting one in use also puts its main parents in use. Accepting a link to a hidden cuisine puts it in use by itself.">i</button>
           <span class="spacer"></span>
           <button type="button" class="ed-btn danger" id="delBtn" ${canDelete ? '' : 'disabled aria-describedby="delWhy"'}>Delete</button>
           ${canDelete ? '' : `<span class="pl-help" id="delWhy">It still has ${[b.children.length ? plural(b.children.length, 'cuisine', 'cuisines') + ' under it' : '', b.links ? plural(b.links, 'link', 'links') : ''].filter(Boolean).join(' and ')}, so it cannot be deleted. Merge it into another cuisine instead.</span>`}
@@ -343,6 +350,10 @@
 
       wireGo();
       $('#editBtn').addEventListener('click', () => { mode = 'edit'; renderDetail(); });
+      $('#inUseBtn').addEventListener('click', async (ev) => { const b = ev.currentTarget; b.disabled = true;
+        try { await api(`/cuisines/${encodeURIComponent(c.key)}/in-use`, { method: 'POST', body: JSON.stringify({ on: !c.in_use }) });
+              await load(c.key); flash && flash(c.in_use ? 'Taken out of use' : 'In use'); }
+        catch (e) { b.disabled = false; flash && flash('Not changed: ' + (e.message || e)); } });
       $('#detailsBtn').addEventListener('click', () => { mode = 'details'; renderDetail(); });
       $('#addHere')?.addEventListener('click', () => { mode = 'add'; renderDetail(); });
       wireParents(c); wirePlaces(c); wireLinks(c); wireMerge(c); wireDelete(c, canDelete);
