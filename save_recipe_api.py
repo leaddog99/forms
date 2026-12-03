@@ -6732,7 +6732,7 @@ def list_dish_top_recipes(name: str):
 
 
 @app.get("/book/dishes/{name}")
-def book_dish_page(name: str, request: Request, view: str = ""):
+def book_dish_page(name: str, request: Request, view: str = "", layout: str = ""):
     """The data for one dish page of the book (forms/book-dish.html).
 
     The ranking is list_dish_top_recipes' own, called rather than copied (one
@@ -6761,7 +6761,7 @@ def book_dish_page(name: str, request: Request, view: str = ""):
     }
     if full:   # the whole ranked list, drawn by the same template as the page's
         from input.pipeline import book_render
-        payload["list_html"] = book_render.list_html(payload["recipes"])
+        payload["list_html"] = book_render.list_html(payload["recipes"], panes=(layout == "panes"))
     return payload
 
 
@@ -6801,6 +6801,10 @@ def book_dish_html(key: str, request: Request):
         q = f"?{request.url.query}" if request.url.query else ""
         return RedirectResponse(f"/book/{quote(canon)}{q}", status_code=301)
     ranked = list_dish_top_recipes(name)
+    # ?layout=panes: the two-panel trial (book_render.render). The canonical URL
+    # stays the plain page; the dish-to-dish links keep the reader in panes.
+    layout = "panes" if request.query_params.get("layout") == "panes" else "classic"
+    keep = "?layout=panes" if layout == "panes" else ""
     try:
         with _db() as conn:
             dish = dishes_lib.get_dish(conn, name)
@@ -6809,7 +6813,8 @@ def book_dish_html(key: str, request: Request):
             payload,
             canonical_url=f"{str(request.base_url).rstrip('/')}/book/{quote(canon)}",
             brand=BRAND_NAME,
-            dish_url=lambda n: f"/book/{quote(book_render.slug(n))}",
+            dish_url=lambda n: f"/book/{quote(book_render.slug(n))}{keep}",
+            layout=layout,
         )
     except Exception as e:
         print(f"[ERROR] book_dish_html({key!r}) failed: {e}")

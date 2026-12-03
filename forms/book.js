@@ -23,7 +23,7 @@
     bestFor: 'Best for', tip: 'The cook’s tip', analytics: 'The analytics', tools: 'Tools worth having',
     getAt: (s) => `Get the recipe at ${s}`,
     pageCaption: 'Their page, as published. Select it to open the recipe',
-    of5: 'of 5', ourRank: 'our ranking',
+    of5: 'of 5', ourRank: 'our ranking', grade: 'our grade',
     rankOf: (r, n) => `${ordinal(r)} of ${n}`,
     readersRatings: (n) => n ? `${n.toLocaleString()} readers’ ratings` : 'readers’ rating',
     lockedTitle: 'Our full review is for members.',
@@ -119,8 +119,109 @@
     btn.textContent = open ? STR.closeReview : (r.has_review ? STR.readReview : STR.look);
   }
 
+  // ---- PANES layout (?layout=panes, book_render.render): a strip of panels,
+  // two in view. A card opens its recipe in the next panel instead of in place;
+  // the back arrow on the seam (or the browser's Back) slides back. History:
+  // opening from the list pushes #v<rank>; switching recipes replaces it.
+  const strip = document.getElementById('bk-strip');
+  const PANES = !!strip;
+  const backBtn = document.getElementById('bk-back');
+  const PAGE_TITLE = document.title;
+  let shownI = -1;                       // index into data.recipes in the recipe panel
+
+  function paneList() { return [...strip.children]; }
+  function perView() {
+    const p = strip.firstElementChild;
+    return Math.max(1, Math.round(strip.clientWidth / (p.getBoundingClientRect().width || strip.clientWidth)));
+  }
+  function leftIndex() { return Math.round(strip.scrollLeft / (strip.firstElementChild.getBoundingClientRect().width || 1)); }
+  function setInert(left) {
+    const n = perView();
+    paneList().forEach((p, k) => p.toggleAttribute('inert', k < left || k >= left + n));
+    backBtn.hidden = left === 0;
+  }
+  // Bring pane `idx` into view as the RIGHT-most of the panels shown.
+  function slideTo(idx, behavior = 'auto') {
+    const left = Math.max(0, idx - (perView() - 1));
+    setInert(left);
+    strip.scrollTo({ left: left * strip.firstElementChild.getBoundingClientRect().width, behavior });
+  }
+  function detailHead(r) {
+    const rating = r.rating || {};
+    const icon = r.site_icon ? `<img class="icon" src="${esc(r.site_icon)}" alt="" width="20" height="20" loading="lazy" referrerpolicy="no-referrer">` : '';
+    const site = r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">${icon}${esc(r.site)}${LAUNCH}</a>` : esc(r.site);
+    const who = [r.author ? `<span>${esc(r.author)}</span>` : '', site].filter(Boolean).join('<span class="sep"> &nbsp;·&nbsp; </span>');
+    const stats = (r.grade ? `<div class="stat"><b>${esc(r.grade)}</b><span>${esc(STR.grade)}</span></div>` : '')
+      + (rating.value ? `<div class="stat"><b class="ink">${rating.value.toFixed(1)}</b><span>${esc(STR.readersRatings(rating.count))}</span></div>` : '');
+    return `<div class="detail-head"><div class="rank">${r.rank}</div><div><h2>${esc(r.title)}</h2><div class="who">${who}</div>${stats ? `<div class="stats">${stats}</div>` : ''}</div></div>`;
+  }
+  function showRecipe(i, { history: how = 'push', behavior = 'auto', focus = true } = {}) {
+    const r = data.recipes[i];
+    if (!r) return;
+    shownI = i;
+    const pane = document.getElementById('pane-recipe');
+    document.getElementById('bk-detail').innerHTML = detailHead(r) + reviewHtml(r);
+    pane.scrollTop = 0;
+    document.querySelectorAll('.recs .card').forEach(c => c.classList.toggle('selected', +c.dataset.i === i));
+    const hash = `#v${r.rank}`;
+    if (how === 'push' && location.hash !== hash) {
+      // From the list: a new history entry. Already showing one: swap it.
+      if (/^#v\d+$/.test(location.hash)) history.replaceState({ pane: 1 }, '', hash);
+      else history.pushState({ pane: 1 }, '', hash);
+    }
+    document.title = `${r.title} · ${PAGE_TITLE}`;
+    slideTo(paneList().length - 1, behavior);
+    if (focus) backBtn.focus({ preventScroll: true });
+  }
+  function showStart(behavior = 'auto') {
+    const card = document.querySelector('.recs .card.selected');
+    shownI = -1;
+    document.title = PAGE_TITLE;
+    slideTo(perView() - 1, behavior);
+    card?.querySelector('.pane-open')?.focus({ preventScroll: true });
+  }
+  function fromLocation(behavior) {
+    const m = /^#v(\d+)$/.exec(location.hash);
+    const card = m && document.getElementById(`v${m[1]}`);
+    if (card && card.dataset.i != null) showRecipe(+card.dataset.i, { history: 'none', behavior, focus: false });
+    else showStart(behavior);
+  }
+  if (PANES) {
+    // Multi-panel jumps and the first paint are instant; one step slides
+    // (unless the reader asks for reduced motion: CSS scroll-behavior).
+    fromLocation('instant');
+    window.addEventListener('popstate', () => fromLocation('auto'));
+    backBtn.addEventListener('click', () => {
+      if (history.state && history.state.pane) history.back();      // undo our own push
+      else { history.replaceState(null, '', location.pathname + location.search); showStart(); }   // arrived by deep link
+    });
+    // A trackpad swipe moves the strip without us: when it settles, keep the
+    // inert panels, the arrow and the address in step with what is on screen.
+    let settle;
+    const settled = () => {
+      const left = leftIndex();
+      setInert(left);
+      if (left === 0 && /^#v\d+$/.test(location.hash)) {
+        if (history.state && history.state.pane) history.back();
+        else { history.replaceState(null, '', location.pathname + location.search); document.title = PAGE_TITLE; }
+      }
+    };
+    if ('onscrollend' in window) strip.addEventListener('scrollend', settled);
+    else strip.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(settled, 160); });
+    window.addEventListener('resize', () => setInert(leftIndex()));
+    strip.addEventListener('click', (e) => {
+      const card = e.target.closest('.recs .card[data-i]');
+      if (!card) return;
+      if (e.target.closest('.who a')) return;                        // the publisher's own link
+      if (e.target.closest('a') && (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0)) return;
+      e.preventDefault();
+      showRecipe(+card.dataset.i);
+    });
+  }
+
   // Delegated on the page: a member's upgrade replaces the whole list.
   document.addEventListener('click', (e) => {
+    if (PANES) return;                    // the strip's own handler above
     if (e.target.closest('#showMore')) {
       document.querySelectorAll('.card.extra[hidden]').forEach(c => c.hidden = false);
       e.target.closest('#showMore').remove();
@@ -157,8 +258,10 @@
     if (!card.classList.contains('open')) setOpen(card, true);
     card.scrollIntoView({ block: 'start' });
   }
-  openFromHash();
-  window.addEventListener('hashchange', openFromHash);
+  if (!PANES) {                           // panes: fromLocation() + popstate above
+    openFromHash();
+    window.addEventListener('hashchange', openFromHash);
+  }
 
   // "more..." only when the summary really runs past its two lines.
   function markSnips() {
@@ -184,23 +287,32 @@
     data = full;
     // The visitor's list is the first few only; a member gets every version.
     const list = document.getElementById('bk-list');
-    if (list && full.list_html) { list.innerHTML = full.list_html; document.getElementById('bk-haze')?.remove(); openFromHash(); markSnips(); }
-    document.querySelectorAll('.card.open').forEach(c => setOpen(c, true));   // redraw an open one
+    if (list && full.list_html) {
+      list.innerHTML = full.list_html; document.getElementById('bk-haze')?.remove();
+      if (!PANES) openFromHash();
+      markSnips();
+    }
+    if (PANES) {                          // redraw the recipe panel with the full review
+      if (shownI >= 0) showRecipe(shownI, { history: 'none', behavior: 'instant', focus: false });
+    } else document.querySelectorAll('.card.open').forEach(c => setOpen(c, true));   // redraw an open one
   }
   function staffBar(viewer) {
     if (!viewer || !viewer.can_read_full) return;
     const base = location.pathname;
+    const lay = PANES ? 'layout=panes' : '';      // the preview keeps the layout being viewed
+    const q = (teaser) => { const p = [lay, teaser ? 'view=teaser' : ''].filter(Boolean).join('&'); return p ? `?${p}` : ''; };
     document.getElementById('bk-staff').innerHTML = `<div class="bk-staff"><span>${esc(STR.viewing)}</span>
-      <span class="seg"><a href="${base}" aria-current="${!teaserView}">${esc(STR.asMember)}</a><a href="${base}?view=teaser" aria-current="${teaserView}">${esc(STR.asVisitor)}</a></span>
+      <span class="seg"><a href="${base}${q(false)}" aria-current="${!teaserView}">${esc(STR.asMember)}</a><a href="${base}${q(true)}" aria-current="${teaserView}">${esc(STR.asVisitor)}</a></span>
       <form id="dishForm"><input name="d" placeholder="${esc(STR.dishPh)}" aria-label="${esc(STR.dishPh)}"><button type="submit">${esc(STR.openDish)}</button></form></div>`;
     document.getElementById('dishForm').addEventListener('submit', (e) => {
       e.preventDefault();
       const v = new FormData(e.target).get('d')?.toString().trim();
-      if (v) location.href = `/book/${encodeURIComponent(v)}${teaserView ? '?view=teaser' : ''}`;
+      if (v) location.href = `/book/${encodeURIComponent(v)}${q(teaserView)}`;
     });
   }
   if (signedIn()) {
-    fetch(`/book/dishes/${encodeURIComponent(data.dish.name)}${teaserView ? '?view=teaser' : ''}`)
+    const qs = [teaserView ? 'view=teaser' : '', PANES ? 'layout=panes' : ''].filter(Boolean).join('&');
+    fetch(`/book/dishes/${encodeURIComponent(data.dish.name)}${qs ? `?${qs}` : ''}`)
       .then(r => r.ok ? r.json() : null)
       .then(full => {
         if (!full) return;

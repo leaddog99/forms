@@ -73,6 +73,8 @@ STR = {
     "prev": "Previous dish",
     "next": "Next dish",
     "list_name": lambda dish: f"The best {dish} recipes, ranked",
+    "the_recipe": "The recipe",
+    "back_to": lambda dish: f"Back to {dish}",
 }
 JOIN_URL = "/"           # no subscribe flow yet; the front door is the nearest real place
 
@@ -93,7 +95,7 @@ def _json_for_script(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
 
-def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False) -> str:
+def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False, panes: bool = False) -> str:
     rating = r.get("rating") or {}
     stats = ""
     if r.get("grade"):
@@ -128,7 +130,7 @@ def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False) -> str:
     else:
         control = (f'<button type="button" class="btn" data-toggle="{i}" aria-expanded="false">'
                    f'{_e(btn)}</button>')
-    extra = ' extra" hidden' if i >= SHOWN_FIRST else '"'
+    extra = ' extra" hidden' if i >= SHOWN_FIRST and not panes else '"'
     # The opening of our summary, wherever this reader can open the review.
     # "more..." goes wherever this card leads: our review if it opens here, Join
     # if the review is members-only, else the publisher's own page.
@@ -147,15 +149,24 @@ def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False) -> str:
     if hazed:
         extra = ' hazed"'
     ident = "" if hazed else f' data-i="{i}" id="v{r["rank"]}"'
+    # PANES layout: the whole card opens the recipe in the next panel, so the
+    # title is a real link to that state (#v<rank>: shareable, middle-clickable).
+    title = _e(r.get("title"))
+    if panes and not hazed:
+        title = f'<a class="pane-open" href="#v{r["rank"]}">{title}</a>'
     return (f'<article class="card{extra}{ident}>'
             f'<div class="row"><div class="rank" aria-label="{_e(STR["rank_aria"](r["rank"]))}">{r["rank"]}</div>'
-            f'{thumb}<div class="who-block"><h3>{_e(r.get("title"))}</h3><div class="who">{who_html}</div>{hook}{snip}</div>'
+            f'{thumb}<div class="who-block"><h3>{title}</h3><div class="who">{who_html}</div>{hook}{snip}</div>'
             f'<div class="stats">{stats}{control}</div></div></article>')
 
 
-def list_html(recipes: list, teaser: bool = False) -> str:
+def list_html(recipes: list, teaser: bool = False, panes: bool = False) -> str:
     """The ranked cards plus "Show the other N". Also sent to a member by
-    GET /book/dishes/{name} (as `list_html`) to replace the visitor's short list."""
+    GET /book/dishes/{name} (as `list_html`) to replace the visitor's short list.
+    In the PANES layout the list has its own scrolling panel, so every version
+    is drawn at once (no "Show the other N")."""
+    if panes:
+        return f'<div class="recs">{"".join(_card(r, i, teaser, panes=True) for i, r in enumerate(recipes))}</div>'
     rest = max(0, len(recipes) - SHOWN_FIRST)
     more = (f'<button type="button" class="btn more" id="showMore">{_e(STR["show_more"](rest))}</button>'
             if rest else "")
@@ -185,10 +196,17 @@ def _haze(n: int, shown: int, hazed: list | None = None) -> str:
 
 
 def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
-           book_url=None, chapter_url=None) -> str:
+           book_url=None, chapter_url=None, layout: str = "classic") -> str:
     """The whole page. `payload` is book_page.build(..., full=False) — the visitor
     cut, never the member one, because this HTML goes to everybody. `dish_url`
     maps a dish name to its page path (for previous/next).
+
+    `layout`: "classic" (one column, reviews open in place) or "panes" (curator
+    trial 2026-12-03, desktop first, ?layout=panes): the page is a strip of
+    panels, two in view - the dish | the recipes, then the recipes | the recipe
+    chosen - sliding one panel per step with a back arrow on the seam. Same
+    content and the same parts; only <main> is arranged differently. The strip
+    is built to take more panels later (chapter, cookbook, what you may need).
 
     `book_url(ethnicity)` / `chapter_url(ethnicity, chapter)` make the crumb's
     two parts links. TODO (curator, 2026-12-03): no public cookbook or chapter
@@ -261,6 +279,50 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
     if m:
         og_image = f'<link rel="preconnect" href="{_e(m.group(0))}">\n' + og_image
 
+    panes = layout == "panes"
+    dish_html = f"""<section aria-label="The dish" class="dish">
+    <div class="crumb">{crumb_html}</div>
+    <div class="hero">
+      <div class="hero-text">
+        <h1>{_e(name)}</h1>
+        {f'<div class="desc">{_e(d["description"])}</div>' if d.get("description") else ""}
+        <div class="chips">{chips}</div>
+        <div id="bk-story"><p>{story}</p></div>
+      </div>
+      {image}
+    </div>
+    {notes}
+  </section>"""
+    recipes_html = f"""<section aria-label="The recipes" class="recipes">
+    <div class="rec-head"><h2>{_e(STR["rec_title"])}</h2><div>{_e(STR["rec_sub"])}</div></div>
+    <div id="bk-list">{list_html(recipes, teaser=True, panes=panes)}</div>
+    {_haze(payload.get("more_locked") or 0, len(recipes), payload.get("hazed"))}
+  </section>"""
+    next_html = f'<nav class="next" aria-label="More dishes">{nb_html}</nav>' if nb_html else ""
+    if panes:
+        main = f"""<main class="bk panes" id="bk">
+  <div id="bk-staff"></div>
+  <div class="stage">
+    <div class="strip" id="bk-strip">
+      <div class="pane" id="pane-dish">{dish_html}{next_html}</div>
+      <div class="pane" id="pane-recs">{recipes_html}</div>
+      <div class="pane" id="pane-recipe" inert><section aria-label="{_e(STR["the_recipe"])}" class="recipe-detail" id="bk-detail"></section></div>
+    </div>
+    <button type="button" class="pane-back" id="bk-back" hidden aria-label="{_e(STR["back_to"](name))}">
+      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>
+    </button>
+  </div>
+</main>"""
+    else:
+        main = f"""<main class="bk" id="bk">
+  <div id="bk-staff"></div>
+  {dish_html}
+  {recipes_html}
+  {next_html}
+</main>"""
+    panes_css = (f'\n<link rel="stylesheet" href="/forms/book-panes.css?v={asset_v("book-panes.css")}">'
+                 if panes else "")
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -274,37 +336,16 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
 <meta property="og:description" content="{_e(meta_desc)}">
 <meta property="og:url" content="{_e(canonical_url)}">
 {og_image}
-<link rel="stylesheet" href="/forms/book.css?v={asset_v("book.css")}">
+<link rel="stylesheet" href="/forms/book.css?v={asset_v("book.css")}">{panes_css}
 <link rel="stylesheet" href="/forms/library-shell.css?v=20261202a">
 <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
 <script src="/forms/library-shell.js?v=20261202b" defer></script>
 <script src="/forms/book.js?v={asset_v("book.js")}" defer></script>
 <script type="application/ld+json">{_json_for_script(item_list)}</script>
 </head>
-<body>
+<body{' class="panes-page"' if panes else ""}>
 <header class="app-header"><div class="header-inner"><h1>{_e(brand)}</h1></div></header>
-<main class="bk" id="bk">
-  <div id="bk-staff"></div>
-  <section aria-label="The dish" class="dish">
-    <div class="crumb">{crumb_html}</div>
-    <div class="hero">
-      <div class="hero-text">
-        <h1>{_e(name)}</h1>
-        {f'<div class="desc">{_e(d["description"])}</div>' if d.get("description") else ""}
-        <div class="chips">{chips}</div>
-        <div id="bk-story"><p>{story}</p></div>
-      </div>
-      {image}
-    </div>
-    {notes}
-  </section>
-  <section aria-label="The recipes" class="recipes">
-    <div class="rec-head"><h2>{_e(STR["rec_title"])}</h2><div>{_e(STR["rec_sub"])}</div></div>
-    <div id="bk-list">{list_html(recipes, teaser=True)}</div>
-    {_haze(payload.get("more_locked") or 0, len(recipes), payload.get("hazed"))}
-  </section>
-  {f'<nav class="next" aria-label="More dishes">{nb_html}</nav>' if nb_html else ""}
-</main>
+{main}
 <script type="application/json" id="bk-data">{_json_for_script(payload)}</script>
 </body>
 </html>"""
