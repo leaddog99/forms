@@ -214,6 +214,43 @@
     if ('onscrollend' in window) strip.addEventListener('scrollend', settled);
     else strip.addEventListener('scroll', () => { clearTimeout(settle); settle = setTimeout(settled, 160); });
     window.addEventListener('resize', () => setInert(leftIndex()));
+    // TRIAL (curator 12-03): a publisher's page opens in ONE browser window of
+    // its own, placed over our right-hand panel, instead of a new tab. Their
+    // sites refuse to be framed (BBC, NYT, the Guardian send frame-ancestors /
+    // X-Frame-Options), so it is a real window we position, not an iframe. Every
+    // later publisher link reuses that window. Modified clicks, and screens too
+    // narrow for two panels, keep the ordinary new tab.
+    const PUB_WIN = 'bcc-publisher';
+    const isPub = (href) => data.recipes.some(r => r.source_url === href);   // read live: a member upgrade replaces data
+    let pubWin = null;
+    function placedFeatures() {
+      const pane = document.getElementById('pane-recipe').getBoundingClientRect();
+      // window.screenX/Y is the outer frame; add our own browser chrome to reach
+      // the page's top-left on the screen (the side frame is split evenly).
+      const chromeTop = window.outerHeight - window.innerHeight;
+      const chromeSide = Math.max(0, (window.outerWidth - window.innerWidth) / 2);
+      const left = Math.round(window.screenX + chromeSide + pane.left);
+      const top = Math.round(window.screenY + chromeTop + pane.top);
+      // width/height size the popup's CONTENT; its own title + address bar
+      // (~60 px, no tab strip) sits on top, so take that off to end at our bottom.
+      return `popup,left=${left},top=${top},width=${Math.round(pane.width)},height=${Math.max(300, Math.round(pane.height) - 60)}`;
+    }
+    strip.addEventListener('click', (e) => {
+      const a = e.target.closest('a[href]');
+      if (!a || !isPub(a.getAttribute('href'))) return;
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0 || perView() < 2) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (pubWin && !pubWin.closed) {
+        pubWin.location.href = a.href;               // same window, next recipe
+      } else {
+        pubWin = window.open('about:blank', PUB_WIN, placedFeatures());
+        if (!pubWin) { window.open(a.href, '_blank', 'noopener'); return; }   // popup blocked: a tab
+        try { pubWin.opener = null; } catch (_) { /* cut the back-reference to our page */ }
+        pubWin.location.href = a.href;
+      }
+      pubWin.focus();
+    }, true);
     strip.addEventListener('click', (e) => {
       const card = e.target.closest('.recs .card[data-i]');
       if (!card) return;
