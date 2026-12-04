@@ -240,6 +240,39 @@ def test_live_connections_not_held_outside_transactions():
     assert pool.get_stats()["pool_size"] <= pool.max_size
 
 
+def test_live_embeddings_and_numeric():
+    """An embedding written as vec_to_bytes lands in a pgvector column and reads
+    back as the same float32 bytes (np.frombuffer readers unchanged); SUM over a
+    bigint comes back as int, not Decimal; Native SQL runs untranslated."""
+    dsn = _env_dsn()
+    if not dsn:
+        print("skip test_live_embeddings_and_numeric (no BCC_PG_TEST_DSN)")
+        return
+    import numpy as np
+    from input.pipeline.db import EmbeddingBytes
+    from input.pipeline.embeddings import bytes_to_vec, vec_to_bytes
+    c = pc.connect(dsn)
+    try:
+        c.execute("DROP TABLE IF EXISTS zz_compat_v")
+        c.execute("CREATE TABLE zz_compat_v (id bigint PRIMARY KEY, n bigint, embedding vector(4))")
+        v = np.array([0.1, -2.5, 3.0e-7, 1.0], dtype="float32")
+        c.execute("INSERT INTO zz_compat_v (id, n, embedding) VALUES (?, ?, ?)", (1, 5, vec_to_bytes(v)))
+        c.execute("INSERT INTO zz_compat_v (id, n, embedding) VALUES (?, ?, ?)", (2, 7, None))
+        c.commit()
+        back = c.execute("SELECT embedding FROM zz_compat_v WHERE id = ?", (1,)).fetchone()[0]
+        assert isinstance(back, EmbeddingBytes) and np.array_equal(bytes_to_vec(back), v)
+        assert c.execute("SELECT embedding FROM zz_compat_v WHERE id = ?", (2,)).fetchone()[0] is None
+        total = c.execute("SELECT SUM(n) FROM zz_compat_v").fetchone()[0]
+        assert total == 12 and isinstance(total, int), repr(total)
+        assert isinstance(c.execute("SELECT AVG(n) FROM zz_compat_v").fetchone()[0], float)
+        d = c.execute(pc.Native("SELECT embedding <-> %(q)s::vector FROM zz_compat_v WHERE id = %(id)s"),
+                      {"q": vec_to_bytes(v), "id": 1}).fetchone()[0]
+        assert d == 0.0
+    finally:
+        c.execute("DROP TABLE IF EXISTS zz_compat_v")
+        c.close()
+
+
 def test_db_connect_routing():
     from input.pipeline import db
     old = os.environ.get("DB_BACKEND")

@@ -32,6 +32,15 @@ def backend() -> str:
     return (os.getenv("DB_BACKEND", "sqlite").strip().lower() or "sqlite")
 
 
+class EmbeddingBytes(bytes):
+    """An embedding as packed little-endian float32: what embeddings.vec_to_bytes
+    makes and what an embedding column holds in SQLite (a BLOB). It is plain bytes
+    to sqlite3. To Postgres (pg_compat) it is a pgvector `vector`: written as
+    '[x,y,...]', and a `vector` column read back comes as EmbeddingBytes, so every
+    np.frombuffer reader works on either backend."""
+    __slots__ = ()
+
+
 def is_pg() -> bool:
     return backend() == "postgres"
 

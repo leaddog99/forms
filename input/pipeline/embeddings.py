@@ -235,20 +235,12 @@ def compose_recipe_text(recipe: dict, *, max_ingredients: int = 8) -> str:
 
 
 def vec_to_bytes(v: np.ndarray) -> bytes:
-    """Serialize a float32 vector to bytes for BLOB storage."""
+    """Serialize a float32 vector for an embedding column: a BLOB in SQLite, a
+    pgvector `vector` in Postgres. EmbeddingBytes is plain bytes to sqlite3 and
+    tells pg_compat to send it as a vector. The one way embeddings are written."""
+    from input.pipeline.db import EmbeddingBytes
     arr = np.asarray(v, dtype="float32")
-    return arr.tobytes()
-
-
-def vec_to_pg(v) -> Optional[str]:
-    """A vector (array, list or the float32 BLOB bytes) as pgvector's text form
-    '[x,y,...]', for a `%s::vector` parameter on Postgres. repr() of a float32
-    widened to float round-trips exactly. None / empty → None."""
-    if v is None or (isinstance(v, (bytes, bytearray, memoryview)) and not v):
-        return None
-    if isinstance(v, (bytes, bytearray, memoryview)):
-        v = np.frombuffer(bytes(v), dtype="float32")
-    return "[" + ",".join(repr(float(x)) for x in np.asarray(v, dtype="float32")) + "]"
+    return EmbeddingBytes(arr.tobytes())
 
 
 def bytes_to_vec(b: Optional[bytes]) -> Optional[np.ndarray]:

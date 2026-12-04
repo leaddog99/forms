@@ -13671,9 +13671,6 @@ def create_ws_category_endpoint(payload: dict = Body(...)):
         print(f"[ERROR] create ws-category embed: {e}")
         raise HTTPException(status_code=503, detail="Embedding is unavailable right now.") from e
     with _db() as conn:
-        if db_lib.is_pg():
-            from input.pipeline.embeddings import vec_to_pg
-            emb = vec_to_pg(emb)
         cur = conn.execute(db_lib.sql(
             "INSERT INTO ws_categories (headline, section, subcategory, leaf, ws_path, url, "
             "description, products_sample, embedding, source, created_at) "
@@ -14756,10 +14753,10 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     # The WHERE below restates idx_<table>_hotlist's partial predicate verbatim
     # - that is what lets the planner use the index.
     extra_where = ""
-    hot_sql = ""
+    hot_select = ""
     if sort == "hotlist":
-        hot_sql = (
-            f"CREATE TEMP TABLE hot_ids AS SELECT id FROM ("
+        hot_select = (
+            f"SELECT id FROM ("
             f"SELECT id, ROW_NUMBER() OVER (PARTITION BY source_host "
             f"ORDER BY traffic_pct DESC, traffic DESC) rn "
             f"FROM {table} WHERE user_id = {int(user_id)} "
@@ -14780,13 +14777,12 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                     ctes["q_match"] = _pg_text_match_cte(conn, user_id, q)
                 else:
                     _materialise_text_match(conn, user_id, q)
-            if hot_sql:
+            if hot_select:
                 if pg:
-                    ctes["hot_ids"] = (hot_sql.replace("CREATE TEMP TABLE hot_ids AS ", "hot_ids AS (", 1)
-                                       + ")", [])
+                    ctes["hot_ids"] = (f"hot_ids AS ({hot_select})", [])
                 else:
                     conn.execute("DROP TABLE IF EXISTS temp.hot_ids")
-                    conn.execute(hot_sql)
+                    conn.execute(f"CREATE TEMP TABLE hot_ids AS {hot_select}")
 
             def _w(sql: str, params: list) -> tuple[str, list]:
                 if not pg:
@@ -14836,7 +14832,7 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                 page_sql = (
                     f"SELECT {table}.id, recipe_id, user_id, data, source_changed_at, "
                     f"created_at, updated_at, qm.qm_rel, qm.qm_tier, source_class FROM {table} "
-                    f"JOIN (SELECT id AS qm_id, rel AS qm_rel, tier AS qm_tier FROM temp.q_match) qm "
+                    f"JOIN (SELECT id AS qm_id, rel AS qm_rel, tier AS qm_tier FROM q_match) qm "
                     f"  ON qm.qm_id = {table}.id "
                     f"WHERE {where} ORDER BY {qm_order} LIMIT ? OFFSET ?")
             else:

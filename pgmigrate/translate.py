@@ -297,6 +297,17 @@ def index_sql(ix: Index) -> str:
     return s
 
 
+# KNN search settings, stored on the database so every connection has them
+# (vector_store.py measured them: recall@10 1.000 vs the exact scan at ~1 ms).
+# ef_search 100 (default 40) widens the candidate list; strict_order keeps
+# scanning past a WHERE filter until k rows come back, in true distance order.
+HNSW_DB_SETTINGS_SQL = """DO $$ BEGIN
+  PERFORM '[1]'::vector;   -- loads pgvector so its hnsw.* parameters exist in this session
+  EXECUTE format('ALTER DATABASE %I SET hnsw.ef_search = 100', current_database());
+  EXECUTE format('ALTER DATABASE %I SET hnsw.iterative_scan = strict_order', current_database());
+END $$"""
+
+
 def hnsw_sql(table: str) -> str:
     return (f"CREATE INDEX IF NOT EXISTS {table}_embedding_hnsw ON {q(table)} "
             f"USING hnsw (embedding vector_cosine_ops)")
@@ -348,6 +359,7 @@ def build_plan(schema: Schema, *, vector_ok: bool) -> Plan:
         for t in HNSW_TABLES:
             if t in schema.tables:
                 plan.post_load.append(hnsw_sql(t))
+        plan.post_load.append(HNSW_DB_SETTINGS_SQL)
     else:
         plan.warnings.append("pgvector not available: embeddings land as real[] and no HNSW index is built")
     return plan

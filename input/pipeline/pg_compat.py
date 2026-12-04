@@ -163,7 +163,45 @@ class _NumericLoader(Loader):
         return float(s)
 
 
+class _EmbeddingDumper(Dumper):
+    """db.EmbeddingBytes (packed float32) -> pgvector text '[x,y,...]', sent untyped
+    so the server reads it as the `vector` the column or operator wants. repr() of
+    a float32 widened to float round-trips exactly."""
+    oid = 0
+    format = Format.TEXT
+
+    def dump(self, obj: Any) -> bytes:
+        import numpy as np
+        arr = np.frombuffer(bytes(obj), dtype="float32")
+        return ("[" + ",".join(repr(float(x)) for x in arr) + "]").encode()
+
+
+class _VectorLoader(Loader):
+    """pgvector `vector` -> db.EmbeddingBytes (packed float32), what a SQLite
+    embedding BLOB read returns, so np.frombuffer readers work unchanged."""
+
+    def load(self, data) -> Any:
+        import numpy as np
+        from input.pipeline.db import EmbeddingBytes
+        s = bytes(data).decode()
+        arr = np.array(s[1:-1].split(","), dtype="float32") if len(s) > 2 else np.zeros(0, "float32")
+        return EmbeddingBytes(arr.tobytes())
+
+
+_vector_oid: dict[str, Optional[int]] = {}       # dsn -> oid of pgvector's `vector` (None: not installed)
+
+
 def _configure(conn: psycopg.Connection) -> None:
+    from psycopg.types import TypeInfo
+    from input.pipeline.db import EmbeddingBytes
+    conn.adapters.register_dumper(EmbeddingBytes, _EmbeddingDumper)
+    dsn = conn.info.dsn
+    if dsn not in _vector_oid:
+        info = TypeInfo.fetch(conn, "vector")
+        _vector_oid[dsn] = info.oid if info else None
+        conn.rollback()                    # TypeInfo.fetch may open a transaction
+    if _vector_oid[dsn]:
+        conn.adapters.register_loader(_vector_oid[dsn], _VectorLoader)
     conn.adapters.register_loader("numeric", _NumericLoader)
     conn.adapters.register_loader("jsonb", TextLoader)
     conn.adapters.register_loader("json", TextLoader)
@@ -564,6 +602,8 @@ class Cursor:
 
 class Connection:
     """sqlite3.Connection's interface over a pooled Postgres connection."""
+
+    is_postgres = True       # code that must differ per engine checks this on the connection
 
     def __init__(self, dsn: str, isolation_level: Optional[str] = ""):
         self._dsn = dsn

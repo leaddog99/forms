@@ -27,6 +27,23 @@ Vec0 quirks worth knowing:
   - The extension must be loaded on EVERY connection that touches
     vec0 tables. sqlite3.Connection.enable_load_extension(True) is
     required before sqlite_vec.load().
+
+POSTGRES (DB_BACKEND=postgres, a pg_compat connection: `conn.is_postgres`).
+The vec0 tables dissolve: each vector lives in its base row's `embedding
+vector(1536)` column, written by the caller through embeddings.vec_to_bytes,
+with the HNSW (cosine) index pgmigrate builds on dishes, master_recipes and
+products. So upsert / delete / rebuild / prune / ensure have nothing to do (the
+row IS the index entry; deleting the row deletes it), and the find_* helpers
+query the base tables:
+  - distance is still L2 (`<->`), what every caller's thresholds were tuned on;
+  - dishes (883) and products (396) are searched EXACTLY, ordered by L2, as vec0
+    did (dish matching gates on these distances; a few hundred rows is ~1 ms);
+  - master_recipes (20k) orders by cosine (`<=>`) so the HNSW index serves it.
+    The vectors are unit length (norms within 0.0006 of 1), where cosine and L2
+    rank alike. Measured 2026-12-04 on 60 random queries: recall@10 1.000 against
+    the exact scan, ~1 ms against ~120 ms, with hnsw.ef_search = 100 and
+    hnsw.iterative_scan = strict_order (set per database by pgmigrate) so a
+    filtered search still returns k rows, in true order.
 """
 from __future__ import annotations
 
@@ -40,10 +57,23 @@ import sqlite_vec
 EMBED_DIM = 1536  # text-embedding-3-small
 
 
+def _is_pg(conn) -> bool:
+    return bool(getattr(conn, "is_postgres", False))
+
+
+def _pg_count(conn, table: str) -> int:
+    """Postgres: what a rebuild would have written — every row with a vector,
+    all of which the HNSW index already covers."""
+    from input.pipeline.pg_compat import Native
+    return conn.execute(Native(f"SELECT count(*) FROM {table} WHERE embedding IS NOT NULL")).fetchone()[0]
+
+
 def enable_vec(conn: sqlite3.Connection) -> None:
     """Load sqlite-vec onto a connection. Idempotent — safe to call
     multiple times (sqlite3 short-circuits double-loads of the same
-    extension)."""
+    extension). Postgres: nothing to load (pgvector is in the database)."""
+    if _is_pg(conn):
+        return
     conn.enable_load_extension(True)
     sqlite_vec.load(conn)
     conn.enable_load_extension(False)
@@ -64,6 +94,8 @@ def ensure_vec_tables(conn: sqlite3.Connection) -> None:
     JOINs against dishes obvious — vec0 supports text columns
     alongside the embedding for filter + projection.
     """
+    if _is_pg(conn):
+        return                   # HNSW indexes on the base tables (pgmigrate)
     enable_vec(conn)
     # dishes_vec: keyed by dish name (lowercase-canonical for stable
     # lookups). embedding float[1536] is the OpenAI vector.
@@ -106,6 +138,8 @@ def ensure_vec_triggers(conn: sqlite3.Connection) -> None:
     All app delete paths load the extension; ensure_vec_tables runs at
     startup with it loaded.
     """
+    if _is_pg(conn):
+        return                   # a deleted row takes its vector with it
     conn.execute(
         """
         CREATE TRIGGER IF NOT EXISTS trg_master_vec_cleanup
@@ -132,6 +166,8 @@ def prune_orphaned_master_vectors(conn: sqlite3.Connection) -> int:
     master_recipes. The AFTER DELETE trigger prevents NEW orphans; this
     is the one-shot / safety-net sweep that cleans pre-trigger debris.
     Returns the number of vectors pruned."""
+    if _is_pg(conn):
+        return 0                 # no separate index table to orphan
     enable_vec(conn)
     cur = conn.execute(
         "DELETE FROM recipes_master_vec "
@@ -153,6 +189,8 @@ def rebuild_master_vec_from_blobs(conn: sqlite3.Connection) -> int:
     rebuild. Rows with a NULL embedding BLOB are skipped (no vector to
     index yet)."""
     import json as _json
+    if _is_pg(conn):
+        return _pg_count(conn, "master_recipes")
     enable_vec(conn)
     conn.execute("DELETE FROM recipes_master_vec")
     rows = conn.execute(
@@ -184,10 +222,13 @@ def rebuild_master_vec_from_blobs(conn: sqlite3.Connection) -> int:
 def upsert_dish_vector(conn: sqlite3.Connection, name: str,
                        embedding: np.ndarray) -> None:
     """Replace the vec0 row for a dish. Uses DELETE + INSERT because
-    vec0 doesn't support ON CONFLICT. Idempotent."""
+    vec0 doesn't support ON CONFLICT. Idempotent. Postgres: the caller has
+    written dishes.embedding, which is the index entry."""
     arr = np.asarray(embedding, dtype="float32")
     if arr.size != EMBED_DIM:
         raise ValueError(f"embedding wrong dim: {arr.size} != {EMBED_DIM}")
+    if _is_pg(conn):
+        return
     conn.execute("DELETE FROM dishes_vec WHERE name = ?", (name,))
     conn.execute("INSERT INTO dishes_vec(name, embedding) VALUES (?, ?)",
                  (name, arr.tobytes()))
@@ -196,6 +237,8 @@ def upsert_dish_vector(conn: sqlite3.Connection, name: str,
 
 def delete_dish_vector(conn: sqlite3.Connection, name: str) -> None:
     """Drop a dish's vec0 row when the dish itself is deleted."""
+    if _is_pg(conn):
+        return
     conn.execute("DELETE FROM dishes_vec WHERE name = ?", (name,))
     conn.commit()
 
@@ -219,6 +262,35 @@ def find_similar_dishes(conn: sqlite3.Connection, query_vec: np.ndarray,
     text-embedding-3-small returns L2-normalized vectors, so L2
     order matches cosine order — smaller distance = more similar.
     """
+    if _is_pg(conn):
+        from input.pipeline.db import EmbeddingBytes
+        from input.pipeline.pg_compat import Native
+        # Exact L2 (no index): 883 rows, and dish matching gates on the distance.
+        rows = conn.execute(Native(
+            "SELECT name, embedding <-> %(q)s::vector AS distance, last_ou_fit FROM dishes "
+            "WHERE embedding IS NOT NULL" + (" AND chapter = %(ch)s" if chapter else "") +
+            " ORDER BY distance LIMIT %(k)s"),
+            {"q": EmbeddingBytes(np.asarray(query_vec, dtype="float32").tobytes()),
+             "ch": chapter, "k": int(k)}).fetchall()
+    else:
+        rows = _find_similar_dishes_sqlite(conn, query_vec, k=k, chapter=chapter)
+
+    import json as _json
+    out: list[dict] = []
+    for name, dist, ou_json in rows:
+        try:
+            fit = _json.loads(ou_json) if ou_json else None
+        except Exception:
+            fit = None
+        out.append({
+            "name": name,
+            "distance": float(dist),
+            "ou_fit": fit,
+        })
+    return out
+
+
+def _find_similar_dishes_sqlite(conn, query_vec, *, k: int, chapter: Optional[str]) -> list:
     arr = np.asarray(query_vec, dtype="float32").tobytes()
 
     if chapter:
@@ -241,21 +313,7 @@ def find_similar_dishes(conn: sqlite3.Connection, query_vec: np.ndarray,
         """
         params = (arr, k)
 
-    rows = conn.execute(sql, params).fetchall()
-
-    import json as _json
-    out: list[dict] = []
-    for name, dist, ou_json in rows:
-        try:
-            fit = _json.loads(ou_json) if ou_json else None
-        except Exception:
-            fit = None
-        out.append({
-            "name": name,
-            "distance": float(dist),
-            "ou_fit": fit,
-        })
-    return out
+    return conn.execute(sql, params).fetchall()
 
 
 def rebuild_dishes_vec_from_blobs(conn: sqlite3.Connection) -> int:
@@ -275,6 +333,8 @@ def rebuild_dishes_vec_from_blobs(conn: sqlite3.Connection) -> int:
     dishes_vec carries no aux columns (name + embedding only), so unlike the
     master/product rebuilds there is no row JSON to decode.
     """
+    if _is_pg(conn):
+        return _pg_count(conn, "dishes")
     enable_vec(conn)
     conn.execute("DELETE FROM dishes_vec")
     rows = conn.execute(
@@ -303,10 +363,14 @@ def upsert_recipe_vector(conn: sqlite3.Connection, recipe_id: int,
     integer PK from master_recipes.id. chapter + dish are aux columns
     used to pre-filter KNN queries (sidebar-style "more like this"
     recommender, scope = same chapter, exclude same dish).
+    Postgres: the caller has written master_recipes.embedding, and chapter and
+    dish are read from the row itself, so there is nothing to store.
     """
     arr = np.asarray(embedding, dtype="float32")
     if arr.size != EMBED_DIM:
         raise ValueError(f"embedding wrong dim: {arr.size} != {EMBED_DIM}")
+    if _is_pg(conn):
+        return
     conn.execute("DELETE FROM recipes_master_vec WHERE id = ?", (recipe_id,))
     conn.execute(
         "INSERT INTO recipes_master_vec(id, embedding, chapter, dish) "
@@ -318,6 +382,8 @@ def upsert_recipe_vector(conn: sqlite3.Connection, recipe_id: int,
 
 def delete_recipe_vector(conn: sqlite3.Connection, recipe_id: int) -> None:
     """Drop a master recipe's vec0 row when the row is deleted."""
+    if _is_pg(conn):
+        return
     conn.execute("DELETE FROM recipes_master_vec WHERE id = ?", (recipe_id,))
     conn.commit()
 
@@ -343,7 +409,34 @@ def find_similar_master_recipes(conn: sqlite3.Connection,
 
     Returns [{id, distance, chapter, dish}] in distance-ascending
     order.
+
+    Postgres: the base table, through its HNSW (cosine) index; distance is L2.
+    `dish` is the row's identity dish (assigned or confidently matched, from the
+    generated dish_effective columns). The vec0 aux column it replaces held
+    whichever of _master.dish / _match.dish its last writer stored (the rematch
+    and dish-delete paths wrote _match.dish, the rebuild and the identity
+    backfill _master.dish), so it could disagree with the row.
     """
+    if _is_pg(conn):
+        from input.pipeline.db import EmbeddingBytes
+        from input.pipeline.pg_compat import Native
+        dish_sql = ("CASE WHEN dish_effective_source IN ('assigned','matched') "
+                    "THEN dish_effective END")
+        where = ["embedding IS NOT NULL"]
+        if chapter is not None:
+            where.append("chapter = %(ch)s")
+        if exclude_dish is not None:
+            where.append(f"({dish_sql}) IS DISTINCT FROM %(xd)s")
+        if exclude_id is not None:
+            where.append("id <> %(xid)s")
+        rows = conn.execute(Native(
+            f"SELECT id, embedding <-> %(q)s::vector, chapter, {dish_sql} FROM master_recipes "
+            f"WHERE {' AND '.join(where)} ORDER BY embedding <=> %(q)s::vector LIMIT %(k)s"),
+            {"q": EmbeddingBytes(np.asarray(query_vec, dtype="float32").tobytes()),
+             "ch": chapter, "xd": exclude_dish, "xid": exclude_id, "k": int(k)}).fetchall()
+        return [{"id": r[0], "distance": float(r[1]), "chapter": r[2], "dish": r[3]}
+                for r in rows]
+
     arr = np.asarray(query_vec, dtype="float32").tobytes()
 
     # Build the pre-filter subselect on the same table so we can
@@ -400,6 +493,8 @@ def ensure_product_vec_tables(conn: sqlite3.Connection) -> None:
     `products` table exists (catalog_store.ensure_product_tables). The trigger body
     deletes from products_vec, so any connection deleting from `products` must have
     sqlite-vec loaded (enable_vec) — same contract as dishes/master (project_vec_delete_triggers)."""
+    if _is_pg(conn):
+        return
     enable_vec(conn)
     conn.execute(f"""
         CREATE VIRTUAL TABLE IF NOT EXISTS products_vec USING vec0(
@@ -426,10 +521,13 @@ def upsert_product_vector(conn: sqlite3.Connection, product_id: str,
                           embedding: np.ndarray, *,
                           product_class: Optional[str] = None,
                           category: Optional[str] = None) -> None:
-    """Replace the vec0 row for a product (DELETE + INSERT; vec0 has no upsert)."""
+    """Replace the vec0 row for a product (DELETE + INSERT; vec0 has no upsert).
+    Postgres: the caller has written products.embedding."""
     arr = np.asarray(embedding, dtype="float32")
     if arr.size != EMBED_DIM:
         raise ValueError(f"embedding wrong dim: {arr.size} != {EMBED_DIM}")
+    if _is_pg(conn):
+        return
     conn.execute("DELETE FROM products_vec WHERE product_id = ?", (product_id,))
     conn.execute(
         "INSERT INTO products_vec(product_id, embedding, product_class, category) "
@@ -442,6 +540,8 @@ def upsert_product_vector(conn: sqlite3.Connection, product_id: str,
 def delete_product_vector(conn: sqlite3.Connection, product_id: str) -> None:
     """Drop a product's vec0 row (the trigger covers base-table deletes; this is the
     explicit path)."""
+    if _is_pg(conn):
+        return
     conn.execute("DELETE FROM products_vec WHERE product_id = ?", (product_id,))
     conn.commit()
 
@@ -453,7 +553,25 @@ def find_similar_products(conn: sqlite3.Connection, query_vec: np.ndarray, *,
                           exclude_id: Optional[str] = None) -> list[dict]:
     """KNN over products_vec. Returns [{product_id, distance, product_class, category}]
     distance-ascending. Optional pre-filters (class/category/exclude self) push into
-    vec0 via an `product_id IN (subselect)` clause — same trick as find_similar_dishes."""
+    vec0 via an `product_id IN (subselect)` clause — same trick as find_similar_dishes.
+    Postgres: exact L2 over the products table (396 rows)."""
+    if _is_pg(conn):
+        from input.pipeline.db import EmbeddingBytes
+        from input.pipeline.pg_compat import Native
+        where = ["embedding IS NOT NULL"]
+        if product_class is not None:
+            where.append("product_class = %(pc)s")
+        if category is not None:
+            where.append("category = %(cat)s")
+        if exclude_id is not None:
+            where.append("product_id <> %(xid)s")
+        rows = conn.execute(Native(
+            f"SELECT product_id, embedding <-> %(q)s::vector AS distance, product_class, category "
+            f"FROM products WHERE {' AND '.join(where)} ORDER BY distance LIMIT %(k)s"),
+            {"q": EmbeddingBytes(np.asarray(query_vec, dtype="float32").tobytes()),
+             "pc": product_class, "cat": category, "xid": exclude_id, "k": int(k)}).fetchall()
+        return [{"product_id": r[0], "distance": float(r[1]),
+                 "product_class": r[2], "category": r[3]} for r in rows]
     arr = np.asarray(query_vec, dtype="float32").tobytes()
     sub_clauses: list[str] = []
     sub_params: list = []
@@ -494,6 +612,8 @@ def rebuild_products_vec_from_blobs(conn: sqlite3.Connection) -> int:
     free, API-less regeneration path (mirrors rebuild_master_vec_from_blobs). Clears
     first (drops orphans too). Returns vectors written."""
     import json as _json
+    if _is_pg(conn):
+        return _pg_count(conn, "products")
     enable_vec(conn)
     conn.execute("DELETE FROM products_vec")
     rows = conn.execute(

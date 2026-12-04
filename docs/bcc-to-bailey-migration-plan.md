@@ -376,6 +376,21 @@ plain Postgres and `pg_compat.translate` is deleted. Concretely:
   "with"); relevance order differs and needs a curator look. Postgres has four weights
   for six fields, so `name:` also finds the dish and `author:` also the site.
 
+**vector_store.py ported (2026-12-04).** The vec0 side tables dissolve: each vector is
+its row's `embedding vector(1536)`, so upsert / delete / rebuild / prune have nothing to
+do (the row is the index entry) and can no longer drift from it. Embeddings still go
+through `embeddings.vec_to_bytes`, which now returns `db.EmbeddingBytes`: plain bytes to
+SQLite, a pgvector value to pg_compat, and a `vector` column reads back as the same
+float32 bytes, so the dozen writers and the `np.frombuffer` readers need no edit.
+Dishes and products are searched exactly (L2, as vec0); master recipes through HNSW
+(cosine order, L2 reported; vectors are unit length), with `hnsw.ef_search = 100` and
+`hnsw.iterative_scan = strict_order` set on the database by pgmigrate. Measured against
+sqlite-vec on the same data: same neighbours on every dish query, same sets on all 40
+master queries (2 near-ties swap), master KNN 2-8 ms vs 170 ms; `dish_match.build_match`
+identical on 198/200 recipes (2 differ in a distance's 4th decimal). Found on the way: 30
+products' JSON (and their old vec0 rows) still carry a pre-rename class ("Meatloaf
+Pans"); the `product_class` column has the current one, and Postgres filters on it.
+
 **Indexes and server tuning (curator asked, 2026-12-04: "do we have optimized indexes on
 the postgres tables").** Not yet. The 204 indexes are SQLite's, carried one for one, plus
 GIN (fts), HNSW (vectors) and the generated-column ones. Audit: no exact duplicates, no

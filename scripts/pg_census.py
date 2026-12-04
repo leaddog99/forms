@@ -8,8 +8,10 @@ grouped by reason, with file:line. This is the hand-port worklist of the hybrid 
 statements is seen in pieces, so the runtime refusals in DB_BACKEND=postgres remain
 the final word.
 
-Sites written as db.sql(sqlite_text, pg_text), and functions that start with
-`if db.is_pg(): return ...` (SQLite-only code such as init_db), count as ported.
+Ported, so not checked: db.sql(sqlite_text, pg_text) pairs and Native(...) SQL;
+the else side of `if pg:` / `if db.is_pg():`; whatever follows a top-level
+`if <is_pg test>: ... return` guard in a function (init_db, vector_store); and
+helpers named *_sqlite.
 
 Usage:  python scripts/pg_census.py [--files] [--reason SUBSTRING] [--paths PREFIX ...]
 """
@@ -56,17 +58,37 @@ def _is_dual_call(node: ast.AST) -> bool:
     return (isinstance(f, ast.Attribute) and f.attr == "sql") or (isinstance(f, ast.Name) and f.id == "sql")
 
 
-def _sqlite_only(fn: ast.AST) -> bool:
-    """A function whose first statement (after a docstring) is
-    `if <x>.is_pg(): return ...` runs only on SQLite (e.g. init_db)."""
+def _is_pg_test(t: ast.AST) -> bool:
+    """`pg`, `db.is_pg()`, `is_pg()`, `_is_pg(conn)`: a test that means Postgres."""
+    if isinstance(t, ast.Name):
+        return t.id == "pg"
+    if isinstance(t, ast.Call):
+        f = t.func
+        return ((isinstance(f, ast.Attribute) and f.attr in ("is_pg", "_is_pg"))
+                or (isinstance(f, ast.Name) and f.id in ("is_pg", "_is_pg")))
+    return False
+
+
+def _sqlite_tail(fn: ast.AST) -> list:
+    """The statements of a function that run only on SQLite: everything after a
+    top-level `if <postgres test>: ... return` guard (init_db, the vector_store
+    helpers), or the whole body of a helper named *_sqlite."""
     body = list(getattr(fn, "body", []))
-    if body and isinstance(body[0], ast.Expr) and isinstance(getattr(body[0], "value", None), ast.Constant):
-        body = body[1:]
-    if not body or not isinstance(body[0], ast.If):
+    if getattr(fn, "name", "").endswith("_sqlite"):
+        return body
+    for i, st in enumerate(body):
+        if (isinstance(st, ast.If) and _is_pg_test(st.test) and st.body
+                and isinstance(st.body[-1], ast.Return) and not st.orelse):
+            return body[i + 1:]
+    return []
+
+
+def _is_native_call(node: ast.AST) -> bool:
+    """pg_compat.Native(...): SQL already written for Postgres."""
+    if not isinstance(node, ast.Call):
         return False
-    t = body[0].test
-    return (isinstance(t, ast.Call) and isinstance(t.func, ast.Attribute) and t.func.attr == "is_pg"
-            and bool(body[0].body) and isinstance(body[0].body[0], ast.Return))
+    f = node.func
+    return (isinstance(f, ast.Name) and f.id == "Native") or (isinstance(f, ast.Attribute) and f.attr == "Native")
 
 
 def sql_strings(path: Path):
@@ -78,15 +100,19 @@ def sql_strings(path: Path):
         return
     seen_inner = set()
     kind_of: dict[int, str] = {}
+    for node in ast.walk(tree):         # docstrings are prose, even one starting "Create ..."
+        if isinstance(node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = getattr(node, "body", [])
+            if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+                seen_inner.add(id(body[0].value))
     for node in ast.walk(tree):
         if isinstance(node, ast.JoinedStr):
             for v in node.values:
                 seen_inner.add(id(v))
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            if _sqlite_only(node):
-                for sub in ast.walk(node):
+            for st in _sqlite_tail(node):
+                for sub in ast.walk(st):
                     kind_of.setdefault(id(sub), "ported")
-                continue
             # db.sql(a, b) where a / b are local names: the literals assigned to them
             pair_names: dict[str, str] = {}
             for sub in ast.walk(node):
@@ -100,10 +126,7 @@ def sql_strings(path: Path):
                     for v in ast.walk(sub.value):
                         kind_of.setdefault(id(v), pair_names[sub.targets[0].id])
         # `if pg:` / `if db.is_pg():` ... `else:` - the else side is SQLite-only
-        if isinstance(node, ast.If) and node.orelse and (
-                (isinstance(node.test, ast.Name) and node.test.id == "pg")
-                or (isinstance(node.test, ast.Call) and isinstance(node.test.func, ast.Attribute)
-                    and node.test.func.attr == "is_pg")):
+        if isinstance(node, ast.If) and node.orelse and _is_pg_test(node.test):
             for stmt in node.orelse:
                 for sub in ast.walk(stmt):
                     kind_of.setdefault(id(sub), "ported")
@@ -111,6 +134,10 @@ def sql_strings(path: Path):
             for arg, k in zip(node.args, ("ported", "native")):
                 for v in ast.walk(arg):
                     kind_of[id(v)] = k
+        if _is_native_call(node):
+            for arg in node.args:
+                for v in ast.walk(arg):
+                    kind_of[id(v)] = "native"
     for node in ast.walk(tree):
         if id(node) in seen_inner:
             continue

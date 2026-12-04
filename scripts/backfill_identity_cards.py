@@ -34,14 +34,13 @@ if str(PROJECT_ROOT) not in sys.path:
 from dotenv import load_dotenv  # noqa: E402
 load_dotenv()
 
-import numpy as np  # noqa: E402
 
 from extract.identity_card import (  # noqa: E402
     generate_identity_card_for_recipe,
     generate_identity_card_for_dish,
 )
 from input.pipeline.embeddings import (  # noqa: E402
-    compose_recipe_text, compose_dish_text, embed_text,
+    compose_recipe_text, compose_dish_text, embed_text, vec_to_bytes,
 )
 from input.pipeline import vector_store  # noqa: E402
 from input.pipeline import dishes as dishes_lib  # noqa: E402
@@ -88,7 +87,7 @@ def _process_dishes(conn: sqlite3.Connection, *,
                 "embedding_text = ?, embedding_updated_at = "
                 "strftime('%Y-%m-%dT%H:%M:%SZ','now'), updated_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') "
                 "WHERE name = ?",
-                (json.dumps(card), vec.astype(np.float32).tobytes(),
+                (json.dumps(card), vec_to_bytes(vec),
                  text, name),
             )
             vector_store.upsert_dish_vector(conn, name, vec)
