@@ -20,6 +20,12 @@ from typing import Optional
 
 from input.pipeline.embeddings import embed_text, bytes_to_vec, cosine
 
+
+def _utc_stamp() -> str:
+    """strftime('%Y-%m-%dT%H:%M:%SZ','now'), made in Python so it reads the same on both engines."""
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
 # Embedding fallback floor (used only when the LLM is unavailable).
 MATCH_MIN_COSINE = 0.28
 _CLASSIFY_MODEL = "claude-haiku-4-5"
@@ -169,9 +175,11 @@ def _resolve_terms(term_keys: list, conn: sqlite3.Connection, cats: list) -> dic
                     res = {"ws_category_id": None, "ws_path": None, "method": "none"}
             resolved[key] = res
             conn.execute(
-                "INSERT OR REPLACE INTO tool_term_map (term, ws_category_id, ws_path, method, updated_at) "
-                "VALUES (?,?,?,?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
-                (key, res["ws_category_id"], res["ws_path"], res["method"]))
+                "INSERT INTO tool_term_map (term, ws_category_id, ws_path, method, updated_at) "
+                "VALUES (?,?,?,?,?) ON CONFLICT (term) DO UPDATE SET "
+                "ws_category_id = excluded.ws_category_id, ws_path = excluded.ws_path, "
+                "method = excluded.method, updated_at = excluded.updated_at",
+                (key, res["ws_category_id"], res["ws_path"], res["method"], _utc_stamp()))
         conn.commit()
     return resolved
 
@@ -365,9 +373,11 @@ def _resolve_terms_classes(term_keys: list, conn: sqlite3.Connection, classes: l
                     res = {"class_name": None, "method": "none"}
             resolved[key] = res
             conn.execute(
-                "INSERT OR REPLACE INTO tool_class_map (term, class_name, method, taxonomy_sig, "
-                "updated_at) VALUES (?,?,?,?, strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
-                (key, res["class_name"], res["method"], sig))
+                "INSERT INTO tool_class_map (term, class_name, method, taxonomy_sig, "
+                "updated_at) VALUES (?,?,?,?,?) ON CONFLICT (term) DO UPDATE SET "
+                "class_name = excluded.class_name, method = excluded.method, "
+                "taxonomy_sig = excluded.taxonomy_sig, updated_at = excluded.updated_at",
+                (key, res["class_name"], res["method"], sig, _utc_stamp()))
         conn.commit()
     return resolved
 

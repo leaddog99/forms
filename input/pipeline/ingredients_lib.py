@@ -103,9 +103,11 @@ def _seed_from_file(conn: sqlite3.Connection) -> int:
         typed[canon] = "canonical"  # identity row
         for s, atype in typed.items():
             conn.execute(
-                "INSERT OR REPLACE INTO ingredient_synonyms "
+                "INSERT INTO ingredient_synonyms "
                 "(synonym, canonical, alias_type, category, note, created_at, updated_at) "
-                "VALUES (?,?,?,?,?,?,?)",
+                "VALUES (?,?,?,?,?,?,?) ON CONFLICT (synonym) DO UPDATE SET canonical = excluded.canonical, "
+                "alias_type = excluded.alias_type, category = excluded.category, note = excluded.note, "
+                "created_at = excluded.created_at, updated_at = excluded.updated_at",
                 (s, canon, atype, g.get("category"), g.get("note"), now, now),
             )
             n += 1
@@ -179,9 +181,12 @@ def upsert_group(conn: sqlite3.Connection, canonical: str, synonyms: list,
     typed[canon] = "canonical"
     for s, atype in typed.items():
         conn.execute(
-            "INSERT OR REPLACE INTO ingredient_synonyms "
+            "INSERT INTO ingredient_synonyms "
             "(synonym, canonical, alias_type, category, note, created_at, updated_at) "
-            "VALUES (?,?,?,?,?,?,?)", (s, canon, atype, category, note, now, now))
+            "VALUES (?,?,?,?,?,?,?) ON CONFLICT (synonym) DO UPDATE SET canonical = excluded.canonical, "
+            "alias_type = excluded.alias_type, category = excluded.category, note = excluded.note, "
+            "created_at = excluded.created_at, updated_at = excluded.updated_at",
+            (s, canon, atype, category, note, now, now))
     conn.commit()
     invalidate()
     return {"canonical": canon,

@@ -187,10 +187,15 @@ def _numbers(d: dict, kept: int) -> list[str]:
 
 def recipes_for_dish(conn: sqlite3.Connection, dish: str) -> list[dict]:
     """The dish's kept web recipes, best first, as the review reads them."""
-    rows = conn.execute(
+    from input.pipeline import db as db_lib
+    rows = conn.execute(db_lib.sql(
         "SELECT url_normalized, data FROM master_recipes "
-        "WHERE json_extract(data, '$._master.dish') = ? AND json_extract(data, '$._master.kind') = 'top' "
-        "ORDER BY CAST(json_extract(data, '$._master.rank') AS INTEGER)", (dish,)).fetchall()
+        "WHERE dish_key = ? AND json_extract(data, '$._master.kind') = 'top' "
+        "ORDER BY CAST(json_extract(data, '$._master.rank') AS INTEGER), id",
+        # master_kind / master_rank: generated on Postgres; NULLS FIRST as SQLite sorts
+        "SELECT url_normalized, data FROM master_recipes "
+        "WHERE dish_key = %s AND master_kind = 'top' "
+        "ORDER BY master_rank NULLS FIRST, id"), (dish,)).fetchall()
     out = []
     kept = len(rows)
     for url, data in rows:

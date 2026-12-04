@@ -30,6 +30,7 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from input.pipeline.db import connect as db_connect
+from input.pipeline import db as db_lib
 
 _DEFAULT_DB = "recipes.db"
 
@@ -54,6 +55,7 @@ EDITABLE_FIELDS = (
 # `_source.capture` by the YouTube ladder (intake/youtube_source.py) and
 # carried through the save (recipe_model.SourceInfo.capture).
 _CAPTURE_CHANNEL = "json_extract(data,'$._source.capture.channel_id')"
+_CAPTURE_CHANNEL_PG = "(data #>> '{_source,capture,channel_id}')"
 
 _YT_ID_RE = re.compile(r"^UC[0-9A-Za-z_-]{22}$")
 
@@ -122,10 +124,13 @@ def _live_counts(conn: sqlite3.Connection, table: str) -> dict:
     """{channel_id: n} for one recipe table. The generated `source_class`
     column is indexed, so the JSON extract runs over the video rows only."""
     try:
-        return dict(conn.execute(
+        return dict(conn.execute(db_lib.sql(
             f"SELECT {_CAPTURE_CHANNEL}, COUNT(*) FROM {table} "
             f"WHERE source_class = 'video' AND {_CAPTURE_CHANNEL} IS NOT NULL "
-            f"GROUP BY 1"))
+            f"GROUP BY 1",
+            f"SELECT {_CAPTURE_CHANNEL_PG}, COUNT(*) FROM {table} "
+            f"WHERE source_class = 'video' AND {_CAPTURE_CHANNEL_PG} IS NOT NULL "
+            f"GROUP BY 1")))
     except sqlite3.OperationalError:
         # A database without the source_class column yet (pre-step-1 copy).
         return dict(conn.execute(
@@ -277,9 +282,11 @@ def recipes_for_channel(conn: sqlite3.Connection, channel_id: str) -> dict:
     result = {"channel_id": cid, "master": {"count": 0, "items": []}, "user": {"count": 0, "items": []}}
     for tbl, bucket in (("master_recipes", "master"), ("recipes", "user")):
         try:
-            rows = conn.execute(
+            rows = conn.execute(db_lib.sql(
                 f"SELECT recipe_id, json_extract(data,'$.name'), json_extract(data,'$._source.capture.rung') "
-                f"FROM {tbl} WHERE {_CAPTURE_CHANNEL} = ?", (cid,)).fetchall()
+                f"FROM {tbl} WHERE {_CAPTURE_CHANNEL} = ?",
+                f"SELECT recipe_id, data #>> '{{name}}', data #>> '{{_source,capture,rung}}' "
+                f"FROM {tbl} WHERE {_CAPTURE_CHANNEL_PG} = %s"), (cid,)).fetchall()
         except sqlite3.OperationalError:
             continue
         items = [{"recipe_id": r[0], "name": r[1] or "(no title)", "rung": r[2]} for r in rows]

@@ -22,6 +22,8 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Optional
 
+from input.pipeline import db as db_lib
+
 KINDS = ("person", "team", "site")      # team = two or more named cooks; site = the publication is the author
 BIO_STATUSES = ("none", "ok", "needs_review", "no_source")
 
@@ -234,13 +236,16 @@ def _credits(chef: dict) -> list[str]:
 
 
 _AUTHOR_SQL = "COALESCE(json_extract(data, '$.author.name'), json_extract(data, '$.author[0].name'))"
+_AUTHOR_PG = "COALESCE(data #>> '{author,name}', data #>> '{author,0,name}')"
 
 
 def credit_counts(conn: sqlite3.Connection) -> dict:
     """{credit_key: recipes} over the whole master library, in one pass. Spellings
     that differ only in case or surrounding space are ADDED together."""
     out: dict = {}
-    for a, n in conn.execute(f"SELECT {_AUTHOR_SQL}, COUNT(*) FROM master_recipes WHERE {_AUTHOR_SQL} IS NOT NULL GROUP BY 1"):
+    for a, n in conn.execute(db_lib.sql(
+            f"SELECT {_AUTHOR_SQL}, COUNT(*) FROM master_recipes WHERE {_AUTHOR_SQL} IS NOT NULL GROUP BY 1",
+            f"SELECT {_AUTHOR_PG}, COUNT(*) FROM master_recipes WHERE {_AUTHOR_PG} IS NOT NULL GROUP BY 1")):
         k = credit_key(a)
         if k:
             out[k] = out.get(k, 0) + n
@@ -253,10 +258,14 @@ def recipes_for_chef(conn: sqlite3.Connection, name: str, limit: int = 200) -> l
     if not chef:
         return []
     keys = {credit_key(s) for s in _credits(chef)}
-    rows = conn.execute(
+    rows = conn.execute(db_lib.sql(
         f"SELECT {_AUTHOR_SQL}, url_normalized, json_extract(data, '$.name'), json_extract(data, '$._master.dish'), "
         f"json_extract(data, '$._master.rank'), json_extract(data, '$._source.originalUrl') FROM master_recipes "
-        f"WHERE {_AUTHOR_SQL} IS NOT NULL")
+        f"WHERE {_AUTHOR_SQL} IS NOT NULL",
+        # master_rank: the integer rank (generated), as json_extract returns it typed
+        f"SELECT {_AUTHOR_PG}, url_normalized, data #>> '{{name}}', dish_key, "
+        f"master_rank, data #>> '{{_source,originalUrl}}' FROM master_recipes "
+        f"WHERE {_AUTHOR_PG} IS NOT NULL"))
     out = [{"url": r[1], "title": r[2], "dish": r[3], "rank": r[4], "source_url": r[5] or r[1]}
            for r in rows if credit_key(r[0]) in keys]
     out.sort(key=lambda d: (d["dish"] is None, str(d["dish"] or "").casefold(), d["rank"] if isinstance(d["rank"], int) else 9999))

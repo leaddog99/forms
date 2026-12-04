@@ -91,9 +91,12 @@ def capture(rows, domain, db_path: Optional[str] = None) -> int:
         with _connect(_resolve_db_path(db_path), timeout=5.0) as conn:
             ensure_table(conn)
             conn.executemany(
-                "INSERT OR REPLACE INTO dish_keywords"
+                "INSERT INTO dish_keywords"
                 "(url_normalized,keyword,url,domain,traffic,traffic_pct,intent,answer_engines,captured_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?)", recs)
+                " VALUES (?,?,?,?,?,?,?,?,?) ON CONFLICT (url_normalized) DO UPDATE SET"
+                " keyword = excluded.keyword, url = excluded.url, domain = excluded.domain,"
+                " traffic = excluded.traffic, traffic_pct = excluded.traffic_pct, intent = excluded.intent,"
+                " answer_engines = excluded.answer_engines, captured_at = excluded.captured_at", recs)
             conn.commit()
         return len(recs)
     except Exception as e:   # capture must never break a harvest

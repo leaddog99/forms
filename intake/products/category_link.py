@@ -70,9 +70,12 @@ def relink_product_classes(conn: sqlite3.Connection, *, only_missing: bool = Fal
             if s > best:
                 best_id, best_path, best = cid, path, s
         conn.execute(
-            "INSERT OR REPLACE INTO product_class_ws_map "
+            "INSERT INTO product_class_ws_map "
             "(product_class, category, ws_category_id, ws_path, score, source, updated_at) "
-            "VALUES (?,?,?,?,?, 'auto', ?)",
+            "VALUES (?,?,?,?,?, 'auto', ?) "
+            "ON CONFLICT (product_class) DO UPDATE SET category = excluded.category, "
+            "ws_category_id = excluded.ws_category_id, ws_path = excluded.ws_path, score = excluded.score, "
+            "source = excluded.source, updated_at = excluded.updated_at",
             (pc, cat, best_id, best_path, round(float(best), 4), now))
         mapped += 1
     conn.commit()
@@ -88,9 +91,12 @@ def set_manual_map(conn: sqlite3.Connection, product_class: str, ws_category_id:
     cat = conn.execute(
         "SELECT category FROM products WHERE product_class = ? LIMIT 1", (product_class,)).fetchone()
     conn.execute(
-        "INSERT OR REPLACE INTO product_class_ws_map "
+        "INSERT INTO product_class_ws_map "
         "(product_class, category, ws_category_id, ws_path, score, source, updated_at) "
-        "VALUES (?,?,?,?, NULL, 'manual', ?)",
+        "VALUES (?,?,?,?, NULL, 'manual', ?) "
+        "ON CONFLICT (product_class) DO UPDATE SET category = excluded.category, "
+        "ws_category_id = excluded.ws_category_id, ws_path = excluded.ws_path, score = excluded.score, "
+        "source = excluded.source, updated_at = excluded.updated_at",
         (product_class, (cat[0] if cat else None), ws_category_id, row[0],
          datetime.now(timezone.utc).isoformat()))
     conn.commit()

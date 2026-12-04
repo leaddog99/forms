@@ -245,8 +245,10 @@ def _migrate_to_stores(conn: sqlite3.Connection) -> None:
             (slug, p.get("display_name") or "", p.get("merchant") or slug, platform,
              p.get("contact") or "", "", p.get("created_at") or now, now))
         for h in hosts_by_prog.get(slug, []):
-            conn.execute("INSERT OR REPLACE INTO affiliate_store_hosts(host, store, kind, "
-                         "created_at) VALUES(?,?,?,?)",
+            conn.execute("INSERT INTO affiliate_store_hosts(host, store, kind, "
+                         "created_at) VALUES(?,?,?,?) "
+                         "ON CONFLICT (host) DO UPDATE SET store = excluded.store, kind = excluded.kind, "
+                         "created_at = excluded.created_at",
                          (h["host"], slug, h.get("kind") or "merchant",
                           h.get("created_at") or now))
         has_creds = any((p.get(k) or "").strip() for k in
@@ -675,8 +677,10 @@ def set_hosts(conn: sqlite3.Connection, name: str, hosts) -> int:
     now = _now()
     for host, kind in items:
         # A host belongs to exactly one store; last writer wins, loudly in the editor.
-        conn.execute("INSERT OR REPLACE INTO affiliate_store_hosts(host, store, kind, "
-                     "created_at) VALUES(?,?,?,?)", (host, store, kind, now))
+        conn.execute("INSERT INTO affiliate_store_hosts(host, store, kind, "
+                     "created_at) VALUES(?,?,?,?) ON CONFLICT (host) DO UPDATE SET "
+                     "store = excluded.store, kind = excluded.kind, created_at = excluded.created_at",
+                     (host, store, kind, now))
     conn.commit()
     _invalidate()
     return len(items)

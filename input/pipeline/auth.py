@@ -41,6 +41,12 @@ import sqlite3
 import time
 from typing import Optional, Iterable
 
+
+def _utc_stamp() -> str:
+    """strftime('%Y-%m-%dT%H:%M:%SZ','now'), made in Python so it reads the same on both engines."""
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
 # Self-sufficient secret loading: save_recipe_api.py calls load_dotenv() at
 # import, but `python -m jobs` and the test suite may not, and a silently
 # missing BCC_MASTER_PASSWORD reads as "no master configured". Best-effort so
@@ -342,9 +348,9 @@ def resolve_api_key(conn: sqlite3.Connection, key: Optional[str],
         return None
     try:
         conn.execute(
-            "UPDATE user_api_keys SET last_used_at = strftime('%Y-%m-%dT%H:%M:%SZ','now'), "
+            "UPDATE user_api_keys SET last_used_at = ?, "
             "last_seen_ua = COALESCE(?, last_seen_ua) WHERE id = ?",
-            ((user_agent or "")[:200] or None, match))
+            (_utc_stamp(), (user_agent or "")[:200] or None, match))
         conn.commit()
     except Exception:
         pass                              # never fail a request over telemetry
@@ -496,8 +502,8 @@ def ensure_password_column(conn: sqlite3.Connection) -> None:
 def set_user_password(conn: sqlite3.Connection, user_id: int, password: str) -> bool:
     ensure_password_column(conn)
     cur = conn.execute(
-        "UPDATE users SET password_hash = ?, password_set_at = strftime('%Y-%m-%dT%H:%M:%SZ','now') "
-        "WHERE user_id = ?", (hash_password(password), user_id))
+        "UPDATE users SET password_hash = ?, password_set_at = ? "
+        "WHERE user_id = ?", (hash_password(password), _utc_stamp(), user_id))
     conn.commit()
     return bool(cur.rowcount)
 

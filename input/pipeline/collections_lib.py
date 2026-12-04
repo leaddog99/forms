@@ -139,7 +139,8 @@ def get_collection_top(conn, collection_type, collection_key, limit=50,
     dishes top-recipes list shows winners only; the rest are ranked-but-not-kept."""
     ensure_collection_members_table(conn)
     sel_clause = " AND cm.selected = 1" if selected_only else ""
-    rows = conn.execute(
+    from input.pipeline import db as db_lib
+    rows = conn.execute(db_lib.sql(
         f"""
         SELECT cm.url_normalized, cm.title, cm.da, cm.pa, cm.adjusted_pa,
                cm.rank_score, cm.rank, cm.selected, cm.traffic, cm.traffic_pct, cm.ou,
@@ -160,6 +161,22 @@ def get_collection_top(conn, collection_type, collection_key, limit=50,
         ORDER BY cm.rank IS NULL, cm.rank, cm.pa DESC
         LIMIT ?
         """,
+        # card_image = COALESCE(NULLIF(previewImage,''), image[0]) (generated), so
+        # NULLIF(card_image,'') is the first two NULLIFs above
+        f"""
+        SELECT cm.url_normalized, cm.title, cm.da, cm.pa, cm.adjusted_pa,
+               cm.rank_score, cm.rank, cm.selected, cm.traffic, cm.traffic_pct, cm.ou,
+               m.recipe_id,
+               m.data #>> '{{name}}',
+               m.data #>> '{{_master,exceptionalism,grade}}',
+               COALESCE(NULLIF(m.card_image, ''), NULLIF(cm.image_url, ''))
+        FROM collection_members cm
+        LEFT JOIN master_recipes m
+          ON m.url_normalized = cm.url_normalized AND m.user_id = 0
+        WHERE cm.collection_type = %s AND cm.collection_key = %s{sel_clause}
+        ORDER BY cm.rank IS NULL, cm.rank, cm.pa DESC NULLS LAST
+        LIMIT %s
+        """),
         (collection_type, collection_key, limit),
     ).fetchall()
     cols = ["url", "ledger_title", "da", "pa", "adjusted_pa", "rank_score", "rank",

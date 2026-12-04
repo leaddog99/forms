@@ -320,8 +320,10 @@ def _parse_uncached(conn: sqlite3.Connection, user_id: int, need: dict) -> None:
             print(f"[MENU] parse missing recipe {rid} — skipped")
             continue
         conn.execute(
-            "INSERT OR REPLACE INTO recipe_ingredient_parse(recipe_id, user_id, "
-            "lines_hash, parsed, model, created_at) VALUES(?,?,?,?,?,?)",
+            "INSERT INTO recipe_ingredient_parse(recipe_id, user_id, "
+            "lines_hash, parsed, model, created_at) VALUES(?,?,?,?,?,?) "
+            "ON CONFLICT (recipe_id, user_id) DO UPDATE SET lines_hash = excluded.lines_hash, "
+            "parsed = excluded.parsed, model = excluded.model, created_at = excluded.created_at",
             (rid, user_id, _lines_hash(lines), json.dumps(items), _PARSE_MODEL, now))
     conn.commit()
 

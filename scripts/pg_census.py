@@ -33,7 +33,10 @@ from input.pipeline.pg_compat import UnportedSQL, _pragma, translate  # noqa: E4
 SQL_HEAD = re.compile(r"^\s*(SELECT|INSERT|UPDATE|DELETE|CREATE|ALTER|DROP|PRAGMA|WITH|REPLACE)\b", re.I)
 QUOTED = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|--[^\n]*")
 NAMED_PARAM = re.compile(r"(?<![:\w]):[A-Za-z_]\w*")
-EXCLUDE = re.compile(r"^(tests?/|experiments/|pgmigrate/|intake/tests/|test_|scripts/pg_census\.py)")
+# input/pipeline/pg_compat.py: the translator itself (its rule table and error texts
+# match its own rules). enrich/: the Enrichment API, which keeps its own enrich.db.
+EXCLUDE = re.compile(r"^(tests?/|experiments/|pgmigrate/|intake/tests/|test_|scripts/pg_census\.py"
+                     r"|input/pipeline/pg_compat\.py|enrich/)")
 
 
 def _text(node: ast.AST) -> str | None:

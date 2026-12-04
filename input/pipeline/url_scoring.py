@@ -338,8 +338,10 @@ def _canon_learn(url: str, crawled_url: str) -> None:
         conn = db.connect()
         try:
             conn.execute(
-                "INSERT OR REPLACE INTO moz_domain_canonical "
-                "(domain, use_www, trailing_slash, learned_at) VALUES (?,?,?,?)",
+                "INSERT INTO moz_domain_canonical "
+                "(domain, use_www, trailing_slash, learned_at) VALUES (?,?,?,?) "
+                "ON CONFLICT (domain) DO UPDATE SET use_www = excluded.use_www, "
+                "trailing_slash = excluded.trailing_slash, learned_at = excluded.learned_at",
                 (dom, int(use_www), int(trailing),
                  datetime.now(timezone.utc).isoformat()))
             conn.commit()

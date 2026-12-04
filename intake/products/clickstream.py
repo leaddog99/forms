@@ -207,10 +207,15 @@ def record_click(conn: sqlite3.Connection, click_id: str, params: dict, *,
     elif any(s in ua.lower() for s in _scanners(conn)):
         suppressed = "scanner"
     elif session_id:
+        # The cutoff in created_at's own format (UTC isoformat). It was SQLite's
+        # datetime('now','-30 seconds') = 'YYYY-MM-DD HH:MM:SS', which sorts BELOW
+        # any same-day 'YYYY-MM-DDT...' stamp, so the window was the rest of the day.
+        from datetime import timedelta
+        cutoff = (datetime.now(timezone.utc) - timedelta(seconds=_DEDUPE_SECONDS)).isoformat()
         recent = conn.execute(
             "SELECT 1 FROM affiliate_clicks WHERE session_id = ? AND dest_url = ? "
-            "AND counted = 1 AND created_at > datetime('now', ?) LIMIT 1",
-            (session_id, dest, f"-{_DEDUPE_SECONDS} seconds")).fetchone()
+            "AND counted = 1 AND created_at > ? LIMIT 1",
+            (session_id, dest, cutoff)).fetchone()
         if recent:
             suppressed = "dedupe"
 

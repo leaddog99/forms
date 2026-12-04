@@ -291,12 +291,11 @@ def calibrate(conn, *, persist: bool = True) -> dict:
                           "pa": float(pa), "da": float(da)})
     rows = []
     for url, pa, da in conn.execute(
-        "SELECT url_normalized, "
-        "       json_extract(data,'$._scoring.pageAuthority'), "
-        "       json_extract(data,'$._scoring.domainAuthority') "
+        # page_authority / domain_authority: the generated columns over
+        # _scoring.pageAuthority / domainAuthority, on both engines
+        "SELECT url_normalized, page_authority, domain_authority "
         "FROM master_recipes "
-        "WHERE json_extract(data,'$._scoring.pageAuthority') IS NOT NULL "
-        "  AND json_extract(data,'$._scoring.domainAuthority') IS NOT NULL"
+        "WHERE page_authority IS NOT NULL AND domain_authority IS NOT NULL"
     ):
         # Match on the URL's real host, not the stored apex — see
         # domains_lib.adjustment_for_url for why the apex cannot be trusted.
@@ -400,8 +399,7 @@ def restamp_recipes(conn, tables=("master_recipes", "recipes")) -> dict:
         try:
             rows = conn.execute(
                 f"SELECT id, data FROM {tbl} "
-                f"WHERE json_extract(data,'$._scoring.pageAuthority') IS NOT NULL "
-                f"  AND json_extract(data,'$._scoring.domainAuthority') IS NOT NULL"
+                f"WHERE page_authority IS NOT NULL AND domain_authority IS NOT NULL"
             ).fetchall()
         except Exception:
             continue

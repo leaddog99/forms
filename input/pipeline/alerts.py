@@ -110,8 +110,12 @@ def raise_alert(key: str, title: str, body: str = "", level: str = "problem") ->
                          + (", dismissed_at = NULL, dismissed_by = NULL" if changed else "") + " WHERE key = ?",
                          (level, title, body, now, key))
         else:
-            conn.execute("INSERT OR REPLACE INTO system_alerts (key, level, title, body, raised_at, updated_at, seen_count) "
-                         "VALUES (?,?,?,?,?,?,1)", (key, level, title, body, now, now))
+            # a fresh row, or a cleared one raised again: starts over (as REPLACE did)
+            conn.execute("INSERT INTO system_alerts (key, level, title, body, raised_at, updated_at, seen_count) "
+                         "VALUES (?,?,?,?,?,?,1) ON CONFLICT (key) DO UPDATE SET level = excluded.level, "
+                         "title = excluded.title, body = excluded.body, raised_at = excluded.raised_at, "
+                         "updated_at = excluded.updated_at, seen_count = 1, cleared_at = NULL, "
+                         "dismissed_at = NULL, dismissed_by = NULL", (key, level, title, body, now, now))
         conn.commit()
         conn.close()
     except Exception as e:  # noqa: BLE001 — alerting must never break the run

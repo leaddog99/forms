@@ -108,7 +108,8 @@ def recipes_evidence(conn: sqlite3.Connection, dish_name: str, limit: int = 12) 
         return x if isinstance(x, str) else ""
     out = []
     for (data,) in conn.execute(
-            "SELECT data FROM master_recipes WHERE json_extract(data, '$._master.dish') = ? "
+            # dish_key: the generated, indexed json_extract(data,'$._master.dish'), both engines
+            "SELECT data FROM master_recipes WHERE dish_key = ? "
             "ORDER BY id LIMIT ?", (dish_name, limit)):
         try:
             d = json.loads(data)
@@ -215,9 +216,13 @@ def check_after_refresh(conn: sqlite3.Connection, dish_name: str, *, create=None
             f"{verdict['recipes_used']} recipes")
     else:
         conn.execute(
-            "INSERT OR REPLACE INTO dish_description_suggestions "
+            "INSERT INTO dish_description_suggestions "
             "(dish_name, basis, suggestion, why, recipes, method, model, status, created_at) "
-            "VALUES (?,?,?,?,?,?,?, 'open', ?)",
+            "VALUES (?,?,?,?,?,?,?, 'open', ?) "
+            "ON CONFLICT (dish_name) DO UPDATE SET basis = excluded.basis, "
+            "suggestion = excluded.suggestion, why = excluded.why, recipes = excluded.recipes, "
+            "method = excluded.method, model = excluded.model, status = excluded.status, "
+            "created_at = excluded.created_at",
             (dish["name"], basis, verdict["description"], verdict["why"],
              verdict["recipes_used"], verdict["method"], verdict["model"],
              datetime.now(timezone.utc).isoformat()))

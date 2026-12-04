@@ -773,17 +773,12 @@ def persist_extraction(conn: sqlite3.Connection, ext: dict) -> dict:
         sources.append(src)
     conn.execute("""
         INSERT INTO product_classes(name, category, criteria, buying_guide, data, created_at, updated_at)
-        VALUES (:name, :category, :criteria, :guide, :data, :now, :now)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(name) DO UPDATE SET
             category=excluded.category, criteria=excluded.criteria,
-            buying_guide=excluded.buying_guide, data=excluded.data, updated_at=:now
-    """, {
-        "name": pc["name"], "category": pc.get("category", ""),
-        "criteria": json.dumps(pc.get("criteria", [])),
-        "guide": pc.get("buying_guide", ""),
-        "data": json.dumps({"sources": sources}),
-        "now": now,
-    })
+            buying_guide=excluded.buying_guide, data=excluded.data, updated_at=excluded.updated_at
+    """, (pc["name"], pc.get("category", ""), json.dumps(pc.get("criteria", [])),
+          pc.get("buying_guide", ""), json.dumps({"sources": sources}), now, now))
 
     inserted = updated = 0
     for p in ext.get("products", []):
