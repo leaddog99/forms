@@ -255,6 +255,17 @@ _PAYWALL_COLUMNS = {
     # "rank the rank" is DERIVED, never stored (adding one domain reshuffles all).
     "semrush_rank": "INTEGER",
     "semrush_rank_at": "TEXT",   # when the rank was last stamped (ISO)
+    # HOME-MARKET TRAFFIC (curator 12-04). semrush_rank above is the US file's; a
+    # Greek publisher is absent from it, or ranked on the wrong country. These are
+    # Semrush's figures in the publisher's OWN database (market = 'gr', 'us', …):
+    # monthly Google visits to the whole site, keywords it ranks for, its rank in
+    # that country. Copied from the semrush_ranks reference rows of that region by
+    # stamp_market_traffic. Not compared with semrush_rank (different countries).
+    "market_db": "TEXT",
+    "market_traffic": "INTEGER",
+    "market_keywords": "INTEGER",
+    "market_rank": "INTEGER",
+    "market_traffic_at": "TEXT",
 }
 
 # Harvest scheduling — the SEMrush human-workflow loop (docs/semrush-harvest-
@@ -1516,6 +1527,26 @@ def stamp_semrush_rank(conn: sqlite3.Connection, domain: str,
     except Exception:
         pass
     return rank
+
+
+def stamp_market_traffic(conn: sqlite3.Connection, domain: str, region: str) -> Optional[dict]:
+    """Copy `domain`'s semrush_ranks row for `region` (its home market) onto its
+    domains row as market_db / market_traffic / market_keywords / market_rank.
+    Returns the row copied, or None when there is no such row."""
+    host = _canon_host(domain)
+    ensure_domains_table(conn)
+    r = conn.execute(
+        "SELECT rank, organic_keywords, organic_traffic FROM semrush_ranks"
+        " WHERE domain = ? AND region = ?", (host, region)).fetchone()
+    if not r:
+        return None
+    conn.execute(
+        "UPDATE domains SET market_db = ?, market_traffic = ?, market_keywords = ?,"
+        " market_rank = ?, market_traffic_at = ? WHERE domain = ?",
+        (region, r[2], r[1], r[0], _now(), host))
+    conn.commit()
+    invalidate_cache()
+    return {"region": region, "rank": r[0], "keywords": r[1], "traffic": r[2]}
 
 
 def refresh_all_semrush_ranks(conn: sqlite3.Connection, region: str = "us") -> dict:

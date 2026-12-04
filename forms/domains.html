@@ -473,6 +473,7 @@
           ${d.domain_authority != null ? `<span class="ed-pill"><i class="d"></i>DA ${Math.round(d.domain_authority)}</span>` : ''}
           ${d.bcc_rank != null ? `<span class="ed-pill" title="rank among our allowed publishers by SEMrush organic traffic">BCC rank #${d.bcc_rank}</span>` : ''}
           ${d.semrush_rank != null ? `<span class="ed-pill" title="global SEMrush rank by organic traffic">SEMrush #${d.semrush_rank.toLocaleString()}</span>` : ''}
+          ${d.market_traffic != null ? `<span class="ed-pill" title="Semrush, ${escapeHtml((d.market_db || '').toUpperCase())} database: monthly Google visits to the whole site · keywords · rank in that country${d.market_traffic_at ? ' (' + escapeHtml(String(d.market_traffic_at).slice(0, 10)) + ')' : ''}">${escapeHtml((d.market_db || '').toUpperCase())} ${Number(d.market_traffic).toLocaleString()}/mo${d.market_rank ? ' · #' + Number(d.market_rank).toLocaleString() : ''}</span>` : ''}
           ${d.da_last_scored ? `<span class="ed-pill"><i class="d"></i>DA scored ${escapeHtml(fmtDate(d.da_last_scored))}</span>` : ''}
         </div>
         <p class="ed-submeta">Updated ${fmtDate(d.updated_at)}${d.created_at ? ' · created ' + fmtDate(d.created_at) : ''}</p>
