@@ -14,6 +14,8 @@ The rules, in one place (docs/postgres-etl.md has the reasoning):
   fts5        → one `fts tsvector` column per recipe table, weights A name+dish ·
               B author+domain · C ingredients · D cuisine, GIN index, BEFORE trigger
   vec0        dissolves: HNSW cosine index directly on the base table's embedding
+  extra       Postgres-only stored generated columns for hot JSON fields
+              (PG_EXTRA_GENERATED: likely_dish), each indexed
   bcc_sortkey the Python-registered sort fold → an IMMUTABLE SQL function
   triggers    fts (ported), vec cleanup (unneeded) — the SQLite ones are not carried
 """
@@ -27,6 +29,23 @@ from .sqlite_schema import Column, Index, Schema, Table
 EMBED_DIM = 1536
 FTS_TABLES = ("recipes", "master_recipes")
 HNSW_TABLES = ("dishes", "master_recipes", "products")   # the three that had vec0 indexes
+# Postgres-only stored generated columns: a JSON field the app scans across whole
+# tables, lifted into a real column so the scan does not open the document. Reading
+# _identity.likelyDish over 20,174 master recipes took 1,100 ms from `data` (every
+# ~19 KB jsonb detoasted and parsed) and 3 ms from a column (2026-12-04; lz4 TOAST
+# compression only got it to 1,000 ms). The database computes them on every write,
+# so no code path can let them drift from the JSON. {table: [(column, type, expr)]}
+PG_EXTRA_GENERATED = {
+    t: [("likely_dish", "text", "(data #>> '{_identity,likelyDish}')"),
+        # the stored nearest dish (_match.candidates[0]) and its distance, a number
+        # only when the JSON holds a number (as json_extract returned it)
+        ("nearest_dish", "text", "(data #>> '{_match,candidates,0,dish}')"),
+        ("nearest_distance", "double precision",
+         "(CASE WHEN jsonb_typeof(data #> '{_match,candidates,0,distance}') = 'number' "
+         "THEN (data #>> '{_match,candidates,0,distance}')::double precision END)")]
+    for t in FTS_TABLES
+}
+PG_EXTRA_INDEXED = {"likely_dish"}   # the ones a WHERE filters on; the rest are read, not searched
 
 _TYPE_MAP = {
     "INTEGER": "bigint",
@@ -247,6 +266,8 @@ def column_sql(table: Table, col: Column, *, vector_ok: bool, warnings: list[str
 
 def table_sql(table: Table, *, vector_ok: bool, warnings: list[str]) -> str:
     lines = [column_sql(table, c, vector_ok=vector_ok, warnings=warnings) for c in table.columns]
+    for col, typ, expr in PG_EXTRA_GENERATED.get(table.name, []):
+        lines.append(f"{q(col)} {typ} GENERATED ALWAYS AS ({expr}) STORED")
     if table.name in FTS_TABLES:
         lines.append('"fts" tsvector')
     if table.pk:
@@ -313,6 +334,13 @@ def build_plan(schema: Schema, *, vector_ok: bool) -> Plan:
                 plan.embedding_columns.append(f"{t.name}.{c.name}")
         plan.create_tables.append(table_sql(t, vector_ok=vector_ok, warnings=plan.warnings))
     plan.create_indexes = [index_sql(ix) for ix in schema.indexes]
+    for tname, cols in PG_EXTRA_GENERATED.items():
+        if tname in schema.tables:
+            for col, _typ, _expr in cols:
+                if col not in PG_EXTRA_INDEXED:
+                    continue
+                plan.create_indexes.append(
+                    f"CREATE INDEX IF NOT EXISTS idx_{tname}_{col} ON {q(tname)} ({q(col)})")
     for t in FTS_TABLES:
         if t in schema.tables:
             plan.post_load.extend(fts_table_sql(t))

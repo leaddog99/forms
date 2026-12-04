@@ -47,6 +47,7 @@ from __future__ import annotations
 
 import functools
 import os
+import atexit
 import re
 import sqlite3
 import threading
@@ -54,11 +55,21 @@ from typing import Any, Iterable, Iterator, Optional, Sequence
 
 import psycopg
 from psycopg import errors as pgerr
-from psycopg.adapt import Dumper
+from psycopg.adapt import Dumper, Loader
 from psycopg.pq import Format
 from psycopg.types.string import TextLoader
 
 # --------------------------------------------------------------------------- errors
+
+
+class Native(str):
+    """SQL already written for Postgres (the native-SQL end state, plan §6). The
+    connection sends it exactly as written: no translation, `%s` / `%(name)s`
+    placeholders (a dict of named params is fine), no RETURNING appended (write it
+    where the id is wanted). It still shares the connection's transaction and Row
+    handling, so it mixes safely with translated statements on one connection.
+    Callers pick it with `db.sql(sqlite_text, native_pg_text)`."""
+    __slots__ = ()
 
 
 class UnportedSQL(sqlite3.NotSupportedError):
@@ -138,7 +149,22 @@ class _UntypedIntDumper(Dumper):
         return str(int(obj)).encode()
 
 
+class _NumericLoader(Loader):
+    """numeric -> int when whole, else float: what SQLite hands back. Postgres
+    types SUM(bigint), AVG(...) and numeric literals as numeric, which psycopg
+    loads as Decimal, and Decimal / float raises (admin home summary, 2026-12-04)."""
+
+    def load(self, data) -> Any:
+        s = bytes(data).decode()
+        if s in ("NaN", "Infinity", "-Infinity"):
+            return float(s)
+        if "." not in s and "e" not in s.lower():
+            return int(s)
+        return float(s)
+
+
 def _configure(conn: psycopg.Connection) -> None:
+    conn.adapters.register_loader("numeric", _NumericLoader)
     conn.adapters.register_loader("jsonb", TextLoader)
     conn.adapters.register_loader("json", TextLoader)
     conn.adapters.register_dumper(int, _UntypedIntDumper)
@@ -187,6 +213,9 @@ def close_pools() -> None:
         for pool in _pools.values():
             pool.close()
         _pools.clear()
+
+
+atexit.register(close_pools)   # stop the pool workers cleanly at process exit
 
 
 def _identity_columns(dsn: str, pg: psycopg.Connection) -> dict[str, str]:
@@ -619,6 +648,10 @@ class Connection:
     def _run(self, cur: Cursor, sql: str, params, *, many: bool) -> None:
         if self._closed:
             raise ProgrammingError("Cannot operate on a closed database.")
+        if isinstance(sql, Native):    # already Postgres: sent as written
+            begin = self.isolation_level is not None and _DML.match(sql) is not None
+            self._send(cur, str(sql), params if params else None, many=many, begin=begin, returning=None)
+            return
         pragma = _pragma(sql)
         if pragma is not None:
             pg_sql, params = pragma

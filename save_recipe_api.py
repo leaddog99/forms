@@ -39,6 +39,7 @@ from pydantic import ValidationError
 import hashlib
 import sqlite3
 from input.pipeline.db import connect as db_connect
+from input.pipeline import db as db_lib
 import unicodedata
 import uuid
 import asyncio
@@ -943,7 +944,30 @@ def _maybe_stamp_source_drift(timings, *, user_id):
 
 
 # Ensure tables exist
+def _init_db_postgres():
+    """init_db for DB_BACKEND=postgres. The schema is not built or migrated here:
+    pgmigrate made it from the SQLite schema, and a schema change after the cut-over
+    is a Postgres migration, not an ALTER in this function. What stays are the
+    runtime steps: the dish preview backfill and the reset of jobs a dead process
+    left 'running'. Statistics come from autovacuum, not PRAGMA optimize."""
+    print("[SETUP] PostgreSQL backend: schema owned by pgmigrate, skipping SQLite setup")
+    with _db() as conn:
+        try:
+            n_prev = dishes_lib.refresh_preview_images(conn)
+            if n_prev:
+                print(f"[SETUP] dish preview_image backfill: {n_prev} row(s) updated")
+        except Exception as e:
+            print(f"[WARN] dish preview_image backfill failed: {e}")
+        if not os.getenv("BCC_SKIP_JOB_RESET"):
+            interrupted = jobs_lib.reset_interrupted_jobs(conn)
+            if interrupted:
+                print(f"[JOBS] reset {interrupted} interrupted job(s) from prior run")
+    print("[OK] Database ready (PostgreSQL)")
+
+
 def init_db():
+    if db_lib.is_pg():
+        return _init_db_postgres()
     print("[SETUP] Creating database tables if needed...")
     try:
         with _db() as conn:
@@ -2356,7 +2380,7 @@ def _dish_cohort_ranked(conn, dish_name: str, want: int, exclude_recipe_id=None)
     """The dish's curated cohort, ordered by quality (rank_score desc, unscored
     last). Exact membership — the right answer to 'show me better <dish>s', with
     no vector cutoff to drop legitimate same-dish recipes."""
-    rows = conn.execute(
+    rows = conn.execute(db_lib.sql(
         """
         SELECT m.recipe_id, m.data, dp.rank_score
         FROM master_recipes m
@@ -2370,7 +2394,16 @@ def _dish_cohort_ranked(conn, dish_name: str, want: int, exclude_recipe_id=None)
         -- NULLs last: SERP-sourced rows have no traffic and keep insertion order.
         ORDER BY dp.rank_score IS NULL, dp.rank_score DESC,
                  m.traffic IS NULL, m.traffic DESC, m.id
-        """, {"dish": dish_name}).fetchall()
+        """,
+        # dish_key is the generated column for _master.dish (indexed).
+        """
+        SELECT m.recipe_id, m.data, dp.rank_score
+        FROM master_recipes m
+        LEFT JOIN dish_run_data_points dp
+          ON dp.dish_name = %(dish)s AND dp.url = m.url_normalized
+        WHERE m.dish_key = %(dish)s
+        ORDER BY dp.rank_score DESC NULLS LAST, m.traffic DESC NULLS LAST, m.id
+        """), {"dish": dish_name}).fetchall()
     out: list[dict] = []
     for rid, dj, rank_score in rows:
         if exclude_recipe_id and rid == exclude_recipe_id:
@@ -2672,11 +2705,16 @@ def claim_recipe(recipe_id: str, target_user_id: int = Form(...)):
             # rather than minting a parallel row. Keyed on the source
             # recipe_id (not URL) so it works under the no-url-link
             # model. JSON-extract on `_source.claimedFromRecipeId`.
-            existing = conn.execute(
+            existing = conn.execute(db_lib.sql(
                 f"SELECT recipe_id FROM {target_table} "
                 f"WHERE user_id = ? "
                 f"AND json_extract(data, '$._source.claimedFromRecipeId') = ? "
                 f"LIMIT 1",
+                # ->> yields text; the id is compared as text either way.
+                f"SELECT recipe_id FROM {target_table} "
+                f"WHERE user_id = %s "
+                f"AND data #>> '{{_source,claimedFromRecipeId}}' = %s::text "
+                f"LIMIT 1"),
                 (target_user_id, recipe_id),
             ).fetchone()
             if existing:
@@ -3386,9 +3424,13 @@ def admin_home_summary(request: Request):
         auth_lib.ensure_password_column(conn)
 
         # --- jobs -----------------------------------------------------------
-        rows = conn.execute(
+        # jobs.created_at is ISO text with a 'T' ('2026-12-04T16:18:46+00:00'),
+        # compared as text against 'YYYY-MM-DD HH:MM:SS' exactly as before.
+        rows = conn.execute(db_lib.sql(
             "SELECT status, COUNT(*) FROM jobs "
-            "WHERE created_at >= datetime('now','-7 day') GROUP BY status").fetchall()
+            "WHERE created_at >= datetime('now','-7 day') GROUP BY status",
+            "SELECT status, COUNT(*) FROM jobs "
+            f"WHERE created_at >= {db_lib.pg_utc_text_ago('7 days')} GROUP BY status")).fetchall()
         counts = {r[0]: r[1] for r in rows}
         fail = conn.execute(
             "SELECT id, type, finished_at, error_detail FROM jobs "
@@ -3416,9 +3458,11 @@ def admin_home_summary(request: Request):
         }
 
         # --- spend, 30d ------------------------------------------------------
-        spend = conn.execute(
+        spend = conn.execute(db_lib.sql(
             "SELECT COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COUNT(*) "
-            "FROM bcc_token_journal WHERE created_at >= datetime('now','-30 day')").fetchone()
+            "FROM bcc_token_journal WHERE created_at >= datetime('now','-30 day')",
+            "SELECT COALESCE(SUM(input_tokens),0), COALESCE(SUM(output_tokens),0), COUNT(*) "
+            f"FROM bcc_token_journal WHERE created_at >= {db_lib.pg_utc_text_ago('30 days')}")).fetchone()
         out["spend_30d"] = {
             "input_tokens": spend[0], "output_tokens": spend[1], "calls": spend[2],
             # Sonnet-class blended estimate — indicative, not an invoice.
@@ -4172,13 +4216,20 @@ def dish_coverage_endpoint(request: Request, min_recipes: int = 2):
         # uncovered name is by definition not a dish, so the nearest IS "another
         # dish". Accumulated in this one scan - no vectors loaded, no extra pass.
         near: dict = {}
-        for ld, ch, nd, ndist in conn.execute(
+        for ld, ch, nd, ndist in conn.execute(db_lib.sql(
                 "SELECT json_extract(data,'$._identity.likelyDish'), "
                 "       json_extract(data,'$.classification.chapter'), "
                 "       json_extract(data,'$._match.candidates[0].dish'), "
                 "       json_extract(data,'$._match.candidates[0].distance') "
                 "  FROM master_recipes "
-                " WHERE json_extract(data,'$._identity.likelyDish') IS NOT NULL"):
+                " WHERE json_extract(data,'$._identity.likelyDish') IS NOT NULL",
+                # Columns only, no JSON opened: the stored generated columns
+                # likely_dish, nearest_dish, nearest_distance (pgmigrate
+                # PG_EXTRA_GENERATED) and the generated chapter (blank -> NULL;
+                # `if ch` drops blanks anyway). 4.2 s from the JSON, 2026-12-04.
+                "SELECT likely_dish, chapter, nearest_dish, nearest_distance "
+                "  FROM master_recipes "
+                " WHERE likely_dish IS NOT NULL")):
             k = (ld or "").strip()
             if not k or _fold(k) in have_l:
                 continue
@@ -4391,15 +4442,45 @@ def suggested_dishes_endpoint(min_count: int = 3):
                 HAVING waiting >= ?
                 ORDER BY waiting DESC, suggested
             """
-            rows = conn.execute(sql, (min_count,)).fetchall()
+            # Native: arrays come back as lists, not comma-joined text.
+            pg_sql = """
+                -- Columns only, so no row's JSON is opened: likely_dish is the
+                -- stored generated column (pgmigrate PG_EXTRA_GENERATED);
+                -- chapter / cuisine are the generated ones, which differ from the
+                -- raw JSON only by blank -> NULL (none differ otherwise,
+                -- 2026-12-04), and blanks are dropped below either way.
+                WITH carded AS (
+                    SELECT likely_dish AS suggested, chapter, cuisine, id
+                      FROM master_recipes WHERE likely_dish IS NOT NULL
+                    UNION ALL
+                    SELECT likely_dish, chapter, cuisine, id
+                      FROM recipes WHERE likely_dish IS NOT NULL
+                )
+                SELECT suggested,
+                       count(*) AS waiting,
+                       array_agg(DISTINCT chapter ORDER BY chapter) FILTER (WHERE chapter IS NOT NULL),
+                       array_agg(DISTINCT cuisine ORDER BY cuisine) FILTER (WHERE cuisine IS NOT NULL),
+                       (array_agg(id ORDER BY id))[1:5]
+                  FROM carded c
+                 WHERE NOT EXISTS (SELECT 1 FROM dishes d WHERE lower(d.name) = lower(c.suggested))
+                 GROUP BY suggested
+                HAVING count(*) >= %s
+                 ORDER BY waiting DESC, suggested
+            """
+            rows = conn.execute(db_lib.sql(sql, pg_sql), (min_count,)).fetchall()
+
+            def _items(v):
+                if isinstance(v, list):
+                    return [x for x in v if x not in (None, "")]
+                return [x for x in (v or "").split(",") if x.strip()]
             out = []
             for suggested, waiting, chapters, cuisines, example_ids in rows:
-                ids = [int(x) for x in (example_ids or "").split(",") if x.strip()][:5]
+                ids = [int(x) for x in _items(example_ids)][:5]
                 out.append({
                     "suggested": suggested,
                     "waiting": int(waiting),
-                    "chapters": [c for c in (chapters or "").split(",") if c],
-                    "cuisines": [c for c in (cuisines or "").split(",") if c],
+                    "chapters": [str(c) for c in _items(chapters)],
+                    "cuisines": [str(c) for c in _items(cuisines)],
                     "example_recipe_ids": ids,
                 })
             return out
@@ -6593,7 +6674,7 @@ def list_dish_top_recipes(name: str):
             if existing is None:
                 raise HTTPException(status_code=404, detail="Dish not found")
             dish = existing["name"]
-            rows = conn.execute(
+            rows = conn.execute(db_lib.sql(
                 """
                 SELECT m.id, m.recipe_id, m.data,
                        dp.rank_score, dp.ou_percentile, dp.power_percentile, dp.ou
@@ -6607,10 +6688,25 @@ def list_dish_top_recipes(name: str):
                       WHERE dish_name = :dish)
                 ORDER BY dp.rank_score DESC, m.traffic IS NULL, m.traffic DESC, m.id
                 """,
+                # NULLS LAST spelled out: SQLite puts NULLs last under DESC,
+                # Postgres puts them first.
+                """
+                SELECT m.id, m.recipe_id, m.data,
+                       dp.rank_score, dp.ou_percentile, dp.power_percentile, dp.ou
+                FROM dish_run_data_points dp
+                JOIN master_recipes m
+                  ON m.url_normalized = dp.url AND m.user_id = 0
+                WHERE dp.dish_name = %(dish)s
+                  AND dp.selected = 1
+                  AND dp.model_version = (
+                      SELECT MAX(model_version) FROM dish_run_data_points
+                      WHERE dish_name = %(dish)s)
+                ORDER BY dp.rank_score DESC NULLS LAST, m.traffic DESC NULLS LAST, m.id
+                """),
                 {"dish": dish},
             ).fetchall()
             if not rows:   # legacy fallback — latest run predates the `selected` column
-                rows = conn.execute(
+                rows = conn.execute(db_lib.sql(
                     """
                     SELECT m.id, m.recipe_id, m.data,
                            dp.rank_score, dp.ou_percentile, dp.power_percentile, dp.ou
@@ -6626,6 +6722,19 @@ def list_dish_top_recipes(name: str):
                              CAST(json_extract(m.data, '$._master.rank') AS INTEGER) ASC,
                              m.traffic IS NULL, m.traffic DESC, m.id
                     """,
+                    # A missing rank sorts first, as SQLite's ASC put its NULL.
+                    """
+                    SELECT m.id, m.recipe_id, m.data,
+                           dp.rank_score, dp.ou_percentile, dp.power_percentile, dp.ou
+                    FROM master_recipes m
+                    LEFT JOIN dish_run_data_points dp
+                      ON dp.dish_name = %(dish)s AND dp.url = m.url_normalized
+                    WHERE m.dish_key = %(dish)s
+                      AND m.data #>> '{_master,kind}' = 'top'
+                    ORDER BY dp.rank_score DESC NULLS LAST,
+                             bcc_to_num(m.data #>> '{_master,rank}') ASC NULLS FIRST,
+                             m.traffic DESC NULLS LAST, m.id
+                    """),
                     {"dish": dish},
                 ).fetchall()
             out: list[dict] = []
@@ -6685,11 +6794,15 @@ def list_dish_top_recipes(name: str):
             # an award is exempt from ranking, not from measurement.
             awards: list[dict] = []
             try:
-                for (aid, a_uuid, adj) in conn.execute(
+                for (aid, a_uuid, adj) in conn.execute(db_lib.sql(
                     """SELECT id, recipe_id, data FROM master_recipes
                        WHERE json_extract(data,'$._master.dish') = :dish
                          AND json_extract(data,'$._master.kind') = 'editors_choice'
                        ORDER BY json_extract(data,'$._master.awarded_at') DESC, id""",
+                    """SELECT id, recipe_id, data FROM master_recipes
+                       WHERE dish_key = %(dish)s
+                         AND data #>> '{_master,kind}' = 'editors_choice'
+                       ORDER BY data #>> '{_master,awarded_at}' DESC NULLS LAST, id"""),
                     {"dish": dish},
                 ).fetchall():
                     ad = json.loads(adj)
@@ -7025,7 +7138,7 @@ def list_dish_cohort(name: str):
             if existing is None:
                 raise HTTPException(status_code=404, detail="Dish not found")
             dish = existing["name"]
-            rows = conn.execute(
+            rows = conn.execute(db_lib.sql(
                 """
                 SELECT p.url, p.da, p.pa, p.ou, p.power,
                        p.ou_percentile, p.power_percentile, p.rank_score,
@@ -7051,6 +7164,29 @@ def list_dish_cohort(name: str):
                 ORDER BY p.rank_score IS NULL, p.rank_score DESC,
                          m.traffic IS NULL, m.traffic DESC, p.url
                 """,
+                # SQLite took the bare columns from the MAX(traffic) row of each
+                # URL; DISTINCT ON ... ORDER BY traffic DESC says that outright.
+                """
+                SELECT p.url, p.da, p.pa, p.ou, p.power,
+                       p.ou_percentile, p.power_percentile, p.rank_score,
+                       p.selected, p.model_version, p.cohort_status,
+                       m.name, m.preview_image, m.grade
+                FROM dish_run_data_points p
+                LEFT JOIN (
+                    SELECT DISTINCT ON (url_normalized)
+                           url_normalized,
+                           data #>> '{name}' AS name,
+                           COALESCE(data #>> '{_source,previewImage}',
+                                    data #>> '{image,0}') AS preview_image,
+                           data #>> '{_master,exceptionalism,grade}' AS grade,
+                           traffic
+                    FROM master_recipes
+                    WHERE user_id = 0 AND dish_key = %(dish)s
+                    ORDER BY url_normalized, traffic DESC NULLS LAST
+                ) m ON m.url_normalized = p.url
+                WHERE p.dish_name = %(dish)s
+                ORDER BY p.rank_score DESC NULLS LAST, m.traffic DESC NULLS LAST, p.url
+                """),
                 {"dish": dish},
             ).fetchall()
             cols = ["url", "da", "pa", "ou", "power", "ou_percentile",
@@ -7114,10 +7250,12 @@ def dish_delete_preflight_endpoint(name: str):
             if dishes_lib.get_dish(conn, name) is None:
                 raise HTTPException(status_code=404, detail="Dish not found")
             will_delete = kept = 0
-            for (dj,) in conn.execute(
+            for (dj,) in conn.execute(db_lib.sql(
                     "SELECT data FROM master_recipes WHERE "
                     "json_extract(data,'$._master.dish') = ? AND "
-                    "json_extract(data,'$._master.kind') = 'top'", (name,)):
+                    "json_extract(data,'$._master.kind') = 'top'",
+                    "SELECT data FROM master_recipes WHERE "
+                    "dish_key = %s AND data #>> '{_master,kind}' = 'top'"), (name,)):
                 try:
                     m = (json.loads(dj).get("_master") or {})
                 except Exception:
@@ -7126,9 +7264,11 @@ def dish_delete_preflight_endpoint(name: str):
                     kept += 1
                 else:
                     will_delete += 1
-            will_rematch = conn.execute(
+            will_rematch = conn.execute(db_lib.sql(
                 "SELECT COUNT(*) FROM master_recipes WHERE dish_effective = ? "
                 "AND json_extract(data,'$._master.dish') IS NULL",
+                "SELECT COUNT(*) FROM master_recipes WHERE dish_effective = %s "
+                "AND dish_key IS NULL"),
                 (name,)).fetchone()[0]
         return {"dish": name, "will_release": will_delete,
                 "kept_publisher": kept, "will_rematch": will_rematch}
@@ -7212,10 +7352,12 @@ def get_dish_fit_data_endpoint(name: str):
             def _canon(u):
                 return scoring_url(u) if u else ""
             saved_urls = {
-                _canon(r[0]) for r in conn.execute(
+                _canon(r[0]) for r in conn.execute(db_lib.sql(
                     "SELECT json_extract(data, '$._source.originalUrl') "
                     "FROM master_recipes "
                     "WHERE json_extract(data, '$._master.dish') = ?",
+                    "SELECT data #>> '{_source,originalUrl}' "
+                    "FROM master_recipes WHERE dish_key = %s"),
                     (name,),
                 ).fetchall() if r[0]
             }
@@ -8652,11 +8794,15 @@ async def _handle_publisher_refresh_job(job: dict) -> dict:
                 from input.pipeline.url_utils import normalize_url as _nu
                 _keys = [(_nu(u) or u) for u in saved_urls]
                 _marks = ",".join("?" * len(_keys))
-                _wb = _oc.execute(
+                _wb = _oc.execute(db_lib.sql(
                     f"SELECT COUNT(*) FROM master_recipes "
                     f"WHERE url_normalized IN ({_marks}) "
                     f"  AND json_extract(data, '$._source.archiveUrl') IS NOT NULL",
-                    _keys,
+                    # one array parameter, however many URLs
+                    "SELECT COUNT(*) FROM master_recipes "
+                    "WHERE url_normalized = ANY(%s) "
+                    "  AND data #>> '{_source,archiveUrl}' IS NOT NULL"),
+                    [_keys] if db_lib.is_pg() else _keys,
                 ).fetchone()[0]
             if extracted and _wb * 2 > extracted:
                 _method = "wayback"
@@ -9398,7 +9544,7 @@ def collections_leaderboard_endpoint(limit: int = 50, selected_only: bool = True
     with _db() as conn:
         from input.pipeline import domain_scoring
         fit = domain_scoring.get_global_fit(conn)
-        rows = conn.execute(
+        rows = conn.execute(db_lib.sql(
             f"""
             SELECT cm.collection_key, cm.url_normalized, cm.title, cm.da, cm.pa,
                    cm.adjusted_pa, cm.rank_score, cm.rank, cm.selected,
@@ -9414,6 +9560,21 @@ def collections_leaderboard_endpoint(limit: int = 50, selected_only: bool = True
             ORDER BY cm.rank_score DESC
             LIMIT ?
             """,
+            f"""
+            SELECT cm.collection_key, cm.url_normalized, cm.title, cm.da, cm.pa,
+                   cm.adjusted_pa, cm.rank_score, cm.rank, cm.selected,
+                   m.recipe_id, m.data #>> '{{name}}',
+                   m.data #>> '{{_master,exceptionalism,grade}}',
+                   COALESCE(NULLIF(m.data #>> '{{_source,previewImage}}', ''),
+                            NULLIF(m.data #>> '{{image,0}}', ''),
+                            NULLIF(cm.image_url, ''))
+            FROM collection_members cm
+            LEFT JOIN master_recipes m
+              ON m.url_normalized = cm.url_normalized AND m.user_id = 0
+            WHERE cm.collection_type = 'publisher' AND cm.rank_score IS NOT NULL{sel}
+            ORDER BY cm.rank_score DESC
+            LIMIT %s
+            """),
             (limit,),
         ).fetchall()
     cols = ["publisher", "url", "ledger_title", "da", "pa", "adjusted_pa",
@@ -13265,9 +13426,11 @@ def cook_rework_endpoint(recipe_id: str, request: Request, user_id: int = PLACEH
         _require_perm(request, "edit_master")
     table = _recipes_table_for(user_id)
     with _db() as conn:
-        row = conn.execute(
+        row = conn.execute(db_lib.sql(
             f"SELECT json_extract(data, '$.name') FROM {table} "
-            f"WHERE recipe_id = ? AND user_id = ?", (recipe_id, user_id)).fetchone()
+            f"WHERE recipe_id = ? AND user_id = ?",
+            f"SELECT data #>> '{{name}}' FROM {table} "
+            f"WHERE recipe_id = %s AND user_id = %s"), (recipe_id, user_id)).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Recipe not found")
         # log_label puts the recipe NAME in the log filename (entity_ref is the
@@ -13508,14 +13671,22 @@ def create_ws_category_endpoint(payload: dict = Body(...)):
         print(f"[ERROR] create ws-category embed: {e}")
         raise HTTPException(status_code=503, detail="Embedding is unavailable right now.") from e
     with _db() as conn:
-        cur = conn.execute(
+        if db_lib.is_pg():
+            from input.pipeline.embeddings import vec_to_pg
+            emb = vec_to_pg(emb)
+        cur = conn.execute(db_lib.sql(
             "INSERT INTO ws_categories (headline, section, subcategory, leaf, ws_path, url, "
             "description, products_sample, embedding, source, created_at) "
             "VALUES (?,?,?,?,?,?,?,?,?, 'curator', strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
+            "INSERT INTO ws_categories (headline, section, subcategory, leaf, ws_path, url, "
+            "description, products_sample, embedding, source, created_at) "
+            "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s::vector, 'curator', "
+            "        to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')) "
+            "RETURNING id"),
             (headline, section or None, subcategory or None, leaf or None, path, None,
              description or None, products or None, emb))
+        rid = cur.fetchone()[0] if db_lib.is_pg() else cur.lastrowid
         conn.commit()
-        rid = cur.lastrowid
         _invalidate_tool_term_cache(conn)   # new category -> reconsider classifications
     print(f"[WS-TAXONOMY] curator added '{path}' (embedded)")
     return _ws_category_row(rid, headline, section or None, subcategory or None, leaf or None,
@@ -14325,6 +14496,115 @@ def _fts_query(raw: str) -> str:
     return " ".join(out)
 
 
+def _search_named_dish(conn, q: str):
+    """The catalog dish the query names, if any: display name or alias, folded
+    like the matcher's name-exact override with connector words (and/with/&)
+    neutralized on BOTH sides. Exact folded equality only (Boston Cream Pie is
+    not Cream Pie). None when the query names no dish."""
+    from input.pipeline import dish_match
+
+    def _conn_norm(s: str) -> str:
+        s = f" {dish_match._fold_name(s)} "
+        for w in (" and ", " with ", " & ", " w ", " n "):
+            s = s.replace(w, " ")
+        return " ".join(s.split())
+
+    want = _conn_norm(q)
+    if not want:
+        return None
+    idx: dict = {}
+    for k, v in dish_match.name_index(conn).items():
+        idx.setdefault(_conn_norm(k), v)
+    return idx.get(want)
+
+
+# FTS5 column -> the tsvector weight it carries in Postgres (bcc_recipe_fts:
+# name and dish A, author and site B, ingredients C, cuisine D). Postgres has
+# four weights for six columns, so a field search pairs up: `name:` also finds
+# the dish, `author:` also finds the site. The ABOUT tier (FTS_ABOUT_COLUMNS) is
+# exactly A and B.
+FTS_PG_WEIGHT = {"name": "A", "dish": "A", "author": "B", "domain": "B",
+                 "ingredients": "C", "cuisine": "D"}
+# ts_rank's weights, in its order {D, C, B, A}: the bm25 column weights
+# (name 10, dish 8, author 6, domain 4, ingredients 2, cuisine 1) scaled to 1.
+FTS_PG_RANK_WEIGHTS = "{0.1, 0.2, 0.6, 1.0}"
+_FTS5_TOKEN = re.compile(r'\(|\)|\bAND\b|\bOR\b|\bNOT\b|(\w+) : "([^"]*)"|"([^"]*)"')
+
+
+def _fts5_to_tsquery(expr: str, about: bool = False) -> str:
+    """The FTS5 expression _fts_query builds, as to_tsquery('bcc', ...) text.
+    _fts_query has already reduced every term to letters, digits and spaces,
+    so each word can be quoted as a lexeme with nothing to escape. Operator for
+    operator: AND -> &, OR -> |, binary NOT -> & !, a quoted phrase -> <->,
+    a field -> its weight. FTS5's precedence (NOT, AND, OR) is tsquery's, so the
+    tree is the same. `about` restricts every term to the A/B weights: the
+    tier-1 test (_materialise_text_match's second MATCH)."""
+    out: list[str] = []
+    for m in _FTS5_TOKEN.finditer(expr or ""):
+        tok = m.group(0)
+        if tok in ("(", ")"):
+            out.append(tok)
+        elif tok == "AND":
+            out.append("&")
+        elif tok == "OR":
+            out.append("|")
+        elif tok == "NOT":
+            out.append("& !")
+        else:
+            col, body = (m.group(1), m.group(2)) if m.group(1) else ("", m.group(3))
+            w = FTS_PG_WEIGHT.get(col, "")
+            never = False
+            if about:
+                # A field outside the about columns cannot be "about": FTS5's
+                # nested column filter is empty there, so the term never matches.
+                never = bool(w) and w not in "AB"
+                w = w or "AB"
+            words = body.split()
+            if not words:
+                continue
+            lex = [f"'{x}'" + (f":{w}" if w else "") for x in words]
+            term = lex[0] if len(lex) == 1 else "(" + " <-> ".join(lex) + ")"
+            out.append(f"({term} & !{term})" if never else term)
+    return " ".join(out)
+
+
+def _pg_text_match_cte(conn, user_id: int, q: str) -> tuple[str, list]:
+    """Postgres: the text match as a CTE named q_match (id, rel, tier), the same
+    rows and columns _materialise_text_match puts in temp.q_match. A CTE rather
+    than a temp table: a pooled connection (and PgBouncer later) gives no
+    guarantee the next statement lands on the session that made the table, and
+    temp tables per search churn the catalog under load. Each statement that
+    reads q_match carries this CTE; the GIN index on fts makes that cheap.
+    rel is ts_rank (higher = better); identity dish members that the text did
+    not hit rank just above the best text hit, as before."""
+    table = _recipes_table_for(user_id)
+    expr = _fts_query(q)
+    if not expr:
+        return ("q_match(id, rel, tier) AS (SELECT NULL::bigint, NULL::float8, NULL::int WHERE false)", [])
+    try:
+        dish = _search_named_dish(conn, q)
+    except Exception as e:
+        print(f"[SEARCH] dish-aware layer skipped: {e}")
+        dish = None
+    member = "(t.dish_effective = ? AND t.dish_effective_source IN ('assigned','matched'))"
+    cte = (
+        f"q_hits AS ("
+        f" SELECT t.id, (t.fts @@ qq.x) AS hit, (t.fts @@ qa.x) AS about,"
+        f"        ts_rank('{FTS_PG_RANK_WEIGHTS}', t.fts, qq.x) AS r, {member} AS is_dish"
+        f"   FROM {table} t, to_tsquery('bcc', ?) qq(x), to_tsquery('bcc', ?) qa(x)"
+        f"  WHERE t.fts @@ qq.x OR {member}), "
+        f"q_match AS ("
+        f" SELECT id,"
+        f"        CASE WHEN hit THEN r"
+        f"             ELSE COALESCE(MAX(r) FILTER (WHERE hit) OVER (), 0) + 1 END AS rel,"
+        f"        CASE WHEN is_dish THEN {MATCH_TIER_DISH}"
+        f"             WHEN about THEN {MATCH_TIER_ABOUT}"
+        f"             ELSE {MATCH_TIER_CONTAINS} END AS tier"
+        f"   FROM q_hits)")
+    # Placeholders in text order: is_dish (select list), the two queries, the WHERE arm.
+    return cte, [dish, _fts5_to_tsquery(expr), _fts5_to_tsquery(expr, about=True), dish]
+
+
 def _materialise_text_match(conn, user_id: int, q: str) -> None:
     """Resolve the free-text match ONCE into temp.q_match, via FTS5.
 
@@ -14342,7 +14622,11 @@ def _materialise_text_match(conn, user_id: int, q: str) -> None:
 
     Temp tables are per-connection and _db() hands out a fresh connection per
     request, so this cannot leak between callers.
+
+    SQLite only: on Postgres the match is the q_match CTE (_pg_text_match_cte).
     """
+    if db_lib.is_pg():
+        return
     expr = _fts_query(q)
     table = _recipes_table_for(user_id)
     conn.execute("DROP TABLE IF EXISTS temp.q_match")
@@ -14400,41 +14684,28 @@ def _materialise_text_match(conn, user_id: int, q: str) -> None:
     # the match, ranked above the text hits. Exact folded equality only; the
     # token-subset trap stays rejected (Boston Cream Pie ≠ Cream Pie).
     try:
-        from input.pipeline import dish_match
-
-        def _conn_norm(s: str) -> str:
-            s = f" {dish_match._fold_name(s)} "
-            for w in (" and ", " with ", " & ", " w ", " n "):
-                s = s.replace(w, " ")
-            return " ".join(s.split())
-
-        want = _conn_norm(q)
-        if want:
-            idx: dict = {}
-            for k, v in dish_match.name_index(conn).items():
-                idx.setdefault(_conn_norm(k), v)
-            dish = idx.get(want)
-            if dish:
-                top = conn.execute(
-                    "SELECT COALESCE(MAX(rel), 0) FROM temp.q_match").fetchone()[0]
-                # IDENTITY ONLY — never the 'nearest' rung (2026-09-05, the
-                # black-beans-rice search: Mojito led the results because its
-                # REJECTED match's nearest candidate was this dish, and
-                # dish_effective serves that rung for gear inheritance). A
-                # search for a dish means recipes that ARE the dish:
-                # assigned or confidently matched, nothing looser.
-                conn.execute(
-                    f"INSERT INTO temp.q_match(id, rel, tier) "
-                    f"SELECT id, ?, {MATCH_TIER_DISH} FROM {table} WHERE dish_effective = ? "
-                    f"AND dish_effective_source IN ('assigned','matched') "
-                    f"AND id NOT IN (SELECT id FROM temp.q_match)",
-                    (float(top or 0) + 1.0, dish))
-                # A text hit that is ALSO a member of the named dish is the dish.
-                conn.execute(
-                    f"UPDATE temp.q_match SET tier = {MATCH_TIER_DISH} WHERE id IN "
-                    f"(SELECT id FROM {table} WHERE dish_effective = ? "
-                    f"AND dish_effective_source IN ('assigned','matched'))",
-                    (dish,))
+        dish = _search_named_dish(conn, q)
+        if dish:
+            top = conn.execute(
+                "SELECT COALESCE(MAX(rel), 0) FROM temp.q_match").fetchone()[0]
+            # IDENTITY ONLY — never the 'nearest' rung (2026-09-05, the
+            # black-beans-rice search: Mojito led the results because its
+            # REJECTED match's nearest candidate was this dish, and
+            # dish_effective serves that rung for gear inheritance). A
+            # search for a dish means recipes that ARE the dish:
+            # assigned or confidently matched, nothing looser.
+            conn.execute(
+                f"INSERT INTO temp.q_match(id, rel, tier) "
+                f"SELECT id, ?, {MATCH_TIER_DISH} FROM {table} WHERE dish_effective = ? "
+                f"AND dish_effective_source IN ('assigned','matched') "
+                f"AND id NOT IN (SELECT id FROM temp.q_match)",
+                (float(top or 0) + 1.0, dish))
+            # A text hit that is ALSO a member of the named dish is the dish.
+            conn.execute(
+                f"UPDATE temp.q_match SET tier = {MATCH_TIER_DISH} WHERE id IN "
+                f"(SELECT id FROM {table} WHERE dish_effective = ? "
+                f"AND dish_effective_source IN ('assigned','matched'))",
+                (dish,))
     except Exception as e:
         print(f"[SEARCH] dish-aware layer skipped: {e}")
 
@@ -14497,17 +14768,41 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     limit = max(1, min(int(limit or 200), 1000))
     offset = max(0, int(offset or 0))
 
+    pg = db_lib.is_pg()
     try:
         with _db() as conn:
+            # Postgres: no temp tables (see _pg_text_match_cte). Every statement
+            # below goes through _w, which, on Postgres, drops the temp. prefix and
+            # puts in front the CTEs the statement actually reads.
+            ctes: dict = {}
             if q:
-                _materialise_text_match(conn, user_id, q)
+                if pg:
+                    ctes["q_match"] = _pg_text_match_cte(conn, user_id, q)
+                else:
+                    _materialise_text_match(conn, user_id, q)
             if hot_sql:
-                conn.execute("DROP TABLE IF EXISTS temp.hot_ids")
-                conn.execute(hot_sql)
+                if pg:
+                    ctes["hot_ids"] = (hot_sql.replace("CREATE TEMP TABLE hot_ids AS ", "hot_ids AS (", 1)
+                                       + ")", [])
+                else:
+                    conn.execute("DROP TABLE IF EXISTS temp.hot_ids")
+                    conn.execute(hot_sql)
+
+            def _w(sql: str, params: list) -> tuple[str, list]:
+                if not pg:
+                    return sql, params
+                sql = sql.replace("temp.q_match", "q_match").replace("temp.hot_ids", "hot_ids")
+                use = [k for k in ctes if k in sql]
+                if not use:
+                    return sql, params
+                head = ", ".join(ctes[k][0] for k in use)
+                pre = [x for k in use for x in ctes[k][1]]
+                return f"WITH {head} {sql}", [*pre, *params]
+
             where, params = _search_where(user_id, filters, q)
             where += extra_where
-            matched = conn.execute(
-                f"SELECT COUNT(*) FROM {table} WHERE {where}", params
+            matched = conn.execute(*_w(
+                f"SELECT COUNT(*) FROM {table} WHERE {where}", params)
             ).fetchone()[0]
             total = conn.execute(
                 f"SELECT COUNT(*) FROM {table} WHERE user_id = ?", [user_id]
@@ -14530,14 +14825,28 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
             # carries the sort key COVERS it and wins on the planner's own
             # costing; the outer query then opens `data` for one page of rows.
             # No INDEXED BY: a hint would break under filters and on rename.
-            rows = conn.execute(
-                f"SELECT id, recipe_id, user_id, data, source_changed_at, "
-                f"created_at, updated_at{rel_col}, source_class FROM {table} WHERE id IN ("
-                f"SELECT id FROM {table} WHERE {where} "
-                f"ORDER BY {order_by} LIMIT ? OFFSET ?) "
-                f"ORDER BY {order_by}",
-                [*params, limit, offset],
-            ).fetchall()
+            if pg and q:
+                # Postgres: join the match ONCE. The per-row lookups above read a
+                # CTE Postgres materializes (it is referenced more than once) and
+                # has no index on, so each was a scan per row: quadratic, 980 ms
+                # for "chicken -lemon" (2,716 hits). qm_* names keep `id` in
+                # {where} pointing at the recipe row.
+                qm_order = re.sub(r"\(SELECT (rel|tier) FROM temp\.q_match WHERE id = \w+\.id\)",
+                                  r"qm.qm_\1", order_by)
+                page_sql = (
+                    f"SELECT {table}.id, recipe_id, user_id, data, source_changed_at, "
+                    f"created_at, updated_at, qm.qm_rel, qm.qm_tier, source_class FROM {table} "
+                    f"JOIN (SELECT id AS qm_id, rel AS qm_rel, tier AS qm_tier FROM temp.q_match) qm "
+                    f"  ON qm.qm_id = {table}.id "
+                    f"WHERE {where} ORDER BY {qm_order} LIMIT ? OFFSET ?")
+            else:
+                page_sql = (
+                    f"SELECT id, recipe_id, user_id, data, source_changed_at, "
+                    f"created_at, updated_at{rel_col}, source_class FROM {table} WHERE id IN ("
+                    f"SELECT id FROM {table} WHERE {where} "
+                    f"ORDER BY {order_by} LIMIT ? OFFSET ?) "
+                    f"ORDER BY {order_by}")
+            rows = conn.execute(*_w(page_sql, [*params, limit, offset])).fetchall()
 
             out = []
             for row in rows:
@@ -14565,10 +14874,10 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                     fw += extra_where
                     facet_counts[key] = [
                         {"value": v, "count": n}
-                        for v, n in conn.execute(
+                        for v, n in conn.execute(*_w(
                             f"SELECT {col}, COUNT(*) FROM {table} WHERE {fw} "
                             f"AND {col} IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 ASC",
-                            fp,
+                            fp),
                         ).fetchall()
                     ]
                 # Site counts, LIVE from the same predicate the filter runs
@@ -14584,10 +14893,10 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                              "instr(substr(url_normalized, instr(url_normalized,'://')+3) || '/', '/') - 1)")
                 facet_counts["domain"] = [
                     {"value": v, "count": n}
-                    for v, n in conn.execute(
+                    for v, n in conn.execute(*_w(
                         f"SELECT {host_expr} AS h, COUNT(*) FROM {table} WHERE {fw} "
                         f"AND url_normalized != '' GROUP BY h ORDER BY 2 DESC, 1 ASC",
-                        fp,
+                        fp),
                     ).fetchall() if v
                 ]
     except Exception as e:
@@ -15385,8 +15694,9 @@ def _save_recipe_core(payload: dict) -> dict:
                               f"(url column blanked; page link stays in _source)")
                         normalized_source_url = ""
                     elif url_conflict_mode == "ask":
-                        _erow = conn.execute(
+                        _erow = conn.execute(db_lib.sql(
                             f"SELECT json_extract(data,'$.name') FROM {table} WHERE recipe_id = ? LIMIT 1",
+                            f"SELECT data #>> '{{name}}' FROM {table} WHERE recipe_id = %s LIMIT 1"),
                             (url_owner,),
                         ).fetchone()
                         _ename = (_erow[0] if _erow else "") or ""
@@ -15406,9 +15716,15 @@ def _save_recipe_core(payload: dict) -> dict:
                         # must never replace a record with a thinner one: fewer
                         # real steps than the row already holds, and fewer
                         # than three, is refused — the caller records a reject.
-                        _erow = conn.execute(
+                        _erow = conn.execute(db_lib.sql(
                             f"SELECT json_array_length(json_extract(data,'$.recipeInstructions')) "
-                            f"FROM {table} WHERE recipe_id = ? LIMIT 1", (url_owner,)).fetchone()
+                            f"FROM {table} WHERE recipe_id = ? LIMIT 1",
+                            # json_array_length is 0 for a non-array (jsonb_array_length
+                            # raises); missing is NULL there, 0 here: both read as 0 below
+                            f"SELECT CASE jsonb_typeof(data -> 'recipeInstructions') "
+                            f"       WHEN 'array' THEN jsonb_array_length(data -> 'recipeInstructions') "
+                            f"       ELSE 0 END "
+                            f"FROM {table} WHERE recipe_id = %s LIMIT 1"), (url_owner,)).fetchone()
                         _existing_steps = int((_erow[0] if _erow and _erow[0] is not None else 0))
                         _incoming_steps = _real_instruction_count(recipe_dict)
                         if _incoming_steps < _existing_steps and _incoming_steps < 3:

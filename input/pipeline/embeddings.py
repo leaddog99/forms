@@ -240,6 +240,17 @@ def vec_to_bytes(v: np.ndarray) -> bytes:
     return arr.tobytes()
 
 
+def vec_to_pg(v) -> Optional[str]:
+    """A vector (array, list or the float32 BLOB bytes) as pgvector's text form
+    '[x,y,...]', for a `%s::vector` parameter on Postgres. repr() of a float32
+    widened to float round-trips exactly. None / empty → None."""
+    if v is None or (isinstance(v, (bytes, bytearray, memoryview)) and not v):
+        return None
+    if isinstance(v, (bytes, bytearray, memoryview)):
+        v = np.frombuffer(bytes(v), dtype="float32")
+    return "[" + ",".join(repr(float(x)) for x in np.asarray(v, dtype="float32")) + "]"
+
+
 def bytes_to_vec(b: Optional[bytes]) -> Optional[np.ndarray]:
     """Deserialize a BLOB back into a numpy vector. None / empty → None."""
     if not b:

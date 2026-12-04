@@ -352,7 +352,48 @@ plain Postgres and `pg_compat.translate` is deleted. Concretely:
 - `COPY` for bulk loads and `executemany` pipelines for batches.
 - Each hot query checked with `EXPLAIN (ANALYZE, BUFFERS)` and indexed for Postgres.
 
-So that Phase A work is not thrown away, the hand-ports done now (the census list) are
+**Found while porting save_recipe_api.py (2026-12-04), each now handled in native code:**
+
+- *NULL order.* SQLite sorts NULLs first ascending and last descending; Postgres the
+  reverse. Every `ORDER BY x DESC` on a nullable column changes silently unless it says
+  `NULLS LAST`. Native ports spell it out; `translate` does not yet.
+- *Decimal.* `SUM(bigint)` is `numeric` in Postgres, which psycopg returns as Decimal
+  (`Decimal / float` raised on the admin home). pg_compat now loads numeric as int or
+  float, as SQLite returns.
+- *Temp tables.* Search materialised its text match into `temp.q_match`. A pooled
+  connection (and PgBouncer) gives no guarantee the next statement reaches the same
+  session, and a temp table per search churns the catalog. On Postgres the match is a
+  CTE on each statement that reads it, joined once in the page query (a per-row
+  correlated lookup on the CTE was quadratic: 980 ms, now 93 ms; SQLite 580 ms).
+- *JSON scans.* Reading one field from every master recipe's `data` costs ~1.1 s (each
+  ~19 KB jsonb detoasted and parsed); lz4 TOAST compression saved only 10%. A stored
+  generated column reads the same in 3 ms. Hot fields become real columns, computed by
+  the database so they cannot drift: pgmigrate `PG_EXTRA_GENERATED` (likely_dish,
+  nearest_dish, nearest_distance, so far). Dish coverage went 5.2 s to 1.5 s (SQLite
+  2.2 s), suggested dishes 3.6 s to 0.28 s (SQLite 0.76 s).
+- *Full-text.* FTS5 bm25 becomes `ts_rank` on the weighted `fts` column. Hit sets match
+  (except stopwords: "beef with broccoli" finds 32, not 23, since Postgres drops
+  "with"); relevance order differs and needs a curator look. Postgres has four weights
+  for six fields, so `name:` also finds the dish and `author:` also the site.
+
+**Indexes and server tuning (curator asked, 2026-12-04: "do we have optimized indexes on
+the postgres tables").** Not yet. The 204 indexes are SQLite's, carried one for one, plus
+GIN (fts), HNSW (vectors) and the generated-column ones. Audit: no exact duplicates, no
+prefix-redundant ones; five JSON expression indexes duplicate generated columns and go
+when their queries are native. The Postgres-specific pass, before the cut-over:
+
+1. Enable `pg_stat_statements` (server `shared_preload_libraries`, a restart, superuser)
+   and run BCC against bcc_test, so indexes are chosen from measured statements and
+   `pg_stat_user_indexes` shows the unused ones. dish_keywords (413k rows) was the
+   largest sequential reader in today's tests.
+2. `LIKE` stays `LIKE` where the column is already lower-case (`url_normalized`): with
+   the C collation a btree serves a prefix `LIKE`, never an `ILIKE`. Substring and
+   case-insensitive matches get pg_trgm GIN indexes.
+3. Server settings are stock: shared_buffers 128 MB, random_page_cost 4 (spinning-disk
+   default), work_mem 4 MB. On BAILEY's SSD and RAM these want raising, but the
+   server is shared with f2n, DPI and mbg, so it is one decision for all four apps.
+
+ (the census list) are
 written as native Postgres from the start, not as more translation rules. Each sits in
 the `db.backend() == "postgres"` branch until SQLite goes, when the SQLite branch is
 deleted. `scripts/pg_census.py` can later be turned round to list the statements still

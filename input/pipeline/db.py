@@ -32,6 +32,31 @@ def backend() -> str:
     return (os.getenv("DB_BACKEND", "sqlite").strip().lower() or "sqlite")
 
 
+def is_pg() -> bool:
+    return backend() == "postgres"
+
+
+def sql(sqlite_text: str, pg_text: str) -> str:
+    """One statement in both dialects at the call site; returns the one this backend
+    runs. The Postgres text is native (`%s` / `%(name)s`, jsonb operators, real
+    dates) and is marked pg_compat.Native, so the compat layer sends it untouched.
+    Only for statements on recipes.db (the database that moves). When SQLite is
+    retired the first argument goes and the Postgres text stays (plan §6, Phase B)."""
+    if is_pg():
+        from input.pipeline.pg_compat import Native
+        return Native(pg_text)
+    return sqlite_text
+
+
+# Postgres twins of SQLite's datetime('now', '-N day') for the TEXT timestamp
+# columns. They keep the SQLite text format ('YYYY-MM-DD HH:MM:SS', UTC) so the
+# comparison is the same string comparison as before and an index on the column
+# still serves it.
+def pg_utc_text_ago(interval_sql: str) -> str:
+    return (f"to_char((now() AT TIME ZONE 'UTC') - interval '{interval_sql}', "
+            f"'YYYY-MM-DD HH24:MI:SS')")
+
+
 def _is_recipes_db(db_path) -> bool:
     """Only recipes.db moves to Postgres; page_cache.db, training.db, media.db and
     the rest stay SQLite files (docs/postgres-etl.md, scope)."""

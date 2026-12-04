@@ -81,6 +81,50 @@ def test_stemming_and_accents():
     assert names(c, "cakes") == ["Chocolate Cake"]
 
 
+def _pg_names(pg, raw, about=False):
+    expr = api._fts_query(raw)
+    if not expr:
+        return []
+    tsq = api._fts5_to_tsquery(expr, about=about)
+    return sorted(r[0] for r in pg.execute(
+        "SELECT name FROM pg_temp.f WHERE v @@ to_tsquery('bcc', %s)", (tsq,)))
+
+
+def test_postgres_tsquery_same_answers():
+    """The same CASES through _fts5_to_tsquery on Postgres (BCC_PG_TEST_DSN), each
+    column carrying its bcc_recipe_fts weight. Skipped without a DSN."""
+    import os
+    dsn = os.getenv("BCC_PG_TEST_DSN", "").strip()
+    if not dsn:
+        print("     (skipped: BCC_PG_TEST_DSN not set)")
+        return
+    import psycopg
+    with psycopg.connect(dsn) as pg:
+        pg.execute("CREATE TEMP TABLE f (name text, v tsvector)")
+        for row in ROWS:
+            parts = [f"setweight(to_tsvector('bcc', %s), '{api.FTS_PG_WEIGHT[col]}')"
+                     for col in api.FTS_COLUMNS]
+            pg.execute(f"INSERT INTO pg_temp.f VALUES (%s, {' || '.join(parts)})", (row[0], *row))
+        for raw, want, want_about in CASES:
+            got = _pg_names(pg, raw)
+            assert got == want, f"{raw!r}: {got} != {want}  (tsquery {api._fts5_to_tsquery(api._fts_query(raw))!r})"
+            if want_about is not None:
+                got_about = _pg_names(pg, raw, about=True)
+                assert got_about == want_about, f"{raw!r} about: {got_about} != {want_about}"
+        assert _pg_names(pg, "lopez") == ["Lemon Chicken"]
+        assert _pg_names(pg, "cakes") == ["Chocolate Cake"]
+
+
+def test_tsquery_text():
+    t = api._fts5_to_tsquery
+    assert t('"lemon" AND "chicken"') == "'lemon' & 'chicken'"
+    assert t('author : "kenji"') == "'kenji':B"
+    assert t('("chicken" OR "cake") NOT "lemon"') == "( 'chicken' | 'cake' ) & ! 'lemon'"
+    assert t('"black beans"') == "('black' <-> 'beans')"
+    assert t('"lemon"', about=True) == "'lemon':AB"
+    assert t('ingredients : "cream"', about=True) == "('cream':C & !'cream':C)"   # never about
+
+
 if __name__ == "__main__":
     import sys
     fails = 0
