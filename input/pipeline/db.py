@@ -18,6 +18,7 @@ from __future__ import annotations
 import os
 import sqlite3
 from pathlib import Path
+from typing import Optional
 
 DEFAULT_DB = "recipes.db"
 # 30s: comfortably longer than any single write transaction (the slow part of a
@@ -43,6 +44,16 @@ class EmbeddingBytes(bytes):
 
 def is_pg() -> bool:
     return backend() == "postgres"
+
+
+def conn_path(conn) -> Optional[str]:
+    """The file a SQLite connection has open (its `main` database), or None for a
+    Postgres one. Code that reads a setting "from the connection's own database"
+    passes this as get_setting's db_path: None means the app database, which on
+    Postgres is the one connect() opens anyway."""
+    if getattr(conn, "is_postgres", False):
+        return None
+    return next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), None)
 
 
 def sql(sqlite_text: str, pg_text: str) -> str:

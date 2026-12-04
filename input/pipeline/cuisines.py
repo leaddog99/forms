@@ -82,6 +82,8 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
     """Columns added after the first release of these (new, vec-free) tables.
     `in_use` (curator 2026-12-03, "far more cuisines than I would have hoped"): the full
     Wikipedia list stays stored; only cuisines in use show in pickers, lists and books."""
+    if getattr(conn, "is_postgres", False):
+        return                       # Postgres: pgmigrate's schema already has them
     db = conn.execute("PRAGMA database_list").fetchone()[2]
     if db in _COLUMNS_OK:
         return

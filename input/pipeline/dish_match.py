@@ -294,15 +294,21 @@ def coverage_evidence(conn: sqlite3.Connection, name: str) -> Optional[dict]:
     -> {dish, share, median, n, tier} for the best-supported existing dish, or None."""
     try:
         import numpy as np
-        rows = conn.execute(
+        from input.pipeline import db as _db
+        rows = conn.execute(_db.sql(
             "SELECT embedding FROM master_recipes WHERE embedding IS NOT NULL AND "
             "(json_extract(data,'$._identity.likelyDish') = ? COLLATE NOCASE "
-            " OR dish_effective = ? COLLATE NOCASE)", (name, name)).fetchall()
+            " OR dish_effective = ? COLLATE NOCASE)",
+            "SELECT embedding FROM master_recipes WHERE embedding IS NOT NULL AND "
+            "(lower(likely_dish) = lower(%s) OR lower(dish_effective) = lower(%s))"),
+            (name, name)).fetchall()
         if len(rows) < 3:
             return None
         dishes = [(n, bytes_to_vec(e)) for n, e in conn.execute(
-            "SELECT name, embedding FROM dishes WHERE embedding IS NOT NULL "
-            "AND name != ? COLLATE NOCASE", (name,))]
+            _db.sql("SELECT name, embedding FROM dishes WHERE embedding IS NOT NULL "
+                    "AND name != ? COLLATE NOCASE",
+                    "SELECT name, embedding FROM dishes WHERE embedding IS NOT NULL "
+                    "AND lower(name) <> lower(%s)"), (name,))]
         if not dishes:
             return None
         mat = np.vstack([np.asarray(v, dtype="float32") for _, v in dishes])
@@ -365,9 +371,9 @@ def off_dish(conn: sqlite3.Connection, rec_vec, dish_name: str, recipe: dict) ->
         dist = float(np.linalg.norm(vec - dvec))
         limit = DEFAULT_OFFDISH_DISTANCE
         try:
-            from input.pipeline import system_config as _cfg
-            path = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), None)
-            if path:
+            from input.pipeline import db as _db, system_config as _cfg
+            path = _db.conn_path(conn)          # None on Postgres; "" = in-memory SQLite
+            if path != "":
                 limit = float(_cfg.get_setting(_OFFDISH_SETTING, limit, db_path=path))
         except Exception:
             pass
@@ -417,9 +423,9 @@ def move_margin(conn: sqlite3.Connection) -> float:
     both ~0.9 away - neither a home). Closer-by-a-hair is embedding noise.
     Read through the connection's own file so no app import is triggered."""
     try:
-        from input.pipeline import system_config as _cfg
-        path = next((r[2] for r in conn.execute("PRAGMA database_list") if r[1] == "main"), None)
-        if path:
+        from input.pipeline import db as _db, system_config as _cfg
+        path = _db.conn_path(conn)              # None on Postgres; "" = in-memory SQLite
+        if path != "":
             return float(_cfg.get_setting(_MOVE_MARGIN_SETTING, DEFAULT_MOVE_MARGIN,
                                           db_path=path))
     except Exception:
@@ -528,12 +534,17 @@ def rematch_unclaimed(conn: sqlite3.Connection, *, db_path: Optional[str] = None
     max_dist = max_distance(db_path)
     vector_store.enable_vec(conn)
 
-    sql = (f"SELECT id, data, embedding FROM {table} "
-           " WHERE embedding IS NOT NULL "
-           "   AND json_extract(data, '$._master.dish') IS NULL")
-    if only_unmatched:
-        sql += "   AND json_extract(data, '$._match') IS NULL"
-    sql += " ORDER BY id"
+    lite = (f"SELECT id, data, embedding FROM {table} "
+            " WHERE embedding IS NOT NULL "
+            "   AND json_extract(data, '$._master.dish') IS NULL"
+            + ("   AND json_extract(data, '$._match') IS NULL" if only_unmatched else "")
+            + " ORDER BY id")
+    native = (f"SELECT id, data, embedding FROM {table} "
+              " WHERE embedding IS NOT NULL AND data #>> '{_master,dish}' IS NULL"
+              + (" AND data #>> '{_match}' IS NULL" if only_unmatched else "")
+              + " ORDER BY id")
+    from input.pipeline import db as _db
+    sql = _db.sql(lite, native)
 
     rows = conn.execute(sql).fetchall()
     if limit:

@@ -59,9 +59,15 @@ def _is_dual_call(node: ast.AST) -> bool:
 
 
 def _is_pg_test(t: ast.AST) -> bool:
-    """`pg`, `db.is_pg()`, `is_pg()`, `_is_pg(conn)`: a test that means Postgres."""
+    """`pg`, `db.is_pg()`, `is_pg()`, `_is_pg(conn)`, `conn.is_postgres`,
+    `getattr(conn, "is_postgres", ...)`: a test that means Postgres."""
     if isinstance(t, ast.Name):
         return t.id == "pg"
+    if isinstance(t, ast.Attribute):
+        return t.attr == "is_postgres"
+    if (isinstance(t, ast.Call) and isinstance(t.func, ast.Name) and t.func.id == "getattr"
+            and len(t.args) >= 2 and isinstance(t.args[1], ast.Constant) and t.args[1].value == "is_postgres"):
+        return True
     if isinstance(t, ast.Call):
         f = t.func
         return ((isinstance(f, ast.Attribute) and f.attr in ("is_pg", "_is_pg"))

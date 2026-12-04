@@ -416,6 +416,18 @@ over all its top winners, and a dish with no measured winner left is cleared ins
 keeping a stale figure. On today's data this changes clout on 295 dishes and moves the
 percentile by 20+ points on 95 (e.g. Hunkar Begendi 140.0 / 95.5% -> 69.4 / 7.5%).
 
+**dish_match.py ported (2026-12-04).** Name lookups fold case with `lower()` (SQLite's
+NOCASE), the rematch sweep filters with `#>>` (a JSON null counts as absent, as in
+`json_extract`). Two settings reads found the connection's file with `PRAGMA
+database_list`, which Postgres refuses, and the error was swallowed: on Postgres the
+off-dish distance would have silently fallen back to its 1.0 default instead of the 0.925
+set on 2026-09-22, and the label-move margin likewise. `db.conn_path(conn)` (None on
+Postgres, where get_setting already reads the app database) fixes both, and the same
+guard covers `cuisines._ensure_columns`. Identical on both engines: coverage evidence (35
+names, case variants included), off-dish (60 recipes), dry-run rematch sweeps of both
+tables in both modes; Postgres reads both settings (tested with temporary values, original
+row restored).
+
 **Indexes and server tuning (curator asked, 2026-12-04: "do we have optimized indexes on
 the postgres tables").** Not yet. The 204 indexes are SQLite's, carried one for one, plus
 GIN (fts), HNSW (vectors) and the generated-column ones. Audit: no exact duplicates, no
