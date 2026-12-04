@@ -31,6 +31,7 @@ from typing import Optional
 
 import numpy as np
 
+from input.pipeline import db as db_lib
 from input.pipeline.blend import rank_by_blend
 from input.pipeline.site_names import friendly_site_name
 from input.pipeline.url_utils import normalize_url
@@ -49,7 +50,10 @@ def ensure_chapters_table(conn: sqlite3.Connection) -> None:
     """Create the chapters table if absent. Idempotent. One row per
     chapter; we don't pre-seed — rows get inserted lazily by
     compute_and_store_chapter_fit when first computed.
+    Postgres: the schema is pgmigrate's (translate.py); nothing to create.
     """
+    if db_lib.is_pg():
+        return
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS chapters (
@@ -218,8 +222,9 @@ def score_data_points_for_dish(
         pct = float(adj.get("discount_pct") or 0)
         if pct <= 0:
             continue
-        cond = (f"(instr(url, {('//' + h + '/')!r}) > 0 "
-                f"OR instr(url, {('//www.' + h + '/')!r}) > 0)")
+        pos = "strpos" if db_lib.is_pg() else "instr"
+        cond = (f"({pos}(url, {('//' + h + '/')!r}) > 0 "
+                f"OR {pos}(url, {('//www.' + h + '/')!r}) > 0)")
         _whens.append(f"WHEN {cond} THEN da * {(1.0 - pct / 100.0)!r}")
     eff_da = ("CASE " + " ".join(_whens) + " ELSE da END") if _whens else "da"
 
@@ -229,12 +234,11 @@ def score_data_points_for_dish(
     # domain weaker, and power is a raw authority magnitude rather than a
     # penalty. Discounting it there would invent a second, unearned correction.
     ou_inner = f"(pa - ({a0!r}*eda*eda + {a1!r}*eda + {a2!r}))"
-    conn.execute(
-        f"""
+    _scored_ctes = f"""
         WITH base AS (
             SELECT url, da, pa, ({eff_da}) AS eda
             FROM dish_run_data_points
-            WHERE dish_name = :d AND da IS NOT NULL AND pa IS NOT NULL
+            WHERE dish_name = {{d}} AND da IS NOT NULL AND pa IS NOT NULL
         ), scored AS (
             SELECT url,
                    {ou_inner}                                     AS ou,
@@ -242,16 +246,26 @@ def score_data_points_for_dish(
                    PERCENT_RANK() OVER (ORDER BY {ou_inner}) * 100.0 AS ou_pct,
                    PERCENT_RANK() OVER (ORDER BY da + pa)     * 100.0 AS power_pct
             FROM base
-        )
+        )"""
+    rank_sql = f"({100.0 - pw!r} * ou_pct + {pw!r} * power_pct) / 100.0"
+    conn.execute(db_lib.sql(
+        _scored_ctes.format(d=":d") + f"""
         UPDATE dish_run_data_points AS p
         SET ou               = (SELECT ou       FROM scored s WHERE s.url = p.url),
             power            = (SELECT power     FROM scored s WHERE s.url = p.url),
             ou_percentile    = (SELECT ou_pct    FROM scored s WHERE s.url = p.url),
             power_percentile = (SELECT power_pct FROM scored s WHERE s.url = p.url),
-            rank_score       = (SELECT ({100.0 - pw!r} * ou_pct + {pw!r} * power_pct) / 100.0
-                                FROM scored s WHERE s.url = p.url)
+            rank_score       = (SELECT {rank_sql} FROM scored s WHERE s.url = p.url)
         WHERE p.dish_name = :d AND p.url IN (SELECT url FROM scored)
         """,
+        # Postgres: one join instead of five correlated lookups per row.
+        _scored_ctes.format(d="%(d)s") + f"""
+        UPDATE dish_run_data_points AS p
+        SET ou = s.ou, power = s.power, ou_percentile = s.ou_pct,
+            power_percentile = s.power_pct, rank_score = {rank_sql.replace("ou_pct", "s.ou_pct").replace("power_pct", "s.power_pct")}
+        FROM scored s
+        WHERE p.dish_name = %(d)s AND p.url = s.url
+        """),
         {"d": dish_name},
     )
     conn.execute(
@@ -309,7 +323,17 @@ def backfill_data_points_from_corpus(conn: sqlite3.Connection) -> dict:
 
     # Master recipes — keyed on _master.dish (only top-kind rows have
     # this; harvest / legacy do too but represent the same dish).
-    n_master = conn.execute(
+    # Postgres: INSERT OR REPLACE replaces the WHOLE row, so the conflict branch
+    # resets every column the insert does not name; DISTINCT ON keeps the last
+    # row per key (what repeated REPLACEs leave), since ON CONFLICT may not touch
+    # a row twice in one statement.
+    _replace = """
+        ON CONFLICT (dish_name, url) DO UPDATE SET
+            da = excluded.da, pa = excluded.pa, created_at = excluded.created_at,
+            ou = NULL, power = NULL, ou_percentile = NULL, power_percentile = NULL,
+            rank_score = NULL, model_version = NULL, cohort_status = NULL,
+            selected = DEFAULT, serp_position = NULL, serp_query = NULL"""
+    n_master = conn.execute(db_lib.sql(
         """
         INSERT OR REPLACE INTO dish_run_data_points
             (dish_name, url, da, pa, created_at)
@@ -329,12 +353,24 @@ def backfill_data_points_from_corpus(conn: sqlite3.Connection) -> dict:
           AND json_extract(data, '$._scoring.domainAuthority') IS NOT NULL
           AND json_extract(data, '$._scoring.pageAuthority') IS NOT NULL
         """,
+        """
+        INSERT INTO dish_run_data_points (dish_name, url, da, pa, created_at)
+        SELECT DISTINCT ON (dish_key, u) dish_key, u, domain_authority, page_authority, %s
+        FROM (SELECT id, dish_key, domain_authority, page_authority,
+                     COALESCE(data #>> '{_source,originalUrl}', url_normalized) AS u
+              FROM master_recipes
+              WHERE dish_key IS NOT NULL
+                AND data #>> '{_master,kind}' IN ('top', 'harvest')
+                AND domain_authority IS NOT NULL
+                AND page_authority IS NOT NULL) m
+        ORDER BY dish_key, u, id DESC
+        """ + _replace),
         (now_iso,),
     ).rowcount
 
     # Dish rejects — captures URLs that survived front-end + Moz but
     # got dropped during extract or save-gate.
-    n_rejects = conn.execute(
+    n_rejects = conn.execute(db_lib.sql(
         """
         INSERT OR REPLACE INTO dish_run_data_points
             (dish_name, url, da, pa, created_at)
@@ -342,6 +378,13 @@ def backfill_data_points_from_corpus(conn: sqlite3.Connection) -> dict:
         FROM dish_rejects
         WHERE da IS NOT NULL AND pa IS NOT NULL
         """,
+        """
+        INSERT INTO dish_run_data_points (dish_name, url, da, pa, created_at)
+        SELECT DISTINCT ON (dish_name, url) dish_name, url, da, pa, %s
+        FROM dish_rejects
+        WHERE da IS NOT NULL AND pa IS NOT NULL
+        ORDER BY dish_name, url, id DESC
+        """ + _replace),
         (now_iso,),
     ).rowcount
 
@@ -437,7 +480,7 @@ def compute_chapter_top_recipes(
     which is why we fetch every qualifying row and rank in Python rather
     than ORDER BY in SQL: per-dish `_master.rank` isn't comparable across
     dishes, and the percentile is only meaningful against a fixed cohort."""
-    rows = conn.execute(
+    rows = conn.execute(db_lib.sql(
         """
         SELECT mr.recipe_id, mr.data
         FROM master_recipes mr
@@ -446,6 +489,13 @@ def compute_chapter_top_recipes(
           AND json_extract(mr.data, '$._scoring.ouScore') IS NOT NULL
         ORDER BY mr.id
         """,
+        """
+        SELECT mr.recipe_id, mr.data
+        FROM master_recipes mr
+        JOIN dishes d ON d.name = mr.dish_key
+        WHERE d.chapter = %s AND mr.ou_score IS NOT NULL
+        ORDER BY mr.id
+        """),
         (chapter,),
     ).fetchall()
     cand: list[dict] = []
@@ -514,6 +564,7 @@ def compute_and_store_chapter_fit(conn: sqlite3.Connection, chapter: str) -> dic
         WHERE d.chapter = ?
           AND data.da IS NOT NULL
           AND data.pa IS NOT NULL
+        ORDER BY data.dish_name, data.url   -- fixed order: the fit is reproducible to the last bit
         """,
         (chapter,),
     ).fetchall()
@@ -587,8 +638,9 @@ def list_chapters_with_status(
     # The chapters TABLE is the source of truth for which chapters exist.
     # Seed canonical (classifier-taxonomy) names lacking a row so the DB
     # stays authoritative — chapter data lives in the DB, not only in code.
-    conn.executemany(
+    conn.executemany(db_lib.sql(
         "INSERT OR IGNORE INTO chapters (name) VALUES (?)",
+        "INSERT INTO chapters (name) VALUES (%s) ON CONFLICT (name) DO NOTHING"),
         [(n,) for n in canonical_names if n != "Uncertain"],
     )
     conn.commit()
@@ -601,10 +653,12 @@ def list_chapters_with_status(
         ).fetchall()
     }
     count_rows = {
-        r[0]: r[1] for r in conn.execute(
+        r[0]: r[1] for r in conn.execute(db_lib.sql(
             "SELECT json_extract(data, '$.classification.chapter') AS chapter, "
             "COUNT(*) FROM master_recipes "
-            "WHERE chapter IS NOT NULL GROUP BY chapter"
+            "WHERE chapter IS NOT NULL GROUP BY chapter",
+            "SELECT chapter, COUNT(*) FROM master_recipes "
+            "WHERE chapter IS NOT NULL GROUP BY chapter")
         ).fetchall()
     }
     # Iterate the TABLE (now seeded with canonical names + any curator-created
@@ -654,9 +708,10 @@ def get_chapter_detail(conn: sqlite3.Connection, name: str) -> Optional[dict]:
         "FROM chapters WHERE name = ?",
         (name,),
     ).fetchone()
-    current_n = conn.execute(
+    current_n = conn.execute(db_lib.sql(
         "SELECT COUNT(*) FROM master_recipes "
         "WHERE json_extract(data, '$.classification.chapter') = ?",
+        "SELECT COUNT(*) FROM master_recipes WHERE chapter = %s"),
         (name,),
     ).fetchone()[0]
     if fit_row:

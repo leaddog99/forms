@@ -391,6 +391,18 @@ identical on 198/200 recipes (2 differ in a distance's 4th decimal). Found on th
 products' JSON (and their old vec0 rows) still carry a pre-rename class ("Meatloaf
 Pans"); the `product_class` column has the current one, and Postgres filters on it.
 
+**chapters.py ported (2026-12-04).** Native: the data-point scorer (one `UPDATE ... FROM
+scored` join instead of five correlated lookups per row; the paywall CASE uses `strpos`),
+the corpus backfill (`ON CONFLICT DO UPDATE` that resets the columns INSERT OR REPLACE
+would have wiped, with `DISTINCT ON` keeping the last row per key, as repeated REPLACEs
+did), chapter top recipes and counts on the `dish_key` / `ou_score` / `chapter` generated
+columns, and the sidebar seed (`ON CONFLICT DO NOTHING`). `ensure_chapters_table` is a
+no-op on Postgres (pgmigrate owns the schema). Checked on both engines: sidebar list,
+details, all 25 chapters' top recipes, 12 dishes rescored, the backfill (44,161 rows), all
+identical. The chapter fit read its rows in no fixed order, so the two engines' fits
+differed in the 15th digit; it now orders them and all 25 fits are bit-identical. Sidebar
+1.7 s to 28 ms; chapter top recipes 0.7-0.9 s to 20-400 ms (still parses each recipe's JSON).
+
 **Indexes and server tuning (curator asked, 2026-12-04: "do we have optimized indexes on
 the postgres tables").** Not yet. The 204 indexes are SQLite's, carried one for one, plus
 GIN (fts), HNSW (vectors) and the generated-column ones. Audit: no exact duplicates, no
