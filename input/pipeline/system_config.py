@@ -823,7 +823,7 @@ SYSTEM_DEFAULTS: list[dict] = [
         "description": "Cache the raw fetched page during a publisher harvest so the "
                        "is-recipe filter and the winner-extract share ONE fetch (no "
                        "double-fetch / double unblocker credit) and re-harvests within "
-                       "the TTL skip the network. Stored in a separate page_cache.db. "
+                       "the TTL skip the network. Stored in page_cache.db, or in the main database on Postgres. "
                        "Off = always re-fetch (the old behavior).",
     },
     {

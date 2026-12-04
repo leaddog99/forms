@@ -16,7 +16,8 @@ Design:
     live extract) is byte-for-byte unchanged.
   - Stored in a SEPARATE git-ignored `page_cache.db` (like media.db) — gzip-compressed
     HTML never bloats recipes.db or the recipes.sql git dump. Fully regenerable, so
-    "not in git" is safe.
+    "not in git" is safe. On Postgres (DB_BACKEND=postgres) the same table lives in
+    the app database (db.PG_FILES; pgmigrate loads it), so it is backed up with it.
   - Keyed by (url_normalized, variant) where variant = render-vs-static (render=True
     yields different HTML); the unblocker is just HOW we reach the page, not WHAT page,
     and we only ever cache a successful non-stub body, so it isn't part of the key.
@@ -30,6 +31,7 @@ import gzip
 import json
 import os
 import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as db_connect
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -81,6 +83,8 @@ def _ttl_days() -> float:
 
 def _connect() -> sqlite3.Connection:
     conn = db_connect(_DB_PATH, timeout=30)
+    if db_lib.is_pg():
+        return conn                  # pgmigrate's schema; no file pragmas
     conn.execute("PRAGMA busy_timeout=30000")
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute(
@@ -190,17 +194,28 @@ def put(url: str, render: bool, resp, meta: Optional[dict] = None) -> None:
         headers = {k: v for k, v in hdrs_in.items() if k.lower() in _KEEP_HEADERS}
         norm = normalize_url(url)
         variant = _variant(render)
+        vals = (norm, variant, status, getattr(resp, "url", url),
+                json.dumps(headers), getattr(resp, "encoding", None),
+                (meta or {}).get("source"), gzip.compress(raw),
+                datetime.now(timezone.utc).isoformat(), None)
         with _connect() as conn:
-            conn.execute(
+            conn.execute(db_lib.sql(
                 "INSERT OR REPLACE INTO page_fetch_cache "
                 "(url_normalized, variant, status_code, final_url, headers_json, encoding, "
                 " source, html_gz, created_at, last_used_at, hit_count) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,COALESCE("
                 "  (SELECT hit_count FROM page_fetch_cache WHERE url_normalized=? AND variant=?),0))",
-                (norm, variant, status, getattr(resp, "url", url),
-                 json.dumps(headers), getattr(resp, "encoding", None),
-                 (meta or {}).get("source"), gzip.compress(raw),
-                 datetime.now(timezone.utc).isoformat(), None, norm, variant),
+                # a re-fetch replaces the page and keeps the hit count, as REPLACE did
+                "INSERT INTO page_fetch_cache "
+                "(url_normalized, variant, status_code, final_url, headers_json, encoding, "
+                " source, html_gz, created_at, last_used_at, hit_count) "
+                "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,0) "
+                "ON CONFLICT (url_normalized, variant) DO UPDATE SET "
+                " status_code = excluded.status_code, final_url = excluded.final_url, "
+                " headers_json = excluded.headers_json, encoding = excluded.encoding, "
+                " source = excluded.source, html_gz = excluded.html_gz, "
+                " created_at = excluded.created_at, last_used_at = NULL"),
+                vals if db_lib.is_pg() else vals + (norm, variant),
             )
     except Exception as e:
         print(f"[page-cache] put failed ({url}): {e}")
@@ -235,6 +250,8 @@ def purge(retain_days: Optional[float] = None, vacuum_at_pct: int = 20) -> dict:
     cutoff = (datetime.now(timezone.utc) - timedelta(days=retain_days)).isoformat()
     out = {"retain_days": retain_days, "deleted": 0, "vacuumed": False,
            "bytes_before": 0, "bytes_after": 0}
+    if db_lib.is_pg():
+        return _purge_pg(cutoff, out)
     try:
         out["bytes_before"] = os.path.getsize(_DB_PATH)
     except Exception:
@@ -259,6 +276,25 @@ def purge(retain_days: Optional[float] = None, vacuum_at_pct: int = 20) -> dict:
             out["bytes_after"] = os.path.getsize(_DB_PATH)
         except Exception:
             pass
+    except Exception as e:
+        out["error"] = f"{type(e).__name__}: {e}"
+        print(f"[page-cache] purge failed: {e}")
+    return out
+
+
+def _purge_pg(cutoff: str, out: dict) -> dict:
+    """Postgres: delete, and report the table's size (heap + TOAST + index). No
+    VACUUM step: autovacuum marks the space free and new pages reuse it, so the
+    table stops growing at its working size instead of being rewritten (VACUUM
+    FULL would lock it for the length of the copy)."""
+    size = "SELECT pg_total_relation_size('page_fetch_cache')"
+    try:
+        with _connect() as conn:
+            out["bytes_before"] = conn.execute(size).fetchone()[0]
+            out["deleted"] = conn.execute(
+                "DELETE FROM page_fetch_cache WHERE created_at < ?", (cutoff,)).rowcount
+            conn.commit()
+            out["bytes_after"] = conn.execute(size).fetchone()[0]
     except Exception as e:
         out["error"] = f"{type(e).__name__}: {e}"
         print(f"[page-cache] purge failed: {e}")

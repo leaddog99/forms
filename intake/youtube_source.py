@@ -377,8 +377,10 @@ _refused_this_process = False          # after one refusal, later reads go strai
 
 
 def _caption_db():
-    import sqlite3
-    conn = sqlite3.connect(_CAPTION_DB, timeout=30)
+    from input.pipeline import db as db_lib
+    conn = db_lib.connect(_CAPTION_DB, timeout=30)     # Postgres too: db.PG_FILES
+    if db_lib.is_pg():
+        return conn                                      # pgmigrate's schema
     conn.execute("PRAGMA busy_timeout=30000")
     conn.execute("CREATE TABLE IF NOT EXISTS video_transcripts ("
                  "video_id TEXT PRIMARY KEY, language TEXT, is_generated INTEGER, words INTEGER, "
@@ -424,8 +426,15 @@ def _store_transcript(video_id: str, words: list[str], language: str, is_generat
     try:
         import gzip
         from datetime import datetime, timezone
+        from input.pipeline import db as db_lib
         with _caption_db() as conn:
-            conn.execute("INSERT OR REPLACE INTO video_transcripts VALUES (?,?,?,?,?,?,?)",
+            conn.execute(db_lib.sql(
+                "INSERT OR REPLACE INTO video_transcripts VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO video_transcripts VALUES (%s,%s,%s,%s,%s,%s,%s) "
+                "ON CONFLICT (video_id) DO UPDATE SET language = excluded.language, "
+                "is_generated = excluded.is_generated, words = excluded.words, "
+                "text_gz = excluded.text_gz, source = excluded.source, "
+                "fetched_at = excluded.fetched_at"),
                          (video_id, language, 1 if is_generated else 0, len(words),
                           gzip.compress(" ".join(words).encode("utf-8")), source,
                           datetime.now(timezone.utc).isoformat()))
@@ -445,7 +454,11 @@ def _pace(log: Callable[[str], None]) -> None:
             wait = 0.0
             if avg > 0 and row:
                 wait = max(0.0, random.uniform(avg * 0.5, avg * 1.5) - (now - row[0]))
-            conn.execute("INSERT OR REPLACE INTO caption_pace VALUES ('last', ?)", (now + wait,))
+            from input.pipeline import db as db_lib
+            conn.execute(db_lib.sql(
+                "INSERT OR REPLACE INTO caption_pace VALUES ('last', ?)",
+                "INSERT INTO caption_pace VALUES ('last', %s) "
+                "ON CONFLICT (k) DO UPDATE SET at = excluded.at"), (now + wait,))
     except Exception:
         return
     if wait >= 1:

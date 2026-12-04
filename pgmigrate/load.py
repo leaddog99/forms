@@ -142,7 +142,37 @@ def reset_sequences(pg: psycopg.Connection, schema: Schema) -> None:
 
 # --------------------------------------------------------------------------- orchestration
 
-def run(sqlite_path: str, dsn: str, *, drop: bool, only: set[str] | None, log: Log = print) -> tuple[Plan, dict[str, int]]:
+# The other SQLite files whose tables live in the same Postgres database (db.py
+# _moves_to_pg). Plain tables: no FTS, no vectors, so only their schema, rows and
+# indexes are built. page_cache.db holds paid page fetches and YouTube transcripts.
+EXTRA_SOURCES = ("page_cache.db",)
+
+
+def load_extra(sqlite_path: str, pg: psycopg.Connection, *, vector_ok: bool, log: Log = print) -> dict[str, int]:
+    """Create one extra file's tables in `pg` and copy them. Refuses when any of
+    them already exists (as `run` without --drop does): no half-merged states."""
+    src = open_sqlite(sqlite_path)
+    schema = introspect(src)
+    plan = build_plan(schema, vector_ok=vector_ok)
+    names = [t.name for t in schema.base_tables]
+    have = {r[0] for r in pg.execute(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename = ANY(%s)", (names,))}
+    if have:
+        raise RuntimeError(f"{sqlite_path}: tables already in the target: {sorted(have)}")
+    log(f"{sqlite_path}: creating {len(names)} tables ...")
+    for ddl in plan.create_tables:
+        pg.execute(ddl)
+    counts = {t.name: copy_table(src, pg, t, vector_ok=vector_ok, log=log) for t in schema.base_tables}
+    reset_sequences(pg, schema)
+    for ddl in plan.create_indexes:
+        pg.execute(ddl)
+    for t in names:
+        pg.execute(f"ANALYZE {q(t)}")
+    return counts
+
+
+def run(sqlite_path: str, dsn: str, *, drop: bool, only: set[str] | None, log: Log = print,
+        also: tuple[str, ...] = ()) -> tuple[Plan, dict[str, int]]:
     src = open_sqlite(sqlite_path)
     log(f"introspecting {sqlite_path} ...")
     schema = introspect(src)
@@ -186,4 +216,11 @@ def run(sqlite_path: str, dsn: str, *, drop: bool, only: set[str] | None, log: L
 
         log("analyze ...")
         pg.execute("ANALYZE")
+
+        import os
+        for extra in also:
+            if not os.path.exists(extra):
+                log(f"{extra}: not found, skipped")
+                continue
+            counts.update(load_extra(extra, pg, vector_ok=vector_ok, log=log))
     return plan, counts

@@ -215,3 +215,52 @@ def run(sqlite_path: str, dsn: str, *, log: Log = print) -> Report:
         log("note: " + n)
     log("VERIFY " + ("OK" if rep.ok else "FAILED") + " (counts, generated columns and NOCASE collations must match exactly; the rest is reported)")
     return rep
+
+
+def run_extra(sqlite_path: str, dsn: str, *, log: Log = print) -> bool:
+    """An extra file (load.EXTRA_SOURCES): every row of every table compared by
+    primary key, blobs by md5. Plain tables, so equal content is the whole test."""
+    import hashlib
+    import json
+    src = sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)
+    schema = introspect(src, count_rows=False, detect_json=False)
+    ok = True
+    with psycopg.connect(dsn) as pg:
+        for t in schema.base_tables:
+            cols = [c.name for c in t.plain_columns]
+            pk = t.pk or cols[:1]      # PK columns lead `cols` in every extra table
+            assert cols[:len(pk)] == pk, (t.name, pk)
+
+            # pgmigrate made JSON text columns jsonb: compare those as parsed JSON
+            jsonb = {r[0] for r in pg.execute(
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = %s AND data_type = 'jsonb'", (t.name,))}
+            jpos = {i for i, c in enumerate(cols) if c in jsonb}
+
+            def norm(row, md5_done):
+                out = []
+                for i, v in enumerate(row):
+                    if i in jpos and v is not None:
+                        v = json.dumps(json.loads(v) if isinstance(v, str) else v, sort_keys=True)
+                    elif isinstance(v, (bytes, memoryview)) and not md5_done:
+                        v = hashlib.md5(bytes(v)).hexdigest()
+                    elif isinstance(v, float):
+                        v = repr(v)
+                    out.append(v)
+                return tuple(out)
+            a = [norm(r, False) for r in src.execute(
+                "SELECT " + ", ".join(f'"{c}"' for c in cols) + f' FROM "{t.name}"')]
+            blob = {c.name for c in t.plain_columns if (c.decl or "").upper() == "BLOB"}
+            sel = ", ".join(f"md5({q(c)})" if c in blob else q(c) for c in cols)
+            b = [norm(r, True) for r in pg.execute(
+                f"SELECT {sel} FROM {q(t.name)}")]
+            if len(a) != len(b):
+                ok = False
+                log(f"  {t.name}: sqlite {len(a)} rows vs postgres {len(b)}")
+                continue
+            da = {r[:len(pk)]: r for r in a}
+            diff = [k for k, r in ((r[:len(pk)], r) for r in b) if da.get(k) != r]
+            ok &= not diff
+            log(f"  {t.name}: {len(a)} rows, {len(diff)} differ" + (f" (e.g. {diff[:2]})" if diff else ""))
+    log("VERIFY " + ("OK" if ok else "FAILED") + f" ({sqlite_path}: every row, blobs by md5)")
+    return ok

@@ -77,13 +77,17 @@ def pg_utc_text_ago(interval_sql: str) -> str:
             f"'YYYY-MM-DD HH24:MI:SS')")
 
 
-def _is_recipes_db(db_path) -> bool:
-    """Only recipes.db moves to Postgres; page_cache.db, training.db, media.db and
-    the rest stay SQLite files (docs/postgres-etl.md, scope)."""
+# The SQLite files whose tables live in the Postgres database: recipes.db, and
+# page_cache.db (paid page fetches + YouTube transcripts; curator 2026-12-04,
+# pgmigrate.load.EXTRA_SOURCES). training.db, media.db and the rest stay files.
+PG_FILES = (DEFAULT_DB, "page_cache.db")
+
+
+def _moves_to_pg(db_path) -> bool:
     p = str(db_path)
     if p.startswith("file:"):
         p = p[5:].split("?", 1)[0]
-    return Path(p).name == DEFAULT_DB
+    return Path(p).name in PG_FILES
 
 
 def connect(db_path: str = DEFAULT_DB, *, timeout: float = BUSY_TIMEOUT_S,
@@ -95,7 +99,7 @@ def connect(db_path: str = DEFAULT_DB, *, timeout: float = BUSY_TIMEOUT_S,
 
     With DB_BACKEND=postgres, recipes.db is served by PostgreSQL instead
     (BCC_PG_DSN), through input/pipeline/pg_compat: same interface, pooled."""
-    if backend() == "postgres" and _is_recipes_db(db_path):
+    if backend() == "postgres" and _moves_to_pg(db_path):
         from input.pipeline import pg_compat
         dsn = os.getenv("BCC_PG_DSN", "").strip()
         if not dsn:

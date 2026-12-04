@@ -41,14 +41,30 @@ def cmd_run(args) -> int:
     dsn = _dsn(args)
     t0 = time.perf_counter()
     only = set(args.tables.split(",")) if args.tables else None
-    plan, counts = load.run(args.sqlite, dsn, drop=args.drop, only=only)
+    also = tuple(x for x in (args.also or "").split(",") if x)
+    plan, counts = load.run(args.sqlite, dsn, drop=args.drop, only=only, also=also)
     print(f"loaded {sum(counts.values())} rows into {len(counts)} tables in {time.perf_counter() - t0:.0f}s")
     for w in plan.warnings:
         print("WARNING " + w)
     if args.skip_verify:
         return 0
     rep = verify.run(args.sqlite, dsn)
-    return 0 if rep.ok else 2
+    ok = rep.ok
+    for extra in also:
+        if os.path.exists(extra):
+            ok &= verify.run_extra(extra, dsn)
+    return 0 if ok else 2
+
+
+def cmd_add(args) -> int:
+    """Bring one extra file's tables into an existing database (no reload)."""
+    import psycopg
+    dsn = _dsn(args)
+    with psycopg.connect(dsn, autocommit=True) as pg:
+        vector_ok = pg.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'").fetchone() is not None
+        counts = load.load_extra(args.sqlite, pg, vector_ok=vector_ok)
+    print(f"loaded {sum(counts.values())} rows into {len(counts)} tables")
+    return 0 if verify.run_extra(args.sqlite, dsn) else 2
 
 
 def cmd_verify(args) -> int:
@@ -72,7 +88,15 @@ def main(argv=None) -> int:
     sr.add_argument("--drop", action="store_true", help="DROP SCHEMA public CASCADE on the target first")
     sr.add_argument("--tables", help="comma list: copy only these (schema is still built in full)")
     sr.add_argument("--skip-verify", action="store_true")
+    sr.add_argument("--also", default=",".join(load.EXTRA_SOURCES),
+                    help="comma list of extra SQLite files loaded into the same database "
+                         "(default: %(default)s; missing files are skipped; '' for none)")
     sr.set_defaults(fn=cmd_run)
+
+    sa = sub.add_parser("add", help="load one extra SQLite file's tables into an existing database")
+    sa.add_argument("--sqlite", required=True)
+    sa.add_argument("--dsn")
+    sa.set_defaults(fn=cmd_add)
 
     sv = sub.add_parser("verify", help="compare SQLite and Postgres")
     sv.add_argument("--sqlite", default="recipes.db")

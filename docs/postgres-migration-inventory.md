@@ -11,7 +11,7 @@ self-contained by split design). It ends with the decisions the curator owns.*
 | file | size | contents | migrate? |
 |---|---|---|---|
 | recipes.db | 557 MB | 76 tables — the system of record | **yes — this is the migration** |
-| page_cache.db | 1.17 GB | page_fetch_cache, 12,237 rows | recommend **stays SQLite** (append-mostly cache, one writer, disposable) |
+| page_cache.db | 1.17 GB | page_fetch_cache, 12,237 rows | ~~recommend stays SQLite~~ **moves to Postgres** (curator 2026-12-04: one engine, backed up with `bcc`, concurrent harvest workers; bcc-to-bailey-migration-plan §6) |
 | training.db | 674 MB | is_recipe_samples, 51,561 rows | recommend **stays SQLite** (ML corpus, bulk-write, rebuildable) |
 | media.db | 405 MB | page_screenshots 9,340 + tts_audio 825 (blobs) | recommend **stays SQLite** (blob store; Postgres bytea buys nothing) |
 

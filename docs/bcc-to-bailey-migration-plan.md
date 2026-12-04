@@ -428,6 +428,17 @@ names, case variants included), off-dish (60 recipes), dry-run rematch sweeps of
 tables in both modes; Postgres reads both settings (tested with temporary values, original
 row restored).
 
+**page_cache.db moves into Postgres (curator 2026-12-04).** The raw-page cache (paid
+fetches), the YouTube transcripts and the caption pace row now live in `bcc` beside the recipes:
+`db.PG_FILES` routes a `page_cache.db` path to Postgres, `pgmigrate run` loads it (`--also`), and
+`pgmigrate add --sqlite page_cache.db` brought it into the live `bcc` and `bcc_test` (8,079 rows,
+every row equal, blobs by md5). One engine, and the nightly dump now protects paid fetches the
+file backups never carried. Identical behaviour on both engines (reads of 300 cached pages,
+store, hit count kept on re-fetch, purge, transcripts, pacing). Speed: one read at a time is the
+same (3.4 vs 3.6 ms, gzip and Python dominate); eight workers at once finish 1.6x faster (600
+reads 1.12 s vs 1.84 s), because SQLite let one writer at a time record the hit counts. The purge
+job deletes and reports the table size; autovacuum makes the space reusable, no VACUUM FULL.
+
 **Indexes and server tuning (curator asked, 2026-12-04: "do we have optimized indexes on
 the postgres tables").** Not yet. The 204 indexes are SQLite's, carried one for one, plus
 GIN (fts), HNSW (vectors) and the generated-column ones. Audit: no exact duplicates, no
@@ -581,7 +592,8 @@ an eye on because a long refresh can overlap anything.
 **For §6 the chain is redesigned once, before the engine cut-over:** nightly
 `pg_dump -Fc bcc` → ADAM dated set, verified by `pg_restore --clean` into
 `bcc_test` and row-counted (the same shape as DPI's verify-into-dpi_test);
-training.db / media.db / page_cache.db keep the file path; `backup_check.py`
+training.db / media.db keep the file path (page_cache.db's tables are in `bcc` from §6
+on, so the dump carries them); `backup_check.py`
 gets a Postgres branch for checks A–C; Drive keeps receiving the dumps. The
 SQLite standby mechanism (file copy over SFTP) ends with §6; a Postgres standby
 is either a nightly `pg_restore` on the standby host or streaming replication
@@ -663,7 +675,9 @@ not part of this move.
   Item q is therefore required, not optional: without it the nightly backup on BAILEY fails.
 - **Parallel dish refreshes:** start at four at once on BAILEY (13.6 GB free of 32 GB with
   f2n, mbg, DPI and PostgreSQL running), not MARLEY's six, and measure.
-- **The page cache** (`page_cache.db`, 491 MB) is not on BAILEY; carry it on the day.
+- **The page cache** (`page_cache.db`, 491 MB) is not on BAILEY; carry it on the day. From
+  the Postgres cut-over it is not a file at all: `python -m pgmigrate run` loads it into `bcc`
+  with recipes.db (`--also`, default `page_cache.db`), so run it where the newest copy is.
 - **In-app alerts:** a failed backup now shows as a red marker on every admin page. After
   the flip the 06:00 check runs on BAILEY and writes to BAILEY's database, so the marker
   follows the live machine with no change.
