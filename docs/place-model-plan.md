@@ -58,6 +58,48 @@ The basis values for recipe links: `page` (the publisher declared it), `curator`
 it), `card` (the model's reading, used only when there is no dish). A dish-derived value is
 never stored on the recipe; it is read through the dish.
 
+### A dish's cuisine has three states
+
+Some dishes belong to no tradition: cauliflower, a green salad, roast chicken, mashed
+potatoes. Today a model filled a cuisine in for every dish because the field asked for one,
+so "Cauliflower" says American (its recipes: American 7, Italian 2, Indian 1), "Green Salad"
+says French, "Roast Chicken" says European. Under inheritance those guesses would spread to
+every recipe of the dish. So a dish's cuisine is one of three states, and the second and third
+are never confused (memory: absent is not zero):
+
+1. **A cuisine** (Moussaka: Greek). Confirmed links, `main` and optionally `also`.
+2. **Not decided**: nobody has looked. Whatever link exists is a proposal (`confirmed = 0`).
+3. **No single tradition**: a deliberate, confirmed answer.
+
+State 3 is stored with the same machinery as a cuisine, so it has a basis, evidence, a
+confirmed flag and an editor: a `cuisine_links` row to one reserved entry in `cuisines`,
+`key = 'no-single-tradition'`, `kind = 'none'`. A `kind = 'none'` entry is never offered as
+a cuisine: not in pickers, facets, cookbook sections, the cuisine tree or counts. It is a
+state, not a cuisine; there is no "International" or "Global" cuisine, which would be a
+dumping ground for whatever nobody sorted.
+
+**How inheritance treats it.** A recipe inherits its dish's cuisine only in state 1 with a
+confirmed link. In state 3 nothing is inherited: each recipe's own cuisine stands (the page's,
+a curator's, else the card's as a proposal). An aloo-gobi-style cauliflower recipe is Indian,
+an Italian roasted cauliflower is Italian, and a plain roast cauliflower from an American blog
+has none, rather than "American" because of where the blog is. In state 2 the dish's proposal
+is shown as a proposal on its recipes, never as a fact.
+
+**What it means for the cookbooks** (cuisine x chapter). A state-3 dish is never a section in
+any cuisine's book, but its recipes that carry a cuisine appear there through their own link:
+the Greek book's vegetable chapter picks up a Greek cauliflower recipe without calling
+cauliflower a Greek dish. Whether the no-tradition dishes themselves appear anywhere (an
+"everyday basics" collection) is a product decision, not a data one.
+
+**Finding the state-3 dishes.** A review pass puts the likely ones in front of the curator,
+proposed as `no-single-tradition` with the evidence, unconfirmed. Measured on the 883 dishes
+(2026-12-04): 14 have no cuisine at all, 184 carry a broad label (American 170, Mediterranean 8,
+European 3, Middle Eastern 3), and 4 have recipes split with no cuisine above 60% (Broccoli,
+Cabbage, Yogurt Cake, Parsnip Soup): 199 dishes. Most of the 170 American ones are really
+American (cornbread, mac and cheese); the rest are American only because the pages we found
+were. A model can sort them first (the evidence is the recipes' spread and the dish's own
+history), but the curator confirms: the proposal never decides.
+
 **Evidence stays where it is, and stops being overwritten.** `recipeCuisine` keeps exactly
 what the publisher wrote (it is also the schema.org field we export, so the export writes the
 effective cuisine's name there instead of the stored text). `_identity.*` keeps the card's
@@ -112,6 +154,9 @@ Each step is checked on both engines (SQLite snapshot and bcc_test) before it sh
 2. **Dish links confirmed.** The 880 `field` dish links and 243 place links are proposals;
    the curator confirms them in the cuisines and places editors. Recipes inherit only what a
    dish has CONFIRMED, otherwise the dish's link counts as a proposal on the recipe too.
+   First the reserved `no-single-tradition` entry is added and the review pass proposes it
+   for the ~199 likely dishes, so the curator settles those before anything inherits.
+   The dish editor offers "no single tradition" beside the cuisine picker.
 3. **Recipe links seeded.** One pass writes a recipe link where the recipe differs from its
    dish: from the page (`recipeCuisine` and the page's region, canonicalised and found in
    the lists) or from a curator edit already in `provenance` (where `fromCard` and
@@ -135,3 +180,7 @@ Each step is checked on both engines (SQLite snapshot and bcc_test) before it sh
 3. `traditionalContext`: move to the dish story, or keep on the recipe as prose?
 4. Should a recipe be allowed a different cuisine from its dish without a person confirming
    it (the page says so), or does a page-declared difference stay a proposal?
+5. No-single-tradition dishes: should they appear anywhere as dishes (an "everyday basics"
+   collection), or only through their recipes that carry a cuisine?
+6. Places for a no-single-tradition dish: same three states (a place, not decided, none)?
+   The plan assumes yes, with the same reserved-entry approach in `places`.
