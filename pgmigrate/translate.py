@@ -45,6 +45,15 @@ PG_EXTRA_GENERATED = {
          "THEN (data #>> '{_match,candidates,0,distance}')::double precision END)")]
     for t in FTS_TABLES
 }
+# master_recipes only: the dish card thumbnail pick and the competitiveness rollup
+# scan these across ~12k rows (1.6 s from `data`, 2026-12-04, dishes.py).
+PG_EXTRA_GENERATED["master_recipes"] = PG_EXTRA_GENERATED["master_recipes"] + [
+    ("master_kind", "text", "(data #>> '{_master,kind}')"),
+    ("master_rank", "bigint", "bcc_to_int(data #>> '{_master,rank}')"),
+    # the card image: og-thumb (cooped) first, else the hotlinked schema.org image[0]
+    ("card_image", "text",
+     "COALESCE(NULLIF(data #>> '{_source,previewImage}', ''), data #>> '{image,0}')"),
+]
 PG_EXTRA_INDEXED = {"likely_dish"}   # the ones a WHERE filters on; the rest are read, not searched
 
 _TYPE_MAP = {

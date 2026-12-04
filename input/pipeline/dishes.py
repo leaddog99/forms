@@ -29,6 +29,8 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
+from input.pipeline import db as db_lib
+
 
 def _enable_vec_best_effort(conn: sqlite3.Connection) -> None:
     """Load sqlite-vec on `conn` so the vec-cleanup AFTER DELETE triggers
@@ -903,7 +905,7 @@ def recompute_competitiveness(conn: sqlite3.Connection) -> dict:
     sibling refreshes — so it lives OFF the hot refresh path, recomputed whole
     here. Singleton chapters get NULL (a percentile of one is meaningless).
     Returns {chapters, dishes_updated}."""
-    rows = conn.execute(
+    rows = conn.execute(db_lib.sql(
         "SELECT json_extract(data,'$.classification.chapter') AS chapter, "
         "json_extract(data,'$._master.dish') AS dish, "
         # NO COALESCE TO 0. An unmeasured winner used to contribute 0 to its
@@ -921,7 +923,13 @@ def recompute_competitiveness(conn: sqlite3.Connection) -> dict:
         "WHERE json_extract(data,'$._master.kind') = 'top' "
         "  AND json_extract(data,'$._master.dish') IS NOT NULL "
         "  AND json_extract(data,'$.classification.chapter') IS NOT NULL "
-        "GROUP BY chapter, dish"
+        "GROUP BY chapter, dish",
+        # Postgres: the generated columns (same values; AVG skips NULL sums alike).
+        "SELECT chapter, dish_key, AVG(domain_authority + page_authority) "
+        "FROM master_recipes "
+        "WHERE master_kind = 'top' "
+        "  AND dish_key IS NOT NULL AND chapter IS NOT NULL "
+        "GROUP BY chapter, dish_key")
     ).fetchall()
     by_chapter: dict[str, list] = {}
     for chapter, dish, ap in rows:
@@ -962,6 +970,34 @@ def list_dishes(conn: sqlite3.Connection) -> list[dict]:
     return [row_to_dict(r) for r in rows]
 
 
+def _best_images_sql(one_dish: bool):
+    """The per-dish thumbnail query, rows of (dish, img, rank). SQLite scans every
+    candidate and the caller's loop keeps, per dish, the lowest rank (missing =
+    9999; ties to the first row, i.e. the lowest id) with a non-blank image.
+    Postgres makes that same pick in SQL and returns one row per dish, so the
+    loop just copies it, from the card_image / master_rank generated columns
+    (pgmigrate) so the scan never opens the JSON."""
+    lite = ("""
+        SELECT json_extract(data, '$._master.dish') AS dish,
+               COALESCE(
+                   NULLIF(json_extract(data, '$._source.previewImage'), ''),
+                   json_extract(data, '$.image[0]')
+               ) AS img,
+               COALESCE(CAST(json_extract(data, '$._master.rank') AS INTEGER), 9999) AS rank
+        FROM master_recipes
+        WHERE json_extract(data, '$._master.dish') IS NOT NULL
+""" + (" AND dish_key = ?" if one_dish else ""))
+    return db_lib.sql(
+        lite,
+        f"""
+        SELECT DISTINCT ON (dish_key) dish_key, card_image, COALESCE(master_rank, 9999) AS rank
+        FROM master_recipes
+        WHERE dish_key IS NOT NULL{" AND dish_key = %s" if one_dish else ""}
+          AND card_image IS NOT NULL AND card_image <> ''
+        ORDER BY dish_key, rank, id
+        """)
+
+
 def representative_images(conn: sqlite3.Connection) -> dict:
     """{dish_name: image_url} — each dish's card image DERIVED from its recipes (the
     recipe table), not a stored column. For each dish, picks the best-RANKED master
@@ -974,16 +1010,7 @@ def representative_images(conn: sqlite3.Connection) -> dict:
     covers legacy dishes too). `_master.rank`/`kind='top'` is the denormalized label the
     top-recipes tiles deliberately distrust for RANKING, but for a thumbnail it's fine —
     any decent top recipe's hero. No denormalized `dishes.image` data is introduced."""
-    sql = """
-        SELECT json_extract(data, '$._master.dish') AS dish,
-               COALESCE(
-                   NULLIF(json_extract(data, '$._source.previewImage'), ''),
-                   json_extract(data, '$.image[0]')
-               ) AS img,
-               COALESCE(CAST(json_extract(data, '$._master.rank') AS INTEGER), 9999) AS rank
-        FROM master_recipes
-        WHERE json_extract(data, '$._master.dish') IS NOT NULL
-    """
+    sql = _best_images_sql(False)
     try:
         best: dict = {}   # dish -> (rank, img)
         for dish, img, rank in conn.execute(sql).fetchall():
@@ -1012,20 +1039,8 @@ def refresh_preview_images(conn: sqlite3.Connection, only_dish: str | None = Non
 
     Returns the number of dish rows updated. `only_dish` scopes both the scan
     (via the indexed dish_key generated column) and the writes to one dish."""
-    sql = """
-        SELECT json_extract(data, '$._master.dish') AS dish,
-               COALESCE(
-                   NULLIF(json_extract(data, '$._source.previewImage'), ''),
-                   json_extract(data, '$.image[0]')
-               ) AS img,
-               COALESCE(CAST(json_extract(data, '$._master.rank') AS INTEGER), 9999) AS rank
-        FROM master_recipes
-        WHERE json_extract(data, '$._master.dish') IS NOT NULL
-    """
-    args: tuple = ()
-    if only_dish:
-        sql += " AND dish_key = ?"
-        args = (only_dish,)
+    sql = _best_images_sql(bool(only_dish))
+    args: tuple = (only_dish,) if only_dish else ()
     best: dict = {}   # dish -> (rank, img)
     for dish, img, rank in conn.execute(sql, args):
         if not dish or not img:
@@ -1640,10 +1655,12 @@ def orphan_master_rows_for_dish(conn: sqlite3.Connection, dish_name: str,
     Returns (kept_publisher, orphaned)."""
     from input.pipeline import vector_store
     from input.pipeline.embeddings import bytes_to_vec
-    rows = conn.execute(
+    rows = conn.execute(db_lib.sql(
         "SELECT id, data, embedding FROM master_recipes WHERE "
         "json_extract(data, '$._master.dish') = ? AND "
-        "json_extract(data, '$._master.kind') = ?", (dish_name, kind)).fetchall()
+        "json_extract(data, '$._master.kind') = ?",
+        "SELECT id, data, embedding FROM master_recipes WHERE "
+        "dish_key = %s AND master_kind = %s"), (dish_name, kind)).fetchall()
     kept = orphaned = 0
     for rid, data, blob in rows:
         try:
