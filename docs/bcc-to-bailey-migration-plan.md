@@ -324,7 +324,39 @@ has run clean). `scripts/pg_census.py` lists what is still refused (122 of 1,752
 strings, 47 files, on the first run). Found and fixed on the way: the databases had the
 Windows libc locale (text sorted unlike SQLite; `bootstrap_pg.py --recreate-wrong-locale`
 moves them to builtin C.UTF-8) and the ETL dropped `COLLATE NOCASE` on seven columns
-including `dishes.name` (now an ICU `nocase` collation; verify checks it).
+including `dishes.name` (now an ICU `nocase` collation; verify checks it). Reloaded
+2026-12-04 into the recreated databases: VERIFY OK on both. The sortkey check still
+reports ~20,000 inversions, but 19,991 of them are one row: Postgres `unaccent` folds
+`«` to `<<` and Python's NFKD keeps it, so `«stafidopsoma»…` sorts first in one and
+last in the other. The rest (~15) are Turkish `ı` and Greek final `ς` (`casefold` vs
+`lower`). The locale itself now agrees with SQLite; these are differences between the
+two sort-key functions, to settle when the app's sort moves into SQL.
+
+**The end state is native Postgres SQL (curator, 2026-12-04: "eventually I want high
+performance native postgres sql in the app").** The translation layer is the bridge,
+not the destination. Phase A (now): pg_compat translates the mechanical differences so
+the app runs on Postgres and the two backends can be compared on live data. Phase B
+(after the cut-over has run clean and SQLite is retired): every query is rewritten as
+plain Postgres and `pg_compat.translate` is deleted. Concretely:
+
+- `%s` placeholders written in the source, no runtime `?` rewriting and no per-statement
+  translation cache.
+- No SAVEPOINT per statement. Transactions are explicit (`with conn.transaction()`) and a
+  failed statement aborts its transaction, as Postgres intends.
+- `RETURNING id` written where the id is wanted, not appended to every INSERT.
+- jsonb operators (`->>`, `@>`, `?`) with GIN indexes in place of `json_extract`, and
+  `ON CONFLICT … DO UPDATE` in place of `INSERT OR REPLACE`.
+- `ILIKE` only where case-insensitivity is meant; `LIKE` (and its btree index) elsewhere.
+- psycopg's own row factories (`dict_row`, `namedtuple_row`) and server-side cursors for
+  large reads, in place of the compat `Row` and full fetch.
+- `COPY` for bulk loads and `executemany` pipelines for batches.
+- Each hot query checked with `EXPLAIN (ANALYZE, BUFFERS)` and indexed for Postgres.
+
+So that Phase A work is not thrown away, the hand-ports done now (the census list) are
+written as native Postgres from the start, not as more translation rules. Each sits in
+the `db.backend() == "postgres"` branch until SQLite goes, when the SQLite branch is
+deleted. `scripts/pg_census.py` can later be turned round to list the statements still
+going through `translate`, which is the Phase B worklist.
 
 **Connections at scale (curator, 2026-12-04: "potentially thousands of concurrent
 users").** Pooling is psycopg_pool, not hand-written. Each BCC process (the server, every
