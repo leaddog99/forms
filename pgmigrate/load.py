@@ -47,6 +47,13 @@ def extension_schema(pg: psycopg.Connection, name: str) -> str:
     return row[0]
 
 
+def database_locale(pg: psycopg.Connection) -> str:
+    """'builtin C.UTF-8' is the one that sorts text like SQLite (see bootstrap_pg.WANT_LOCALE)."""
+    prov, loc, coll = pg.execute("SELECT datlocprovider::text, datlocale, datcollate FROM pg_database "
+                                 "WHERE datname = current_database()").fetchone()
+    return f"{ {'b': 'builtin', 'c': 'libc', 'i': 'icu'}.get(prov, prov) } {loc or coll}"
+
+
 def ensure_extensions(pg: psycopg.Connection) -> bool:
     pg.execute("CREATE EXTENSION IF NOT EXISTS unaccent")
     pg.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
@@ -147,6 +154,10 @@ def run(sqlite_path: str, dsn: str, *, drop: bool, only: set[str] | None, log: L
         vector_ok = ensure_extensions(pg)
         plan = build_plan(schema, vector_ok=vector_ok)
         log(f"vector extension: {'available' if vector_ok else 'MISSING - real[] fallback'}")
+        locale = database_locale(pg)
+        log(f"database locale: {locale}" + ("" if locale == "builtin C.UTF-8" else
+            "  WARNING: text will not sort like SQLite (byte order); recreate the database with "
+            "scripts/bootstrap_pg.py --recreate-wrong-locale"))
         preflight(src, schema, log)
 
         log("creating functions + tables ...")

@@ -13,7 +13,10 @@ Each step is skipped when already done:
 1. Generates the bcc role's password and appends BCC_PG_DSN / BCC_PG_TEST_DSN to
    .env, if absent.
 2. CREATE ROLE bcc (or re-syncs its password to .env), search_path = public,
-   extensions; CREATE DATABASE bcc and bcc_test owned by it, UTF8.
+   extensions; CREATE DATABASE bcc and bcc_test owned by it, UTF8, builtin locale
+   C.UTF-8 (see WANT_LOCALE). A database found with another locale is reported and
+   left alone, unless --recreate-wrong-locale is given: then it is dropped and
+   recreated empty (it holds only an ETL copy; reload it with pgmigrate).
 3. In each database: CREATE SCHEMA extensions with vector, unaccent and pg_trgm in
    it, USAGE granted to bcc. They live outside `public` because
    `python -m pgmigrate run --drop` executes DROP SCHEMA public CASCADE, and because
@@ -23,7 +26,7 @@ Each step is skipped when already done:
 
 Never touches any other database on the server (dpi, f2n, mbg and their tests).
 
-Usage, ON BAILEY:  python scripts\\bootstrap_pg.py
+Usage, ON BAILEY:  python scripts\\bootstrap_pg.py [--recreate-wrong-locale]
 """
 
 from __future__ import annotations
@@ -44,6 +47,13 @@ DATABASES = ("bcc", "bcc_test")
 EXTENSIONS = ("vector", "unaccent", "pg_trgm")
 HOST, PORT = "127.0.0.1", 5432
 DEFAULT_PSQL = r"C:\Program Files\PostgreSQL\18\bin\psql.exe"
+# Databases use PostgreSQL's builtin provider, C.UTF-8: text sorts by code point, the
+# same order SQLite gives, and lower()/upper()/~* still know Unicode. The server's
+# default (English_United States.1252, a Windows libc collation) ignores spaces and
+# punctuation when sorting and placed 20,088 of 20,174 master recipe names
+# differently from SQLite (2026-12-04); libc collations can also shift under an OS
+# update, which silently invalidates text indexes. Tested on PG 18 the same day.
+WANT_LOCALE = "b C.UTF-8"
 
 
 def _read_env() -> dict[str, str]:
@@ -118,12 +128,25 @@ def main() -> None:
         print(f"role {ROLE}: created")
     psql.run("postgres", f"ALTER ROLE {ROLE} SET search_path = public, extensions;")
 
+    recreate = "--recreate-wrong-locale" in sys.argv[1:]
     for db in DATABASES:
-        if psql.run("postgres", "SELECT 1 FROM pg_database WHERE datname = :'db';", db=db):
-            print(f"database {db}: exists")
+        locale = psql.run("postgres", "SELECT datlocprovider::text || ' ' || coalesce(datlocale, datcollate) "
+                                      "FROM pg_database WHERE datname = :'db';", db=db)
+        if locale and locale != WANT_LOCALE:
+            if not recreate:
+                print(f"database {db}: exists, WRONG LOCALE ({locale}, want {WANT_LOCALE}); "
+                      f"rerun with --recreate-wrong-locale to drop and recreate it (its contents are "
+                      f"an ETL copy: reload with python -m pgmigrate run)")
+                continue
+            psql.run("postgres", f"DROP DATABASE {db} WITH (FORCE);")
+            print(f"database {db}: dropped (was {locale})")
+            locale = ""
+        if locale:
+            print(f"database {db}: exists ({locale})")
         else:
-            psql.run("postgres", f"CREATE DATABASE {db} OWNER {ROLE} ENCODING 'UTF8' TEMPLATE template0;")
-            print(f"database {db}: created")
+            psql.run("postgres", f"CREATE DATABASE {db} OWNER {ROLE} ENCODING 'UTF8' TEMPLATE template0 "
+                                 f"LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8' LC_COLLATE 'C' LC_CTYPE 'C';")
+            print(f"database {db}: created ({WANT_LOCALE})")
 
     for db in DATABASES:
         creates = "\n".join(f"CREATE EXTENSION IF NOT EXISTS {e} SCHEMA extensions;" for e in EXTENSIONS)
