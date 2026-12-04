@@ -317,6 +317,27 @@ is turned on. For step 4: `/dish-coverage` reads the whole table into Python and
 index on every request (`save_recipe_api.py`, "Keyword demand: ONE scan"); in Postgres the port
 should let the database do that match instead (a `pg_trgm` or `tsvector` index on `keyword`).
 
+**Step 4 started 2026-12-04: the hybrid port.** `input/pipeline/pg_compat.py` behind
+`DB_BACKEND` (curator's choice of three: a compatibility layer for the mechanical
+differences, hand-written Postgres for the semantic ones, the layer removed once Postgres
+has run clean). `scripts/pg_census.py` lists what is still refused (122 of 1,752 SQL
+strings, 47 files, on the first run). Found and fixed on the way: the databases had the
+Windows libc locale (text sorted unlike SQLite; `bootstrap_pg.py --recreate-wrong-locale`
+moves them to builtin C.UTF-8) and the ETL dropped `COLLATE NOCASE` on seven columns
+including `dishes.name` (now an ICU `nocase` collation; verify checks it).
+
+**Connections at scale (curator, 2026-12-04: "potentially thousands of concurrent
+users").** Pooling is psycopg_pool, not hand-written. Each BCC process (the server, every
+job) owns a pool of `BCC_PG_POOL_MAX` (default 10); a connection is held only inside a
+transaction, so a request waiting on a fetch or an LLM call holds none. The ceiling is the
+server's `max_connections` (PostgreSQL default 100) shared with f2n, mbg and DPI: the sum
+of every process's pool maximum, plus the other apps', must stay under it. Before the
+cut-over: read `SHOW max_connections` and each app's pool size, and set BCC's so a full
+complement of jobs (the parallel-job cap) cannot exhaust it. When BCC runs as more than
+one server process, put PgBouncer (transaction pooling) in front of Postgres; the
+pool-per-process design does not preclude it, as long as no code relies on session state
+(temp tables, `SET` without `LOCAL`, advisory locks held across transactions).
+
 ---
 
 ## 7. Embeddings: text-embedding-3-small → text-embedding-3-large (3,072 d)
