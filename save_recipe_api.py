@@ -6698,7 +6698,7 @@ def list_dish_top_recipes(name: str):
                 # NULLS LAST spelled out: SQLite puts NULLs last under DESC,
                 # Postgres puts them first.
                 """
-                SELECT m.id, m.recipe_id, m.data,
+                SELECT m.id, m.recipe_id, m.card,
                        dp.rank_score, dp.ou_percentile, dp.power_percentile, dp.ou
                 FROM dish_run_data_points dp
                 JOIN master_recipes m
@@ -6731,15 +6731,15 @@ def list_dish_top_recipes(name: str):
                     """,
                     # A missing rank sorts first, as SQLite's ASC put its NULL.
                     """
-                    SELECT m.id, m.recipe_id, m.data,
+                    SELECT m.id, m.recipe_id, m.card,
                            dp.rank_score, dp.ou_percentile, dp.power_percentile, dp.ou
                     FROM master_recipes m
                     LEFT JOIN dish_run_data_points dp
                       ON dp.dish_name = %(dish)s AND dp.url = m.url_normalized
                     WHERE m.dish_key = %(dish)s
-                      AND m.data #>> '{_master,kind}' = 'top'
+                      AND m.master_kind = 'top'
                     ORDER BY dp.rank_score DESC NULLS LAST,
-                             bcc_to_num(m.data #>> '{_master,rank}') ASC NULLS FIRST,
+                             m.master_rank ASC NULLS FIRST,
                              m.traffic DESC NULLS LAST, m.id
                     """),
                     {"dish": dish},
@@ -6750,28 +6750,12 @@ def list_dish_top_recipes(name: str):
                     d = json.loads(dj)
                 except Exception:
                     continue
-                source = d.get("_source") or {}
-                master = d.get("_master") or {}
-                exc = master.get("exceptionalism") or {}
-                scoring = d.get("_scoring") or {}
                 out.append({
                     "id": seq_id,
                     "recipe_id": recipe_uuid,
-                    "name": d.get("name") or "(no title)",
+                    **_dish_top_fields(d),
                     "rank": seq,   # position in canonical rank_score order (1 = top)
-                    "source_url": source.get("originalUrl") or "",
-                    "site_name": friendly_site_name(
-                        source.get("siteName"), source.get("originalUrl")),
                     "bcc_url": _bcc_link_permalink(recipe_uuid),
-                    "queries": master.get("queries") or [],
-                    "search_line": master.get("search_line"),
-                    "seat_line": master.get("seat_line"),
-                    "grade": exc.get("grade"),
-                    "exc_score": exc.get("score"),
-                    "exc_basis": exc.get("basis") or {},
-                    "pa": scoring.get("pageAuthority"),
-                    "da": scoring.get("domainAuthority"),
-                    "ou": scoring.get("ouScore"),
                     # Final SQL-computed blend score + percentiles from the
                     # scoring ledger (null if this dish hasn't been scored yet).
                     "rank_score": rank_score,
@@ -6783,16 +6767,6 @@ def list_dish_top_recipes(name: str):
                     # stamped on the recipe): the two agree on 16 of 11,672
                     # winners (measured 2026-11-28). None when unscored.
                     "ou_run": ou_run,
-                    # Cooped og:image thumbnail (preferred) — falls
-                    # back to the hotlinked schema.org image[0] when
-                    # the row pre-dates the coopt pipeline. UI prefers
-                    # preview_image; the hotlink is the legacy
-                    # fallback for pre-coopt rows.
-                    "preview_image": source.get("previewImage") or "",
-                    "fallback_image": (
-                        (d.get("image") or [None])[0]
-                        if isinstance(d.get("image"), list) else None
-                    ),
                 })
             # Editor's Choice awards — a SEPARATE band, not merged into the ranked
             # list. They carry no ledger row (they never entered a run), so the
@@ -6806,30 +6780,16 @@ def list_dish_top_recipes(name: str):
                        WHERE json_extract(data,'$._master.dish') = :dish
                          AND json_extract(data,'$._master.kind') = 'editors_choice'
                        ORDER BY json_extract(data,'$._master.awarded_at') DESC, id""",
-                    """SELECT id, recipe_id, data FROM master_recipes
-                       WHERE dish_key = %(dish)s
-                         AND data #>> '{_master,kind}' = 'editors_choice'
-                       ORDER BY data #>> '{_master,awarded_at}' DESC NULLS LAST, id"""),
+                    """SELECT id, recipe_id, card FROM master_recipes
+                       WHERE dish_key = %(dish)s AND master_kind = 'editors_choice'
+                       ORDER BY card #>> '{_master,awarded_at}' DESC NULLS LAST, id"""),
                     {"dish": dish},
                 ).fetchall():
-                    ad = json.loads(adj)
-                    a_src = ad.get("_source") or {}
-                    a_sc = ad.get("_scoring") or {}
-                    a_m = ad.get("_master") or {}
                     awards.append({
                         "id": aid,
                         "recipe_id": a_uuid,
-                        "name": ad.get("name") or "(no title)",
-                        "source_url": a_src.get("originalUrl") or "",
-                        "site_name": friendly_site_name(
-                            a_src.get("siteName"), a_src.get("originalUrl")),
+                        **_dish_award_fields(json.loads(adj)),
                         "bcc_url": _bcc_link_permalink(a_uuid),
-                        "note": a_m.get("note"),
-                        "awarded_at": a_m.get("awarded_at"),
-                        "pa": a_sc.get("pageAuthority"),
-                        "da": a_sc.get("domainAuthority"),
-                        "ou": a_sc.get("ouScore"),
-                        "preview_image": a_src.get("previewImage") or "",
                     })
             except Exception as e:
                 print(f"[WARN] editors-choice band for {dish!r} skipped: {e}")
@@ -7182,10 +7142,10 @@ def list_dish_cohort(name: str):
                 LEFT JOIN (
                     SELECT DISTINCT ON (url_normalized)
                            url_normalized,
-                           data #>> '{name}' AS name,
-                           COALESCE(data #>> '{_source,previewImage}',
-                                    data #>> '{image,0}') AS preview_image,
-                           data #>> '{_master,exceptionalism,grade}' AS grade,
+                           card #>> '{name}' AS name,
+                           COALESCE(card #>> '{_source,previewImage}',
+                                    card #>> '{image,0}') AS preview_image,
+                           card #>> '{_master,exceptionalism,grade}' AS grade,
                            traffic
                     FROM master_recipes
                     WHERE user_id = 0 AND dish_key = %(dish)s
@@ -14198,6 +14158,51 @@ def _slim_exceptionalism(exc):
     return out
 
 
+def _dish_top_fields(d: dict) -> dict:
+    """The fields a dish page's top-recipes row takes from the recipe document. Runs
+    on `data` or on Postgres' `card` (pgmigrate bcc_card keeps these paths)."""
+    source = d.get("_source") or {}
+    master = d.get("_master") or {}
+    exc = master.get("exceptionalism") or {}
+    scoring = d.get("_scoring") or {}
+    return {
+        "name": d.get("name") or "(no title)",
+        "source_url": source.get("originalUrl") or "",
+        "site_name": friendly_site_name(source.get("siteName"), source.get("originalUrl")),
+        "queries": master.get("queries") or [],
+        "search_line": master.get("search_line"),
+        "seat_line": master.get("seat_line"),
+        "grade": exc.get("grade"),
+        "exc_score": exc.get("score"),
+        "exc_basis": exc.get("basis") or {},
+        "pa": scoring.get("pageAuthority"),
+        "da": scoring.get("domainAuthority"),
+        "ou": scoring.get("ouScore"),
+        # Cooped og:image thumbnail (preferred) - falls back to the hotlinked
+        # schema.org image[0] when the row pre-dates the coopt pipeline.
+        "preview_image": source.get("previewImage") or "",
+        "fallback_image": (d.get("image") or [None])[0] if isinstance(d.get("image"), list) else None,
+    }
+
+
+def _dish_award_fields(d: dict) -> dict:
+    """The fields an editor's-choice row takes from the recipe document (data or card)."""
+    src = d.get("_source") or {}
+    sc = d.get("_scoring") or {}
+    m = d.get("_master") or {}
+    return {
+        "name": d.get("name") or "(no title)",
+        "source_url": src.get("originalUrl") or "",
+        "site_name": friendly_site_name(src.get("siteName"), src.get("originalUrl")),
+        "note": m.get("note"),
+        "awarded_at": m.get("awarded_at"),
+        "pa": sc.get("pageAuthority"),
+        "da": sc.get("domainAuthority"),
+        "ou": sc.get("ouScore"),
+        "preview_image": src.get("previewImage") or "",
+    }
+
+
 def _recipe_list_data(d: dict) -> dict:
     out: dict = {"name": d.get("name")}
     cls = d.get("classification") or {}
@@ -14828,6 +14833,9 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
             # carries the sort key COVERS it and wins on the planner's own
             # costing; the outer query then opens `data` for one page of rows.
             # No INDEXED BY: a hint would break under filters and on rename.
+            # Postgres reads `card` (pgmigrate bcc_card): the document cut to what
+            # _recipe_list_data reads, same shape, ~0.9 KB instead of ~15 KB.
+            _list_doc = "card" if pg else "data"
             if pg and q:
                 # Postgres: join the match ONCE. The per-row lookups above read a
                 # CTE Postgres materializes (it is referenced more than once) and
@@ -14837,14 +14845,14 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                 qm_order = re.sub(r"\(SELECT (rel|tier) FROM temp\.q_match WHERE id = \w+\.id\)",
                                   r"qm.qm_\1", order_by)
                 page_sql = (
-                    f"SELECT {table}.id, recipe_id, user_id, data, source_changed_at, "
+                    f"SELECT {table}.id, recipe_id, user_id, {_list_doc}, source_changed_at, "
                     f"created_at, updated_at, qm.qm_rel, qm.qm_tier, source_class FROM {table} "
                     f"JOIN (SELECT id AS qm_id, rel AS qm_rel, tier AS qm_tier FROM q_match) qm "
                     f"  ON qm.qm_id = {table}.id "
                     f"WHERE {where} ORDER BY {qm_order} LIMIT ? OFFSET ?")
             else:
                 page_sql = (
-                    f"SELECT id, recipe_id, user_id, data, source_changed_at, "
+                    f"SELECT id, recipe_id, user_id, {_list_doc}, source_changed_at, "
                     f"created_at, updated_at{rel_col}, source_class FROM {table} WHERE id IN ("
                     f"SELECT id FROM {table} WHERE {where} "
                     f"ORDER BY {order_by} LIMIT ? OFFSET ?) "
@@ -15016,7 +15024,10 @@ def list_recipes(user_id: int = PLACEHOLDER_USER_ID, summary: int = 0,
           f"limit={limit} sort={sort}")
     try:
         with _db() as conn:
-            sql = (f"SELECT id, recipe_id, user_id, data, source_changed_at, created_at, updated_at "
+            # summary on Postgres: `card` (bcc_card), the document cut to what
+            # _recipe_list_data reads - ~0.9 KB a row instead of ~15 KB.
+            doc = "card" if (summary and db_lib.is_pg()) else "data"
+            sql = (f"SELECT id, recipe_id, user_id, {doc}, source_changed_at, created_at, updated_at "
                    f"FROM {table} WHERE user_id = ? ORDER BY {order_by}")
             params: list = [user_id]
             if limit and limit > 0:

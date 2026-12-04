@@ -55,7 +55,8 @@ EDITABLE_FIELDS = (
 # `_source.capture` by the YouTube ladder (intake/youtube_source.py) and
 # carried through the save (recipe_model.SourceInfo.capture).
 _CAPTURE_CHANNEL = "json_extract(data,'$._source.capture.channel_id')"
-_CAPTURE_CHANNEL_PG = "(data #>> '{_source,capture,channel_id}')"
+# Postgres: the generated, indexed capture_channel column (pgmigrate PG_EXTRA_GENERATED).
+_CAPTURE_CHANNEL_PG = "capture_channel"
 
 _YT_ID_RE = re.compile(r"^UC[0-9A-Za-z_-]{22}$")
 
@@ -285,7 +286,7 @@ def recipes_for_channel(conn: sqlite3.Connection, channel_id: str) -> dict:
             rows = conn.execute(db_lib.sql(
                 f"SELECT recipe_id, json_extract(data,'$.name'), json_extract(data,'$._source.capture.rung') "
                 f"FROM {tbl} WHERE {_CAPTURE_CHANNEL} = ?",
-                f"SELECT recipe_id, data #>> '{{name}}', data #>> '{{_source,capture,rung}}' "
+                f"SELECT recipe_id, card #>> '{{name}}', data #>> '{{_source,capture,rung}}' "
                 f"FROM {tbl} WHERE {_CAPTURE_CHANNEL_PG} = %s"), (cid,)).fetchall()
         except sqlite3.OperationalError:
             continue

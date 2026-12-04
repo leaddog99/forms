@@ -54,6 +54,22 @@ PG_EXTRA_GENERATED["master_recipes"] = PG_EXTRA_GENERATED["master_recipes"] + [
     ("card_image", "text",
      "COALESCE(NULLIF(data #>> '{_source,previewImage}', ''), data #>> '{image,0}')"),
 ]
+# Tier columns (memory project_json_vs_columns_tiers, 2026-12-04). Every read of `data`
+# decompresses the whole ~15 KB document, so the busy readers get their own columns:
+#   card            the recipe document cut down to the paths list views read, SAME
+#                   nesting and keys (bcc_card). The readers' Python runs unchanged on
+#                   it: _recipe_list_data (search, /recipes?summary=1) and the dish
+#                   page's top-recipes / editor's-choice rows. ~0.6-1 KB against 15 KB:
+#                   a 200-row search page 44 ms -> ~2 ms.
+#   author_name     the credit (chefs: credit counts, a cook's recipes), indexed.
+#   capture_channel the video channel a recipe was captured from (channels), indexed.
+for _t in FTS_TABLES:
+    PG_EXTRA_GENERATED[_t] = PG_EXTRA_GENERATED[_t] + [
+        ("card", "jsonb", "bcc_card(data)"),
+        ("author_name", "text", "COALESCE(data #>> '{author,name}', data #>> '{author,0,name}')"),
+        ("capture_channel", "text", "(data #>> '{_source,capture,channel_id}')"),
+    ]
+
 # Postgres-only indexes on tables the SQLite schema cannot express (pg_trgm).
 # is_recipe_samples (training.db): the labeling page's substring search over url,
 # title and 1.46 B chars of page text. Measured 2026-12-04 on 140k rows: a rare word
@@ -65,7 +81,7 @@ PG_EXTRA_INDEX_SQL = {
         f"CREATE INDEX IF NOT EXISTS idx_isr_{c}_lower_trgm ON is_recipe_samples "
         f"USING gin (lower({c}) gin_trgm_ops)" for c in ("url", "title", "content")],
 }
-PG_EXTRA_INDEXED = {"likely_dish"}   # the ones a WHERE filters on; the rest are read, not searched
+PG_EXTRA_INDEXED = {"likely_dish", "author_name", "capture_channel"}   # the ones a WHERE filters on; the rest are read, not searched
 
 _TYPE_MAP = {
     "INTEGER": "bigint",
@@ -203,6 +219,54 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
            translate(s,
                      chr(8216)||chr(8217)||chr(8220)||chr(8221)||chr(8211)||chr(8212)||chr(8722)||chr(160),
                      '''''' || '""---' || ' ')))
+$$;
+"""
+
+CARD_FUNCTION_SQL = r"""
+-- bcc_card: the recipe document restricted to what list views read, in the SAME shape,
+-- so the readers' Python (save_recipe_api._recipe_list_data, the dish page rows) gives
+-- the same answer on it as on `data`. A block the document has as a non-empty object
+-- keeps exactly the listed keys (null when absent: .get() reads the same); `_master`
+-- is kept even when empty (_recipe_list_data tests isinstance, not truthiness);
+-- `image` is kept whole only when there is no previewImage (the only case a card shows
+-- it), else as [image[0]] for the dish page's fallback. Declared IMMUTABLE so it can
+-- back a generated column: it depends on nothing but its argument.
+-- ADD A PATH HERE when a list view starts reading one (and to _recipe_list_data).
+CREATE OR REPLACE FUNCTION bcc_card(d jsonb) RETURNS jsonb
+LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
+  SELECT jsonb_build_object('name', d -> 'name')
+    || CASE WHEN jsonb_typeof(d -> 'classification') = 'object' AND d -> 'classification' <> '{}'::jsonb
+            THEN jsonb_build_object('classification', jsonb_build_object('chapter', d #> '{classification,chapter}'))
+            ELSE '{}'::jsonb END
+    || CASE WHEN jsonb_typeof(d -> '_scoring') = 'object' AND d -> '_scoring' <> '{}'::jsonb
+            THEN jsonb_build_object('_scoring', jsonb_build_object(
+                   'ouScore', d #> '{_scoring,ouScore}', 'pageAuthority', d #> '{_scoring,pageAuthority}',
+                   'domainAuthority', d #> '{_scoring,domainAuthority}', 'rootDomain', d #> '{_scoring,rootDomain}'))
+            ELSE '{}'::jsonb END
+    || CASE WHEN jsonb_typeof(d -> '_source') = 'object' AND d -> '_source' <> '{}'::jsonb
+            THEN jsonb_build_object('_source', jsonb_build_object(
+                   'originalUrl', d #> '{_source,originalUrl}', 'previewImage', d #> '{_source,previewImage}',
+                   'siteName', d #> '{_source,siteName}'))
+            ELSE '{}'::jsonb END
+    || CASE WHEN jsonb_typeof(d -> '_batch') = 'object' AND d -> '_batch' <> '{}'::jsonb
+            THEN jsonb_build_object('_batch', jsonb_build_object('rank', d #> '{_batch,rank}', 'name', d #> '{_batch,name}'))
+            ELSE '{}'::jsonb END
+    || CASE WHEN jsonb_typeof(d -> '_master') = 'object'
+            THEN jsonb_build_object('_master', jsonb_build_object(
+                   'exceptionalism', d #> '{_master,exceptionalism}', 'queries', d #> '{_master,queries}',
+                   'search_line', d #> '{_master,search_line}', 'seat_line', d #> '{_master,seat_line}',
+                   'note', d #> '{_master,note}', 'awarded_at', d #> '{_master,awarded_at}'))
+            ELSE '{}'::jsonb END
+    || CASE WHEN d -> '_grade' IS NOT NULL THEN jsonb_build_object('_grade', d -> '_grade') ELSE '{}'::jsonb END
+    || CASE WHEN d -> 'image' IS NULL THEN '{}'::jsonb
+            WHEN btrim(COALESCE(CASE WHEN jsonb_typeof(d #> '{_source,previewImage}') = 'string'
+                                     THEN d #>> '{_source,previewImage}' END, ''), E' \t\n\r\f\v') = ''
+                 THEN jsonb_build_object('image', d -> 'image')
+            WHEN jsonb_typeof(d -> 'image') = 'array' THEN jsonb_build_object('image', jsonb_build_array(d -> 'image' -> 0))
+            ELSE '{}'::jsonb END
+    || CASE WHEN jsonb_typeof(d -> 'provenance') = 'object'
+            THEN jsonb_build_object('provenance', jsonb_build_object('author', d #> '{provenance,author}'))
+            ELSE '{}'::jsonb END
 $$;
 """
 
@@ -406,4 +470,4 @@ def functions_sql(unaccent_schema: str = "extensions") -> str:
     """FUNCTIONS_SQL with the unaccent extension's schema filled in."""
     if not unaccent_schema.isidentifier():
         raise ValueError(f"odd schema name {unaccent_schema!r}")
-    return FUNCTIONS_SQL.replace("@UNACCENT@", unaccent_schema)
+    return FUNCTIONS_SQL.replace("@UNACCENT@", unaccent_schema) + CARD_FUNCTION_SQL

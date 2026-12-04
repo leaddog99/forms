@@ -236,7 +236,10 @@ def _credits(chef: dict) -> list[str]:
 
 
 _AUTHOR_SQL = "COALESCE(json_extract(data, '$.author.name'), json_extract(data, '$.author[0].name'))"
-_AUTHOR_PG = "COALESCE(data #>> '{author,name}', data #>> '{author,0,name}')"
+# Postgres: the generated, indexed author_name column (pgmigrate PG_EXTRA_GENERATED),
+# = COALESCE(data #>> '{author,name}', data #>> '{author,0,name}'), so a credit count
+# no longer decompresses all 20k documents (2.2 s -> ms, 2026-12-04).
+_AUTHOR_PG = "author_name"
 
 
 def credit_counts(conn: sqlite3.Connection) -> dict:
@@ -258,13 +261,28 @@ def recipes_for_chef(conn: sqlite3.Connection, name: str, limit: int = 200) -> l
     if not chef:
         return []
     keys = {credit_key(s) for s in _credits(chef)}
-    rows = conn.execute(db_lib.sql(
+    if db_lib.is_pg():
+        # Postgres: match the cook's spellings against the DISTINCT credits (a few
+        # thousand, read off idx_master_recipes_author_name), then fetch only those
+        # rows. Fetching every credited row's card to match in Python was 196 ms for
+        # a 300-recipe cook; this is a few ms.
+        names = [r[0] for r in conn.execute(db_lib.sql(
+            "-- Postgres only", "SELECT DISTINCT author_name FROM master_recipes WHERE author_name IS NOT NULL"))
+            if credit_key(r[0]) in keys]
+        rows = conn.execute(db_lib.sql(
+            "-- Postgres only",
+            "SELECT author_name, url_normalized, card #>> '{name}', dish_key, master_rank, "
+            "card #>> '{_source,originalUrl}' FROM master_recipes WHERE author_name = ANY(%s)"),
+            (names,)).fetchall() if names else []
+    else:
+        rows = None
+    rows = rows if rows is not None else conn.execute(db_lib.sql(
         f"SELECT {_AUTHOR_SQL}, url_normalized, json_extract(data, '$.name'), json_extract(data, '$._master.dish'), "
         f"json_extract(data, '$._master.rank'), json_extract(data, '$._source.originalUrl') FROM master_recipes "
         f"WHERE {_AUTHOR_SQL} IS NOT NULL",
         # master_rank: the integer rank (generated), as json_extract returns it typed
-        f"SELECT {_AUTHOR_PG}, url_normalized, data #>> '{{name}}', dish_key, "
-        f"master_rank, data #>> '{{_source,originalUrl}}' FROM master_recipes "
+        f"SELECT {_AUTHOR_PG}, url_normalized, card #>> '{{name}}', dish_key, "
+        f"master_rank, card #>> '{{_source,originalUrl}}' FROM master_recipes "
         f"WHERE {_AUTHOR_PG} IS NOT NULL"))
     out = [{"url": r[1], "title": r[2], "dish": r[3], "rank": r[4], "source_url": r[5] or r[1]}
            for r in rows if credit_key(r[0]) in keys]

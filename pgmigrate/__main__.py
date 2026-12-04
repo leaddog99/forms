@@ -67,6 +67,33 @@ def cmd_add(args) -> int:
     return 0 if verify.run_extra(args.sqlite, dsn) else 2
 
 
+def cmd_columns(args) -> int:
+    """Bring an existing database's Postgres-only generated columns up to date (no
+    reload): refresh the helper functions (bcc_card ...), add each PG_EXTRA_GENERATED
+    column the table lacks, index the PG_EXTRA_INDEXED ones, ANALYZE. Idempotent."""
+    import time
+    import psycopg
+    from .translate import PG_EXTRA_GENERATED, PG_EXTRA_INDEXED, functions_sql, q
+    with psycopg.connect(_dsn(args), autocommit=True) as pg:
+        pg.execute(functions_sql(load.extension_schema(pg, "unaccent")))
+        for t, cols in PG_EXTRA_GENERATED.items():
+            have = {r[0] for r in pg.execute(
+                "SELECT column_name FROM information_schema.columns WHERE table_name = %s", (t,))}
+            if not have:
+                continue
+            new = [(c, typ, expr) for c, typ, expr in cols if c not in have]
+            t0 = time.perf_counter()
+            if new:
+                pg.execute(f"ALTER TABLE {q(t)} " + ", ".join(
+                    f"ADD COLUMN {q(c)} {typ} GENERATED ALWAYS AS ({expr}) STORED" for c, typ, expr in new))
+            for c, _, _ in cols:
+                if c in PG_EXTRA_INDEXED:
+                    pg.execute(f"CREATE INDEX IF NOT EXISTS idx_{t}_{c} ON {q(t)} ({q(c)})")
+            pg.execute(f"ANALYZE {q(t)}")
+            print(f"{t}: added {[c for c, _, _ in new] or 'nothing'} in {time.perf_counter() - t0:.1f}s")
+    return 0
+
+
 def cmd_verify(args) -> int:
     rep = verify.run(args.sqlite, _dsn(args))
     return 0 if rep.ok else 2
@@ -97,6 +124,10 @@ def main(argv=None) -> int:
     sa.add_argument("--sqlite", required=True)
     sa.add_argument("--dsn")
     sa.set_defaults(fn=cmd_add)
+
+    sc = sub.add_parser("columns", help="add missing Postgres-only generated columns to an existing database")
+    sc.add_argument("--dsn")
+    sc.set_defaults(fn=cmd_columns)
 
     sv = sub.add_parser("verify", help="compare SQLite and Postgres")
     sv.add_argument("--sqlite", default="recipes.db")
