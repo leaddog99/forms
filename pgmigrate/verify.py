@@ -33,11 +33,13 @@ class Report:
     fts: list[tuple[str, int, int, int]] = field(default_factory=list)    # term, sqlite hits, pg hits, overlap
     vectors: list[tuple[str, int, int]] = field(default_factory=list)     # table, sqlite non-null, pg non-null
     knn_overlap: list[tuple[str, int]] = field(default_factory=list)      # dish, overlap of top-5
+    collation_mismatches: list[str] = field(default_factory=list)       # "table.col: want nocase, got ..."
     notes: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
-        return not self.count_mismatches and not any(n for n, _ in self.generated_mismatches.values())
+        return (not self.count_mismatches and not self.collation_mismatches
+                and not any(n for n, _ in self.generated_mismatches.values()))
 
 
 def _close(a, b) -> bool:
@@ -110,6 +112,22 @@ def _inversions(order_a: list, order_b: list) -> int:
         return merged, inv
 
     return sort_count(seq)[1]
+
+
+def _collations(src, pg, schema: Schema, rep: Report, log: Log) -> None:
+    """Every SQLite COLLATE NOCASE column must arrive with the nocase collation: without it
+    a lookup like dishes.name = 'cauliflower' stops finding 'Cauliflower' and nothing errors."""
+    want = [(t.name, c.name) for t in schema.base_tables for c in t.columns if c.collate == "NOCASE"]
+    for table, col in want:
+        row = pg.execute("SELECT coalesce(co.collname, 'default') FROM pg_attribute a "
+                         "LEFT JOIN pg_collation co ON co.oid = a.attcollation AND a.attcollation <> 100 "
+                         "WHERE a.attrelid = to_regclass(%s) AND a.attname = %s", (q(table), col)).fetchone()
+        got = row[0] if row else "missing"
+        if got != "nocase":
+            rep.collation_mismatches.append(f"{table}.{col}: want nocase, got {got}")
+    log(f"collations: {len(want)} NOCASE columns, {len(rep.collation_mismatches)} mismatches")
+    for m in rep.collation_mismatches:
+        log("  COLLATION MISMATCH " + m)
 
 
 def _sortkey(src, pg, schema: Schema, rep: Report, log: Log) -> None:
@@ -189,10 +207,11 @@ def run(sqlite_path: str, dsn: str, *, log: Log = print) -> Report:
         vector_ok = pg.execute("SELECT 1 FROM pg_extension WHERE extname = 'vector'").fetchone() is not None
         _counts(src, pg, schema, rep, log)
         _generated(src, pg, schema, rep, log)
+        _collations(src, pg, schema, rep, log)
         _sortkey(src, pg, schema, rep, log)
         _fts(src, pg, schema, rep, log)
         _vectors(src, pg, schema, rep, log, vector_ok)
     for n in rep.notes:
         log("note: " + n)
-    log("VERIFY " + ("OK" if rep.ok else "FAILED") + " (counts + generated columns must match exactly; the rest is reported)")
+    log("VERIFY " + ("OK" if rep.ok else "FAILED") + " (counts, generated columns and NOCASE collations must match exactly; the rest is reported)")
     return rep

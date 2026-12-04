@@ -24,6 +24,7 @@ class Column:
     pk: int                 # 0 = not in PK, else 1-based position
     hidden: int             # PRAGMA table_xinfo: 0 plain, 2 virtual generated, 3 stored generated
     gen_expr: Optional[str] = None
+    collate: Optional[str] = None   # declared COLLATE, upper-cased ('NOCASE'); None = binary
 
     @property
     def generated(self) -> bool:
@@ -186,6 +187,22 @@ def _generated_exprs(create_sql: str, columns: list[Column]) -> None:
         c.gen_expr = _norm(create_sql[open_idx + 1:end - 1])
 
 
+def _collations(create_sql: str, columns: list[Column]) -> None:
+    """A column's COLLATE clause (SQLite: NOCASE, RTRIM, BINARY). Read from the column's own
+    definition; comments are stripped first because they may hold commas."""
+    body = re.sub(r"--[^\n]*", "", create_sql)
+    open_idx = body.find("(")
+    if open_idx < 0:
+        return
+    by_name = {c.name.lower(): c for c in columns}
+    for part in _split_top_level(body[open_idx + 1:_balanced(body, open_idx) - 1]):
+        m = re.match(r'\s*("[^"]+"|`[^`]+`|\[[^\]]+\]|\w+)', part)
+        col = by_name.get(_unquote(m.group(1)).lower()) if m else None
+        c = re.search(r"\bCOLLATE\s+(\w+)", part, re.I)
+        if col is not None and c:
+            col.collate = c.group(1).upper()
+
+
 def _checks(create_sql: str) -> list[str]:
     out = []
     for m in re.finditer(r"\bCHECK\s*\(", create_sql, re.I):
@@ -266,6 +283,7 @@ def introspect(conn: sqlite3.Connection, *, count_rows: bool = True, detect_json
         t = Table(name=name, sql=sql, columns=cols, kind=kind)
         if kind == "base":
             _generated_exprs(sql, cols)
+            _collations(sql, cols)
             t.checks = _checks(sql)
             t.autoincrement = "AUTOINCREMENT" in up
             for il in conn.execute(f'PRAGMA index_list("{name}")').fetchall():
