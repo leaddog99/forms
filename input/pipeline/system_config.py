@@ -1223,7 +1223,7 @@ SYSTEM_DEFAULTS: list[dict] = [
         "label": "Default sort of the recipe list",
         "description": "The sort Clear resets the recipe editor's search box to, for a user "
                        "who has not chosen their own. One of the list's sort keys: "
-                       "updated_desc, created_desc, name_asc, ou_desc, pa_desc, power_desc, "
+                       "updated_desc, created_desc, name_asc, score_desc, ou_desc, pa_desc, power_desc, "
                        "chapter_asc, quality, hotlist.",
     },
     {

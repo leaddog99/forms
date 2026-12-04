@@ -14280,6 +14280,26 @@ _CHAPTER_SQL = "bcc_sortkey(chapter)"
 _TOTAL = "id ASC"
 _AUTHORITY_TAIL = f"traffic DESC NULLS LAST, {_TOTAL}"
 
+# THE DISH SCORE (curator 2026-12-04: "use the 'score' we're using in dishes for
+# the time being"): rank_score from the dish's last scored run, the OU/power
+# percentile blend 0-100 WITHIN that dish's cohort, keyed (dish, url). A master
+# row reads its own dish's point; a personal row borrows the master row at the
+# same URL. NULL = never scored (absent, not 0): it sorts last.
+_DISH_SCORE_SQL = {
+    "master_recipes": ("(SELECT dp.rank_score FROM dish_run_data_points dp "
+                       "WHERE dp.dish_name = master_recipes.dish_key "
+                       "AND dp.url = master_recipes.url_normalized)"),
+    "recipes": ("(SELECT dp.rank_score FROM master_recipes mm JOIN dish_run_data_points dp "
+                "ON dp.dish_name = mm.dish_key AND dp.url = mm.url_normalized "
+                "WHERE mm.url_normalized = recipes.url_normalized LIMIT 1)"),
+}
+
+
+def _order_sql(order_by: str, table: str) -> str:
+    """Fill a SORT_SQL clause's {SCORE} and {T} for `table` (one of two literals)."""
+    return order_by.replace("{SCORE}", _DISH_SCORE_SQL[table]).replace("{T}", table)
+
+
 SORT_SQL = {
     # Only meaningful alongside q= — with no text match temp.q_match does not
     # exist, so _recipes_search_impl falls back to the default rather than
@@ -14289,6 +14309,7 @@ SORT_SQL = {
     "updated_desc": f"updated_at DESC, {_TOTAL}",
     "created_desc": f"created_at DESC, {_TOTAL}",
     "name_asc":     f"{_NAME_SQL} ASC NULLS LAST, {_TOTAL}",
+    "score_desc":   f"{{SCORE}} DESC NULLS LAST, ou_score DESC NULLS LAST, {_AUTHORITY_TAIL}",
     "ou_desc":      f"ou_score DESC NULLS LAST, {_AUTHORITY_TAIL}",
     "pa_desc":      f"page_authority DESC NULLS LAST, {_AUTHORITY_TAIL}",
     "power_desc":   f"power DESC NULLS LAST, page_authority DESC NULLS LAST, {_AUTHORITY_TAIL}",
@@ -14750,7 +14771,8 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
         order_by = f"(SELECT tier FROM temp.q_match WHERE id = {{T}}.id) ASC, {order_by}"
     # Relevance and the tier read temp.q_match, which is named per request;
     # bind the table.
-    order_by = order_by.replace("{T}", table)
+    order_by = _order_sql(order_by, table)
+    score_col = _DISH_SCORE_SQL[table]
     # THE HOTLIST IS A SELECTION, not just an ordering — and it is ONE page
     # per publisher (curator, 2026-08-24, second correction: 1,683 qualifying
     # rows "sorted by pct" read as noise — the hotlist means THE hot page of
@@ -14846,14 +14868,14 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                                   r"qm.qm_\1", order_by)
                 page_sql = (
                     f"SELECT {table}.id, recipe_id, user_id, {_list_doc}, source_changed_at, "
-                    f"created_at, updated_at, qm.qm_rel, qm.qm_tier, source_class FROM {table} "
+                    f"created_at, updated_at, qm.qm_rel, qm.qm_tier, source_class, {score_col} FROM {table} "
                     f"JOIN (SELECT id AS qm_id, rel AS qm_rel, tier AS qm_tier FROM q_match) qm "
                     f"  ON qm.qm_id = {table}.id "
                     f"WHERE {where} ORDER BY {qm_order} LIMIT ? OFFSET ?")
             else:
                 page_sql = (
                     f"SELECT id, recipe_id, user_id, {_list_doc}, source_changed_at, "
-                    f"created_at, updated_at{rel_col}, source_class FROM {table} WHERE id IN ("
+                    f"created_at, updated_at{rel_col}, source_class, {score_col} FROM {table} WHERE id IN ("
                     f"SELECT id FROM {table} WHERE {where} "
                     f"ORDER BY {order_by} LIMIT ? OFFSET ?) "
                     f"ORDER BY {order_by}")
@@ -14876,6 +14898,9 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                     "match": MATCH_TIER_LABEL.get(row[8]),
                     # web | video | social - the lane (SOURCE_CLASS_SQL).
                     "source_class": row[9],
+                    # The dish score (rank_score, 0-100 within the recipe's dish);
+                    # None = never scored.
+                    "score": round(row[10], 1) if row[10] is not None else None,
                 })
 
             facet_counts: dict = {}
@@ -15020,6 +15045,7 @@ def list_recipes(user_id: int = PLACEHOLDER_USER_ID, summary: int = 0,
         if sort != DEFAULT_SORT:
             print(f"[LIST] unknown sort {sort!r} — falling back to {DEFAULT_SORT}")
         order_by = SORT_SQL[DEFAULT_SORT]
+    order_by = _order_sql(order_by, table)
     print(f"[LIST] List recipes user_id={user_id} table={table} summary={summary} "
           f"limit={limit} sort={sort}")
     try:

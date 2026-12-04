@@ -440,6 +440,28 @@
       flex-shrink: 0;
       display: flex; align-items: center; justify-content: center;
     }
+    /* Dish score badge (2026-12-04): a small gauge on the plate's corner. The
+       ring fills to the score (0-100, the recipe's standing within its dish);
+       --s is set per card. Unscored recipes show no badge (absent, not 0). */
+    .recipe-item .thumb { position: relative; }
+    .recipe-item .score-badge {
+      position: absolute; left: 6px; bottom: 6px;
+      width: 38px; height: 38px; border-radius: 50%;
+      background: conic-gradient(var(--ring, var(--accent)) calc(var(--s) * 1%), rgba(255,255,255,.55) 0);
+      box-shadow: 0 1px 4px rgba(0,0,0,.28);
+      display: flex; align-items: center; justify-content: center;
+    }
+    .recipe-item .score-badge span {
+      width: 30px; height: 30px; border-radius: 50%;
+      background: #fff; color: var(--ink-strong, #1a1410);
+      display: flex; align-items: center; justify-content: center;
+      font-family: var(--sans, system-ui, sans-serif); font-size: 13px; font-weight: 700; line-height: 1;
+      font-variant-numeric: tabular-nums; letter-spacing: -.02em;
+    }
+    .recipe-item .score-badge.top  { --ring: #2f7d4f; }
+    .recipe-item .score-badge.mid  { --ring: var(--accent); }
+    .recipe-item .score-badge.low  { --ring: #a39a91; }
+    .recipe-item .score-badge.low span { color: var(--muted); font-weight: 600; }
     .recipe-item .thumb img {
       width: 100%; height: 100%;
       object-fit: cover;
@@ -3994,6 +4016,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     const SORT_FIELDS = {
       name:          { get: r => (r.data && r.data.name) || '',                                        type: 'str' },
       chapter:       { get: r => (r.data && r.data.classification && r.data.classification.chapter) || '', type: 'str' },
+      // The dish score: rank_score 0-100 within the recipe's dish, sent by the
+      // server beside the row (not in data). Missing = never scored, sorts last.
+      score:         { get: r => r.score,                                                               type: 'num' },
       ouScore:       { get: r => (r.data && r.data._scoring && r.data._scoring.ouScore),               type: 'num' },
       pageAuthority: { get: r => (r.data && r.data._scoring && r.data._scoring.pageAuthority),         type: 'num' },
       recipeScore:   { get: r => (r.data && r.data._scoring && r.data._scoring.recipeScore),           type: 'num' },
@@ -4033,6 +4058,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       updated_desc:  { label: "Last modified (newest)",   order: [["updated_at", "desc"]] },
       created_desc:  { label: "Date added (newest)",      order: [["created_at", "desc"]] },
       name_asc:      { label: "Name (A–Z)",               order: [["name", "asc"]] },
+      // The score the Dishes editor ranks by (OU/power blend within each dish);
+      // OU breaks ties. Curator 2026-12-04, "for the time being".
+      score_desc:    { label: "Score (highest)",          order: [["score", "desc"], ["ouScore", "desc"]] },
       ou_desc:       { label: "OU score (highest)",       order: [["ouScore", "desc"]] },
       pa_desc:       { label: "Page authority (highest)", order: [["pageAuthority", "desc"]] },
       // Raw authority, the other half of the OU/power blend. OU measures a page
@@ -5295,12 +5323,29 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           img.alt = '';
           // If the URL 404s or hotlink-blocks, swap to the placeholder
           // glyph rather than show a broken-image icon.
+          // Swap the img alone, so the score badge beside it survives.
           img.onerror = () => {
-            thumb.innerHTML = '<span class="thumb-placeholder">🍳</span>';
+            const ph = document.createElement('span');
+            ph.className = 'thumb-placeholder';
+            ph.textContent = '🍳';
+            img.replaceWith(ph);
           };
           thumb.appendChild(img);
         } else {
           thumb.innerHTML = '<span class="thumb-placeholder">🍳</span>';
+        }
+        // Dish score badge: only when scored (null = never scored, no badge).
+        if (typeof r.score === 'number') {
+          const sc = Math.round(r.score);
+          const badge = document.createElement('div');
+          badge.className = 'score-badge ' + (sc >= 75 ? 'top' : sc >= 40 ? 'mid' : 'low');
+          badge.style.setProperty('--s', String(Math.max(0, Math.min(100, sc))));
+          badge.title = `Score ${sc} of 100: where this recipe stands among the recipes for its dish ` +
+                        `(how far it outperforms its own site, blended with page + site authority)`;
+          const num = document.createElement('span');
+          num.textContent = String(sc);
+          badge.appendChild(num);
+          thumb.appendChild(badge);
         }
         item.appendChild(thumb);
 
