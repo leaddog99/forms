@@ -200,6 +200,11 @@ def _pool(dsn: str):
                 timeout=float(_int_env("BCC_PG_POOL_TIMEOUT", 30)),
                 kwargs={"autocommit": True},
                 configure=_configure,
+                # Test a connection before handing it out (one round trip, ~0.06 ms):
+                # after a Postgres restart the pooled connections are dead, and
+                # without this each would fail one request before being replaced.
+                # The other apps on the server do the same (pool_pre_ping=True).
+                check=ConnectionPool.check_connection,
                 name="bcc",
                 open=True,
             )

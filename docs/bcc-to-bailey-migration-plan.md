@@ -392,6 +392,13 @@ when their queries are native. The Postgres-specific pass, before the cut-over:
 3. Server settings are stock: shared_buffers 128 MB, random_page_cost 4 (spinning-disk
    default), work_mem 4 MB. On BAILEY's SSD and RAM these want raising, but the
    server is shared with f2n, DPI and mbg, so it is one decision for all four apps.
+   DRAFTED 2026-12-04: `scripts/pg_server_settings.sql` (shared_buffers 2 GB,
+   effective_cache_size 8 GB, work_mem 16 MB, maintenance_work_mem 512 MB,
+   random_page_cost 1.1, max_wal_size 4 GB, lz4 WAL, pg_stat_statements, slow-query
+   log at 500 ms, a 5-minute idle-in-transaction limit on the bcc role only), with
+   `pg_server_settings_rollback.sql`. Both tested on a scratch PG 18 cluster. Needs the
+   superuser and one Postgres restart; DPI, F2N and MBG reconnect by themselves
+   (pool_pre_ping), and BCC's pool now checks connections the same way.
 
  (the census list) are
 written as native Postgres from the start, not as more translation rules. Each sits in
