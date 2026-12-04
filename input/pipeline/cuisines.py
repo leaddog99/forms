@@ -48,7 +48,14 @@ import unicodedata
 from datetime import datetime, timezone
 from typing import Optional
 
-KINDS = ("cuisine", "group")
+KINDS = ("cuisine", "group", "none")
+# kind 'none': ONE reserved entry, NO_TRADITION. A dish linked to it has been judged to
+# belong to no single cooking tradition (cauliflower, green salad, roast chicken): a
+# deliberate answer, distinct from "not decided" (no confirmed link). It is a STATE,
+# not a cuisine: never matched by name (find), never in the tree (list_all), never a
+# parent or child, never a cookbook section. docs/place-model-plan.md, three states.
+NO_TRADITION = "no-single-tradition"
+NO_TRADITION_NAME = "No single tradition"
 ENTITY_TYPES = ("dish", "domain", "recipe", "chef")
 # main  the content is of this cuisine
 # also  it also belongs here (a Greek/Turkish dish: main Greek, also Turkish)
@@ -294,6 +301,17 @@ def write_details(conn: sqlite3.Connection, key: str, details: dict, *, source: 
         conn.commit()
 
 
+def ensure_no_tradition(conn: sqlite3.Connection, *, commit: bool = True) -> dict:
+    """The reserved kind-'none' entry (NO_TRADITION), created on first use."""
+    row = get(conn, NO_TRADITION)
+    if row is None:
+        row = upsert(conn, key=NO_TRADITION, name=NO_TRADITION_NAME, kind="none",
+                     notes="Reserved: a dish judged to belong to no single cooking tradition. "
+                           "Not a cuisine; never listed, matched or used as a cookbook section.",
+                     commit=commit)
+    return row
+
+
 def find(conn: sqlite3.Connection, text: str) -> Optional[dict]:
     """The cuisine a name or other name stands for, compared with case, accents,
     spaces and hyphens folded ('Italian American' finds 'Italian-American'). None
@@ -302,7 +320,7 @@ def find(conn: sqlite3.Connection, text: str) -> Optional[dict]:
     want = _norm_name(text)
     if not want:
         return None
-    for key, name, aka in conn.execute("SELECT key, name, also_known FROM cuisines"):
+    for key, name, aka in conn.execute("SELECT key, name, also_known FROM cuisines WHERE kind <> 'none'"):
         if _norm_name(name) == want or any(_norm_name(a) == want for a in _jlist(aka)):
             return get(conn, key)
     return None
@@ -384,6 +402,8 @@ def add_parent(conn: sqlite3.Connection, key: str, parent_key: str, *, primary: 
         raise ValueError("a cuisine cannot sit under itself")
     if me["kind"] == "group":
         raise ValueError(f"{me['name']!r} is a group; a group sits under nothing")
+    if "none" in (me["kind"], par["kind"]):
+        raise ValueError(f"{NO_TRADITION_NAME!r} is a state, not a cuisine: it has no place in the tree")
     if parent_key in descendants(conn, key):
         raise ValueError(f"{par['name']!r} is already beneath {me['name']!r}")
     if basis not in BASES:
@@ -636,7 +656,7 @@ def list_all(conn: sqlite3.Connection) -> list[dict]:
     `n_here` (linked to exactly this cuisine) and `dishes_total` (this cuisine and
     everything beneath it through any parent, each dish once)."""
     ensure_tables(conn)
-    rows = {r[0]: _row(r) for r in conn.execute(f"SELECT {_COLS} FROM cuisines")}
+    rows = {r[0]: _row(r) for r in conn.execute(f"SELECT {_COLS} FROM cuisines WHERE kind <> 'none'")}
     prim: dict = {}
     all_parents: dict = {}
     for ck, pk, pr in conn.execute("SELECT cuisine_key, parent_key, is_primary FROM cuisine_parents"):

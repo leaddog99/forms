@@ -1,0 +1,1834 @@
+{
+ "note": "decided under curator delegation 2026-12-04 (model verdict, reviewed by Claude)",
+ "model": "claude-opus-5-5",
+ "before": {
+  "Ambrosia Salad": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Apple Brown Betty": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Apple Cake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Apple Crisp": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Apple Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Apple Sauce": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Bacon Wrapped Scallops": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Bacon Wrapped Water Chestnuts": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Baked Chicken Breast": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Baked Potato": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Baked Stuffed Shrimp": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Banana Bread": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Banana Cream Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Banana Muffins": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Banana Pudding": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Barbecue Ribs": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Barbecue Sauce": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Barley": [
+   {
+    "cuisine_key": "mediterranean",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Mediterranean'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Beef Short Ribs": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Beef Stew": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Berry Crisp": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Biscuits": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Blondies": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Blood Orange": [],
+  "Bloody Mary": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Blueberry Crumble": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Blueberry Muffins": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Blueberry Preserves": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Bluefish": [
+   {
+    "cuisine_key": "mediterranean",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Mediterranean'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Boston Cream Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Breakfast Bars": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Breakfast Casserole": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Broccoli": [],
+  "Broccoli Cheddar Soup": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Broccoli Salad": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Brownies": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Buddha Bowl": [],
+  "Buffalo Chicken Dip": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Bundt Cake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Butter Cookies": [],
+  "Buttercream Frosting": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Buttermilk Biscuits": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Buttermilk Pancakes": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Butternut Squash Soup": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cabbage": [],
+  "Candied Pecans": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Carrot Cake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cauliflower": [],
+  "Cauliflower Soup": [
+   {
+    "cuisine_key": "mediterranean",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Mediterranean'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cheese Ball": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cheese Sauce": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cheesecake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken and Dumplings": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken and Rice": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken Breast - Boneless": [],
+  "Chicken Kabobs": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken Noodle Soup": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken Pot Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken Salad": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken Shawarma": [
+   {
+    "cuisine_key": "middle-eastern",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Middle Eastern'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken Stew": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken Tenders": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken Thighs - Bone In": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken Thighs - Boneless": [],
+  "Chicken Wings": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chicken Wrap": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chili": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chocolate Cake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chocolate Chip Cookies": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chocolate Cream Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Chocolate Crinkle Cookies": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cinnamon Roll": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cobb Salad": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cobbler": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Coconut Cake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Coconut Cream Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Coleslaw": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Corn Casserole": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Corn Chowder": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Corn Muffin": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cornbread": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Corned Beef Hash": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cosmopolitan": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Country Style Pork Ribs": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Crab Cakes": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cranberry Jam": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cranberry Sauce": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cream Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Cupcakes": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Detroit-Style Pizza": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Deviled Eggs": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Dinner Rolls": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Eggnog": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Espresso Martini": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Fried Eggs": [],
+  "Fudge": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Granola": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Granola Bars": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Green Bean Casserole": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Grilled Cheese Sandwich": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Grilled Corn on the Cob": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Halibut": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Ham and Bean Soup": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Hamburger": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Honey Baked Ham": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Hot Honey Chicken Thighs": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Hot Toddy": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Iced Tea": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Indian Pudding": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Key Lime Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Lamb Kabobs": [
+   {
+    "cuisine_key": "middle-eastern",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Middle Eastern'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Lemon Bars": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Lemonade": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Macaroni and Cheese": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Manhattan": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Manhattan Clam Chowder": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Martini": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Mashed Potatoes": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Meatloaf": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Milkshake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Monkey Bread": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Monte Cristo Sandwich": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Moscow Mule": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Muffins": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "New England Clam Chowder": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "New York Cheesecake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "No-Knead Bread": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Oatmeal Cookies": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Old Fashioned": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Overnight Oats": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pan-Seared Steak": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pancakes": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Parsnip Soup": [
+   {
+    "cuisine_key": "british",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'British'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pasta Salad": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Peach Cobbler": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Peach Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Peanut Butter Cookies": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pecan Pralines": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Persimmon Jam": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Philly Cheesesteak": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pie Crust": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pita Bread": [
+   {
+    "cuisine_key": "middle-eastern",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Middle Eastern'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Popovers": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pork and Beans": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pork Chops": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pork Loin Roast": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pork Shoulder": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pork Tenderloin": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pot Roast": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Potato Salad": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Potato Soup": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Prime Rib": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pulled Pork": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pumpkin Bread": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pumpkin Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Pumpkin Soup": [],
+  "Quinoa Salad": [
+   {
+    "cuisine_key": "mediterranean",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Mediterranean'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Red Velvet Cake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Rice Pudding": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Roast Chicken": [],
+  "Roast Turkey": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Roasted Cauliflower": [],
+  "Roasted Vegetables": [],
+  "Salisbury Steak": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Scalloped Potatoes": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Scrambled Eggs": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Sheet Pan Fish": [
+   {
+    "cuisine_key": "mediterranean",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Mediterranean'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Shrimp and Corn Chowder": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Sloppy Joes": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Smoothie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Sourdough Bread": [],
+  "Spinach Artichoke Dip": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Steak Tips": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Strawberries  (Fresh)": [],
+  "Strawberry Cake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Strawberry Rhubarb Pie": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Stuffed Zucchini": [
+   {
+    "cuisine_key": "mediterranean",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Mediterranean'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Sugar Cookies": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Sweet Potato Casserole": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Sweet Potato Fries": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Swiss Chard": [
+   {
+    "cuisine_key": "mediterranean",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Mediterranean'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Swordfish": [
+   {
+    "cuisine_key": "mediterranean",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'Mediterranean'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Tartar Sauce": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Tom Collins": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Tuna Noodle Casserole": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Tuna Salad": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Turkey Chili": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Turkey Meatloaf": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Turkey Stuffing": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Vanilla Cake": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Vanilla Ice Cream": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Vegetable Soup": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Waldorf Salad": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Whipped Cream": [],
+  "Whiskey Sour": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "White Chicken Chili": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ],
+  "Yogurt": [],
+  "Yogurt Cake": [],
+  "Zucchini Bread": [
+   {
+    "cuisine_key": "american",
+    "role": "main",
+    "basis": "field",
+    "evidence": "dishes.ethnicity = 'American'",
+    "confirmed": 0,
+    "note": null
+   }
+  ]
+ }
+}

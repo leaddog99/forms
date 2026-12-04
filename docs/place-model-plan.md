@@ -157,6 +157,16 @@ Each step is checked on both engines (SQLite snapshot and bcc_test) before it sh
    First the reserved `no-single-tradition` entry is added and the review pass proposes it
    for the ~199 likely dishes, so the curator settles those before anything inherits.
    The dish editor offers "no single tradition" beside the cuisine picker.
+   DONE 2026-12-04 for the 199, under the curator's delegation ("feel free to call a llm
+   model to help you make the call"): cuisines.NO_TRADITION (kind 'none') added; a model
+   judged each dish and Claude reviewed every verdict. 131 got a cuisine (50 also-links;
+   many "American" became Southern American, New England, Philadelphia...), 68 got No single
+   tradition (vegetables, cuts of meat, basic preparations, generic bakes). Applied by
+   scripts/apply_no_tradition_review.py as confirmed links, basis 'model', note "decided
+   under curator delegation 2026-12-04"; verdicts and before-state in
+   docs/reports/dish-cuisine-review-2026-12-04-*.json. Remaining: 699 'field' proposals on
+   the other dishes, and 17 dishes with no link. `dishes.ethnicity` text is unchanged (the
+   book grid still reads it until step 5).
 3. **Recipe links seeded.** One pass writes a recipe link where the recipe differs from its
    dish: from the page (`recipeCuisine` and the page's region, canonicalised and found in
    the lists) or from a curator edit already in `provenance` (where `fromCard` and
