@@ -189,8 +189,18 @@ def draft(conn: sqlite3.Connection, key: Optional[str] = None, *, subject: Optio
         raise RuntimeError("model reply unusable (no interlude); run again")
     by_name = {c["dish"].lower(): c for c in cands}
     picked, seen = [], set()
-    for it in out.get("dishes") or []:
-        name = str((it or {}).get("dish") or "").split("|")[0].strip().lower()
+    raw = out.get("dishes") or []
+    if isinstance(raw, str):         # the model now and then sends the array as JSON text
+        try:
+            raw = json.loads(raw)
+        except ValueError:
+            raw = [ln for ln in raw.splitlines() if ln.strip()]
+    if isinstance(raw, dict):        # ... or wraps it again: {"dishes": [...]}
+        raw = raw.get("dishes") or []
+    for it in raw if isinstance(raw, list) else []:
+        if isinstance(it, str):      # a bare name: keep the dish, no blurb
+            it = {"dish": it, "blurb": ""}
+        name = str((it or {}).get("dish") or "").split("|")[0].strip().lstrip("-• ").lower()
         c = by_name.get(name)
         if c and name not in seen:
             seen.add(name)
