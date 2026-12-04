@@ -10607,6 +10607,19 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     from input.pipeline.jobs import JobCancelled
     job_id = job.get("id")
 
+    # Pages a refresh of a more general dish handed on to this one
+    # (input/pipeline/dish_handoff.py): offered once, as ordinary candidates.
+    try:
+        from input.pipeline import dish_handoff as _dhp
+        with _db() as conn:
+            _handed = _dhp.pending(conn, canonical_name)
+            if _handed:
+                print(f"[REFRESH-DISH] {len(_handed)} page(s) handed on to {canonical_name!r} by "
+                      f"{', '.join(sorted({h['from_dish'] for h in _handed}))} join the candidates")
+    except Exception as _hpe:
+        _handed = []
+        print(f"[REFRESH-DISH] handed-on pages not read ({type(_hpe).__name__}: {_hpe})")
+
     def _should_cancel():
         # Cross-process poll: the server sets cancel_requested; this out-of-process
         # job sees it via WAL between candidates (in _is_recipe_filter) and aborts.
@@ -10624,8 +10637,15 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             top_n_serpapi=top_serp,
             top_n_final=top_final,
             extra_urls=None,   # see the Editor's Choice note above — awards don't compete
+            handed=_handed or None,
             should_cancel=_should_cancel,
         )
+        if _handed:   # taken: marked only once the run got past the search
+            try:
+                with _db() as conn:
+                    _dhp.mark_used(conn, canonical_name, [h["url_normalized"] for h in _handed], job_id)
+            except Exception as _hme:
+                print(f"[REFRESH-DISH] handed-on pages not marked used ({type(_hme).__name__})")
     except JobCancelled:
         # Cooperative cancel — record a clean 'cancelled' run (NOT an error), then
         # re-raise so the runner marks the job cancelled.
@@ -11041,6 +11061,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             # dish_match.off_dish wants both. Uses the row's stored vector when the
             # page is already in the library, else embeds the same text the save
             # will. Dropped like any other reject; the slot backfills.
+            _ovec = None   # never the previous candidate's vector (the hand-on guard reads it)
             try:
                 from input.pipeline import dish_match as _dmo
                 from input.pipeline.embeddings import (bytes_to_vec as _ob2v,
@@ -11064,6 +11085,38 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                       f"{canonical_name!r} ({_stranger})  {(recipe_dict.get('name') or '')[:60]!r}  {url}")
                 _record_reject(entry, _stranger)
                 continue
+
+            # HAND-ON GUARD (input/pipeline/dish_handoff.py): a page that plainly
+            # belongs to a MORE SPECIFIC dish in the catalog (roasted cauliflower in a
+            # Cauliflower run) is not saved here; it joins that dish's next refresh as
+            # a candidate, and the slot backfills from the pool.
+            _home = None
+            try:
+                from input.pipeline import dish_handoff as _dho
+                _ho_mode = _dho.mode(DB_PATH)
+                if _ho_mode != "off" and _ovec is not None:
+                    with _db() as _hoc:
+                        _home = _dho.better_home(
+                            _hoc, _ovec, canonical_name,
+                            likely_dish=((recipe_dict.get("_identity") or {}).get("likelyDish") or ""))
+                        if _home and _ho_mode == "drop":
+                            _dho.record(_hoc, to_dish=_home["to"], from_dish=canonical_name, url=url,
+                                        url_normalized=normalize_url(url) or url,
+                                        title=recipe_dict.get("name") or entry.get("title") or "",
+                                        verdict=_home)
+            except Exception as _hoe:
+                _home = None
+                print(f"[REFRESH-DISH] the more-specific-dish check could not run "
+                      f"({type(_hoe).__name__}: {_hoe}); the page goes on")
+            if _home:
+                _why = (f"{_home['method']}: {canonical_name}={_home.get('current')} vs "
+                        f"{_home['to']}={_home.get('challenger')}")
+                if _ho_mode == "drop":
+                    print(f"[REFRESH-DISH] NOT SAVED - handed on to {_home['to']!r}, the more specific "
+                          f"dish it belongs to ({_why})  {(recipe_dict.get('name') or '')[:60]!r}  {url}")
+                    _record_reject(entry, f"handed-on: belongs to {_home['to']} ({_why})")
+                    continue
+                print(f"[REFRESH-DISH] (report) would hand on to {_home['to']!r} ({_why})  {url}")
 
             payload = dict(recipe_dict)
             payload["recipe_id"] = extract_result.get("recipe_id") or recipe_dict.get("id")

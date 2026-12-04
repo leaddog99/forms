@@ -436,6 +436,19 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "say enough are always kept.",
     },
     {
+        "key": "dish_sibling_handoff",
+        "value": "drop",
+        "type": "string",
+        "category": "Search",
+        "label": "Hand recipes on to a more specific dish",
+        "description": "When a refresh of a general dish (Cauliflower) is about to save a page that "
+                       "describes itself as a more specific dish in the catalog (its own dish line "
+                       "says Roasted Cauliflower), the page is not saved here; "
+                       "the next candidate takes the seat, and the page joins that dish's candidates "
+                       "for its next refresh. drop = do that; report = print what it would hand on "
+                       "and save it anyway; off = do not check.",
+    },
+    {
         "key": "video_lane_read_max",
         "value": 40,
         "type": "int",

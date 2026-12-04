@@ -2167,6 +2167,7 @@ def build_batch(
     top_n_serpapi: int = DEFAULT_TOP_SERPAPI,
     top_n_final: int = DEFAULT_TOP_FINAL,
     extra_urls: Optional[list[str]] = None,
+    handed: Optional[list[dict]] = None,
     should_cancel=None,
 ) -> dict:
     """Run the full front-end pipeline. Accepts a single query string, a
@@ -2238,6 +2239,31 @@ def build_batch(
             pinned_added += 1
         print(f"      -> + {pinned_added} Editor's Choice pin(s) merged into the pool "
               f"({len(extra_urls)} pinned total)")
+    # HANDED ON (input/pipeline/dish_handoff.py): pages a refresh of a more
+    # GENERAL dish found and judged to be this dish's. Ordinary candidates from
+    # here: title screen, recipe check, Moz, this dish's ranking. Not pinned.
+    if handed:
+        existing_norms = {normalize_url(e["url"]) or e["url"] for e in entries}
+        h_added = h_already = 0
+        for h in handed:
+            url = (h.get("url") or "").strip()
+            if not url:
+                continue
+            key = normalize_url(url) or url
+            tag = f"handed-on from {h.get('from_dish') or 'another dish'}"
+            if key in existing_norms:
+                for e in entries:
+                    if (normalize_url(e["url"]) or e["url"]) == key:
+                        e.setdefault("_handed_from", h.get("from_dish"))
+                h_already += 1
+                continue
+            entries.append({"url": url, "title": h.get("title") or "", "google_rank": None,
+                            "domain": root_domain(url), "_queries": [tag], "_lines": [],
+                            "_handed_from": h.get("from_dish")})
+            existing_norms.add(key)
+            h_added += 1
+        print(f"      -> + {h_added} page(s) handed on from more general dishes "
+              f"({h_already} already in the search results)")
     # Surface a thin candidate pool rather than silently loosening the
     # query. A tight (quoted) query legitimately returns fewer matches;
     # the admin broadens it by hand if they want more. We never fall back
