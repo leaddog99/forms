@@ -403,6 +403,19 @@ identical. The chapter fit read its rows in no fixed order, so the two engines' 
 differed in the 15th digit; it now orders them and all 25 fits are bit-identical. Sidebar
 1.7 s to 28 ms; chapter top recipes 0.7-0.9 s to 20-400 ms (still parses each recipe's JSON).
 
+**dishes.py ported (2026-12-04).** The dish card thumbnail pick is made in SQL on
+Postgres (`DISTINCT ON (dish_key)`, same rank and id tie-break as the Python loop), which
+clears the startup warning. Three more stored generated columns on master_recipes
+(`master_kind`, `master_rank`, `card_image`) take the full thumbnail scan from 1.9 s to
+49 ms. Identical on both engines. The comparison exposed a bug that was already there in
+`recompute_competitiveness`: it grouped winners by their OWN classified chapter, so a dish
+with winners in two chapters got two clout figures, the last write winning in GROUP BY
+order (1,333 groups for 883 dishes), and its stray winners entered other chapters'
+percentile rankings. Fixed (separate commit): each dish is ranked in `dishes.chapter`
+over all its top winners, and a dish with no measured winner left is cleared instead of
+keeping a stale figure. On today's data this changes clout on 295 dishes and moves the
+percentile by 20+ points on 95 (e.g. Hunkar Begendi 140.0 / 95.5% -> 69.4 / 7.5%).
+
 **Indexes and server tuning (curator asked, 2026-12-04: "do we have optimized indexes on
 the postgres tables").** Not yet. The 204 indexes are SQLite's, carried one for one, plus
 GIN (fts), HNSW (vectors) and the generated-column ones. Audit: no exact duplicates, no

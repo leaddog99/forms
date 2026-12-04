@@ -905,31 +905,35 @@ def recompute_competitiveness(conn: sqlite3.Connection) -> dict:
     sibling refreshes — so it lives OFF the hot refresh path, recomputed whole
     here. Singleton chapters get NULL (a percentile of one is meaningless).
     Returns {chapters, dishes_updated}."""
+    # Each dish is ranked in ITS OWN chapter (dishes.chapter), over all its top
+    # winners. Until 2026-12-04 this grouped by each winner's own classified
+    # chapter, so a dish with winners in two chapters (Agnolotti: 15 in Pasta &
+    # Noodles, 1 in Soups & Stews) came back as two groups: its clout was written
+    # once per group, the last write won in whatever order GROUP BY returned
+    # (1,333 groups for 883 dishes), and the stray winner entered the dish into
+    # the other chapter's percentile ranking too.
     rows = conn.execute(db_lib.sql(
-        "SELECT json_extract(data,'$.classification.chapter') AS chapter, "
-        "json_extract(data,'$._master.dish') AS dish, "
+        "SELECT d.chapter, d.name, "
         # NO COALESCE TO 0. An unmeasured winner used to contribute 0 to its
         # dish's field clout, dragging the average down and making the dish read
         # as quieter/nicher than it is — which then propagates to
         # competitiveness_pct and the authority commentary. `da + pa` is NULL
-        # when either side is, and SQLite's AVG ignores NULLs, so those rows are
+        # when either side is, and AVG ignores NULLs, so those rows are
         # excluded from the mean instead of counted as zero. A dish whose
         # winners are ALL unmeasured yields NULL and is skipped below, which is
         # the honest outcome: no clout figure, rather than a clout of 0.
         # (curator 2026-08-06: empty stats stay out of aggregates.)
-        "AVG(json_extract(data,'$._scoring.domainAuthority') "
-        "  + json_extract(data,'$._scoring.pageAuthority')) AS avg_power "
-        "FROM master_recipes "
-        "WHERE json_extract(data,'$._master.kind') = 'top' "
-        "  AND json_extract(data,'$._master.dish') IS NOT NULL "
-        "  AND json_extract(data,'$.classification.chapter') IS NOT NULL "
-        "GROUP BY chapter, dish",
-        # Postgres: the generated columns (same values; AVG skips NULL sums alike).
-        "SELECT chapter, dish_key, AVG(domain_authority + page_authority) "
-        "FROM master_recipes "
-        "WHERE master_kind = 'top' "
-        "  AND dish_key IS NOT NULL AND chapter IS NOT NULL "
-        "GROUP BY chapter, dish_key")
+        "AVG(json_extract(m.data,'$._scoring.domainAuthority') "
+        "  + json_extract(m.data,'$._scoring.pageAuthority')) AS avg_power "
+        "FROM master_recipes m JOIN dishes d ON d.name = m.dish_key "
+        "WHERE json_extract(m.data,'$._master.kind') = 'top' "
+        "  AND d.chapter IS NOT NULL "
+        "GROUP BY d.chapter, d.name",
+        # Postgres: the generated columns (same values).
+        "SELECT d.chapter, d.name, AVG(m.domain_authority + m.page_authority) "
+        "FROM master_recipes m JOIN dishes d ON d.name = m.dish_key "
+        "WHERE m.master_kind = 'top' AND d.chapter IS NOT NULL "
+        "GROUP BY d.chapter, d.name")
     ).fetchall()
     by_chapter: dict[str, list] = {}
     for chapter, dish, ap in rows:
@@ -944,22 +948,35 @@ def recompute_competitiveness(conn: sqlite3.Connection) -> dict:
     # clout but no rank (the UI shows clout + "too few dishes to rank").
     MIN_RANK = 4
     chapters_done = dishes_updated = 0
+    ranked: set = set()
     for chapter, members in by_chapter.items():
-        powers = [ap for _d, ap in members]
+        # Compared at 6 decimals: two dishes with the same mean must tie whatever
+        # order the engine summed their winners in (SQLite and Postgres differ in
+        # the last bit).
+        powers = [round(ap, 6) for _d, ap in members]
         rankable = len(members) >= MIN_RANK
         for dish, ap in members:
             pct = None
             if rankable:
-                below = sum(1 for p in powers if p < ap)
+                below = sum(1 for p in powers if p < round(ap, 6))
                 pct = round(below / (len(powers) - 1) * 100, 1)
             conn.execute(
                 "UPDATE dishes SET field_clout = ?, competitiveness_pct = ? WHERE name = ?",
                 (round(ap, 1), pct, dish))
             dishes_updated += 1
+            ranked.add(dish)
         if rankable:
             chapters_done += 1
+    # A dish with no measured top winner left (all unmeasured, or its winners
+    # moved to another dish) has no clout figure: clear it rather than leave the
+    # last one standing (2026-12-04; it used to keep a stale value forever).
+    stale = [n for (n,) in conn.execute(
+        "SELECT name FROM dishes WHERE field_clout IS NOT NULL OR competitiveness_pct IS NOT NULL")
+        if n not in ranked]
+    for n in stale:
+        conn.execute("UPDATE dishes SET field_clout = NULL, competitiveness_pct = NULL WHERE name = ?", (n,))
     conn.commit()
-    return {"chapters": chapters_done, "dishes_updated": dishes_updated}
+    return {"chapters": chapters_done, "dishes_updated": dishes_updated, "dishes_cleared": len(stale)}
 
 
 def list_dishes(conn: sqlite3.Connection) -> list[dict]:
