@@ -9,6 +9,22 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-04 — letter grade removed, Greek sources (multi-market exports, home-market traffic, portals flagged), dish hand-on, embedding experiment
+
+All code committed + pushed (2d5d854, 15eece6, c26beaa, efe11c9). Python changes need a BCC restart on BAILEY (`bcc_restart.bat`). Verified backup taken BEFORE the Postgres move: `\\Adam\tbotb\Backups\recipes-db\recipes_2026-12-04_112820.db` (+ `.sql.gz`, restore test OK); no DB writes since.
+
+- **Letter grade removed everywhere** (2d5d854): book page (both layouts), review prompt + export byline, AI-editor run text, recipe form chip/badges, dish/chapter/domain editors, shared badge code. Stored data kept. Memory: no-letter-grade.
+- **Why Greek sites score low**: score = Moz links only (OU + power); Greek recipe pages win on traffic, not links. Semrush GR traffic: Akis 2.4M/mo, argiro 1.95M, gastronomos 1.68M, ab.gr 0.9M (supermarket), misko/skai cookout ~110k, rest small.
+- **Several SEMrush exports per domain** (15eece6): `domains.backlinks_dir` takes `;`-separated files, one per market; harvest deals them in turn (traffic not comparable across markets). Akis pinned to his US + Greek export (new 200-row GR export in input/semrush/). Upload keeps other markets' pins; domain form lists each file.
+- **Home-market traffic on domain records** (c26beaa): `market_db / market_traffic / market_keywords / market_rank`, from `semrush_ranks` rows of that region (`stamp_market_traffic`); pill on the domain form. 12 Greek sites stored, 8 records stamped.
+- **Domain data**: language filled on 283 records from homepage `<html lang>`; country only from ccTLD (24) — `en-US` is WordPress's default, not a location. New records: cookout.skai.gr, misko.gr, maggicooking.gr (mixed_media), tastycooking.gr, greekcook.gr. Calibration: skai cookout −50% (DA 77→38.5); misko n=3, maggi n=0 (no discount yet).
+- **Dish hand-on** (efe11c9): a refresh no longer seats a page whose own likelyDish names a MORE SPECIFIC dish (Cauliflower run → roasted cauliflower pages); slot backfills; page goes to `dish_handoffs`, joins that dish's next refresh as a candidate. Name-exact only (distance replay: wrong below ~0.15 margin). Setting `dish_sibling_handoff`.
+- **Embedding experiment**: identity-card text separates sibling dishes fine (97–100%); faults were the relative-only rule and narrow cards on general dishes (Cauliflower's card = "Roasted Cauliflower").
+
+**Next (after the Postgres move):** dish parent plan (memory project_dish_parent_plan) → 59-winner cleanup; create records for cantina.protothema.gr, cooklos.gr, supersyntages.gr, mamapeinao.gr, dimitriosmakriniotis.gr, tasty.athinorama.gr; Greek "From Greek kitchens" lane on Pastitsio; Pastitsio refresh to pick up the skai discount; merge Bechamel / Béchamel Sauce.
+
+---
+
 ## Session log — 2026-07-12 — equipment auto-derive + backfill, Ask Chef un-gated, dishes-list images, log naming, two design notes
 
 Big multi-thread session. All code SHIPPED + live (service restarted, pid 7820); DB backfill done.
