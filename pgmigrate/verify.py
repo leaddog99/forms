@@ -236,21 +236,29 @@ def run_extra(sqlite_path: str, dsn: str, *, log: Log = print) -> bool:
                 "SELECT column_name FROM information_schema.columns "
                 "WHERE table_name = %s AND data_type = 'jsonb'", (t.name,))}
             jpos = {i for i, c in enumerate(cols) if c in jsonb}
+            # vector columns (training.db's embedding): parsed back to float32, hashed
+            # like the SQLite blob; pgvector's text form round-trips float32 exactly
+            vpos = {i for i, c in enumerate(t.plain_columns) if is_embedding(c)}
 
             def norm(row, md5_done):
                 out = []
                 for i, v in enumerate(row):
-                    if i in jpos and v is not None:
+                    if i in vpos and md5_done and v is not None:
+                        import numpy as np
+                        v = hashlib.md5(np.array(v.strip("[]").split(","), dtype="float32").tobytes()).hexdigest()
+                    elif i in jpos and v is not None:
                         v = json.dumps(json.loads(v) if isinstance(v, str) else v, sort_keys=True)
                     elif isinstance(v, (bytes, memoryview)) and not md5_done:
                         v = hashlib.md5(bytes(v)).hexdigest()
                     elif isinstance(v, float):
                         v = repr(v)
+                    elif isinstance(v, str):
+                        v = v.replace("\x00", "")      # load.copy_table drops NUL (Postgres text rejects it)
                     out.append(v)
                 return tuple(out)
             a = [norm(r, False) for r in src.execute(
                 "SELECT " + ", ".join(f'"{c}"' for c in cols) + f' FROM "{t.name}"')]
-            blob = {c.name for c in t.plain_columns if (c.decl or "").upper() == "BLOB"}
+            blob = {c.name for c in t.plain_columns if (c.decl or "").upper() == "BLOB" and not is_embedding(c)}
             sel = ", ".join(f"md5({q(c)})" if c in blob else q(c) for c in cols)
             b = [norm(r, True) for r in pg.execute(
                 f"SELECT {sel} FROM {q(t.name)}")]

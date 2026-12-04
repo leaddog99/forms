@@ -77,10 +77,12 @@ def pg_utc_text_ago(interval_sql: str) -> str:
             f"'YYYY-MM-DD HH24:MI:SS')")
 
 
-# The SQLite files whose tables live in the Postgres database: recipes.db, and
-# page_cache.db (paid page fetches + YouTube transcripts; curator 2026-12-04,
-# pgmigrate.load.EXTRA_SOURCES). training.db, media.db and the rest stay files.
-PG_FILES = (DEFAULT_DB, "page_cache.db")
+# The SQLite files whose tables live in the Postgres database: every database
+# the app uses (curator 2026-12-04: "all postgres with no sqlite db"). recipes.db,
+# page_cache.db (paid page fetches, YouTube transcripts), training.db (the
+# is-recipe corpus) and media.db (page screenshots, cook-voice audio). pgmigrate
+# loads the last three beside recipes.db (load.EXTRA_SOURCES).
+PG_FILES = (DEFAULT_DB, "page_cache.db", "training.db", "media.db")
 
 
 def _moves_to_pg(db_path) -> bool:

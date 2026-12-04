@@ -428,6 +428,28 @@ names, case variants included), off-dish (60 recipes), dry-run rematch sweeps of
 tables in both modes; Postgres reads both settings (tested with temporary values, original
 row restored).
 
+**No SQLite in the apps (curator 2026-12-04: "by the completion we should be all postgres with
+no sqlite db", meaning the databases the four apps use, not every script).** DPI, F2N and MBG
+are already Postgres only (scanned: no SQLite code or files; DPI's `scripts/winner_facts_pilot.py`
+reads BCC's recipes.db file and will go stale at cut-over). BCC had four files, and all four now
+route to `bcc` (`db.PG_FILES`) and load with `pgmigrate run`: recipes.db, page_cache.db,
+training.db (`is_recipe_samples`, 140k rows, the is-recipe corpus) and media.db (page
+screenshots 24k, cook-voice audio 1k). Each module stops creating its tables on a Postgres
+connection (pgmigrate owns the schema); the per-request reads and writes are native.
+Out of scope: `enrich/data/enrich.db` (the Enrichment API, not one of the four apps) and
+`experiments/affiliate/products.db`. Loaded into `bcc_test` and `bcc` with `pgmigrate add`,
+every row equal (blobs by md5, embeddings as float32). 128 of the 140k training page texts
+held NUL characters, which Postgres text rejects: pgmigrate drops them on load (counted in its
+log) and `capture_samples` strips them on write, since a rejected insert would silently lose
+the whole batch. Behaviour identical on both engines (stats, seven label-page views, capture
+and labelling, 200 screenshots, 100 voice clips, stores). Speed: the labeling queues 5-9x
+faster (borderline 2.2 s -> 0.45 s), screenshot store 3.5 -> 2 ms; reads equal. The page-text
+search was the one case to work on: ILIKE over 1.46 B chars took 8-14 s against SQLite's 2.5 s.
+`lower(col) LIKE` is 3x cheaper than ILIKE and is served by pg_trgm indexes on lower(url /
+title / content) (pgmigrate `PG_EXTRA_INDEX_SQL`, ~290 MB): a specific word now 0.2-1.2 s,
+but a word on half the pages ("chicken", 79k of 140k) still reads them all, 4-9 s. Tried and
+rejected: lz4 TOAST and uncompressed EXTERNAL storage (no gain), more parallel workers (little).
+
 **page_cache.db moves into Postgres (curator 2026-12-04).** The raw-page cache (paid
 fetches), the YouTube transcripts and the caption pace row now live in `bcc` beside the recipes:
 `db.PG_FILES` routes a `page_cache.db` path to Postgres, `pgmigrate run` loads it (`--also`), and
@@ -548,7 +570,8 @@ Tier-B "embedding + logistic head" classifier in `docs/corpus-ml-strategy.md`
 is unbuilt. Re-embedding the whole corpus would be ~275 M tokens (avg 10.6k
 chars of page content per row) ≈ **$36** and hours; the 6,932 alone ≈ $2.50.
 The right move is to leave the column as it is (the model stamp makes the old
-vectors identifiable), carry training.db as a file, and embed the corpus with
+vectors identifiable), carry the corpus as it is (since 2026-12-04 into Postgres, not
+as a file: its `embedding` column becomes vector(1536) like the others), and embed it with
 3-large when Tier B is actually built — at which point it may want a different
 text (page content, not identity cards) anyway.
 
@@ -592,8 +615,8 @@ an eye on because a long refresh can overlap anything.
 **For §6 the chain is redesigned once, before the engine cut-over:** nightly
 `pg_dump -Fc bcc` → ADAM dated set, verified by `pg_restore --clean` into
 `bcc_test` and row-counted (the same shape as DPI's verify-into-dpi_test);
-training.db / media.db keep the file path (page_cache.db's tables are in `bcc` from §6
-on, so the dump carries them); `backup_check.py`
+every app database is in `bcc` from §6 on (recipes, page cache, training corpus, media;
+curator 2026-12-04), so the one dump carries all of it and no file copy remains; `backup_check.py`
 gets a Postgres branch for checks A–C; Drive keeps receiving the dumps. The
 SQLite standby mechanism (file copy over SFTP) ends with §6; a Postgres standby
 is either a nightly `pg_restore` on the standby host or streaming replication
@@ -607,7 +630,7 @@ is either a nightly `pg_restore` on the standby host or streaming replication
 |---|---|---|---|
 | a | **SSH both ways.** BAILEY→MARLEY_SVR: MARLEY_SVR has no OpenSSH Server. MARLEY_SVR→BAILEY: works again since the cable was reseated (11-10 18:36); the three locked git objects are cleared; tonight's 02:00 run is the proof | BAILEY side: dpi-06 (done). MARLEY_SVR side: curator (Settings → Optional features → OpenSSH Server, then BAILEY's key into `administrators_authorized_keys`) | install OpenSSH Server on MARLEY_SVR now (needed for option 5.1) or only if it becomes the reverse standby |
 | b | **3-large is new to this side.** pgmigrate builds vector(1536); no doc or code mentions 3,072. §7 is the first write-up | BCC session | approve the §7 order (re-embed last, in Postgres) and the batching change |
-| c | **training.db** | BCC session | accept "carry as a file, do not re-embed now" (§7) |
+| c | **training.db** | BCC session | DECIDED 2026-12-04: moves into Postgres with the rest; still do not re-embed now (§7) |
 | d | **Thresholds** tuned on 3-small (0.55 dish floor, class calibration, recommender) | BCC session | approve re-calibration in `bcc_test` before the re-embedded tables serve |
 | e | **What MARLEY_SVR becomes** after the week | curator | reverse standby (needs OpenSSH + a `marley:` remote) or decommission (10-29 list, power down) |
 | f | **Autologon on BAILEY** — Interactive tasks + headed Playwright want a desktop; BAILEY also serves three other apps, all as services needing no session (it rebooted 18:13 today and came up serving with nobody logged on). dpi-06's view: non-interactive tasks, human-attended headed captures | curator | non-interactive tasks (recommended, matches the host's other apps) vs. autologon + lock-after-logon |

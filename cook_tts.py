@@ -81,6 +81,8 @@ def tts_key(text: str) -> str:
 
 
 def ensure_tts_audio_table(conn: sqlite3.Connection) -> None:
+    if getattr(conn, "is_postgres", False):
+        return                       # Postgres (db.PG_FILES): pgmigrate's schema
     conn.execute(
         """CREATE TABLE IF NOT EXISTS tts_audio (
                tts_id     TEXT PRIMARY KEY,   -- hash(text+voice+model+instructions)
@@ -99,8 +101,10 @@ def get_cached_tts(db_path: str, key: str) -> Optional[bytes]:
     try:
         with db_connect(db_path) as conn:
             ensure_tts_audio_table(conn)
-            row = conn.execute(
-                "SELECT mp3 FROM tts_audio WHERE tts_id = ?", (key,)).fetchone()
+            from input.pipeline import db as db_lib
+            row = conn.execute(db_lib.sql(
+                "SELECT mp3 FROM tts_audio WHERE tts_id = ?",
+                "SELECT mp3 FROM tts_audio WHERE tts_id = %s"), (key,)).fetchone()
             return row[0] if row else None
     except Exception as e:  # noqa: BLE001 — cache must never break playback
         print(f"[tts-cache] read failed: {e}")
@@ -114,10 +118,14 @@ def store_tts(db_path: str, key: str, text: str, mp3: bytes) -> None:
     try:
         with db_connect(db_path) as conn:
             ensure_tts_audio_table(conn)
-            conn.execute(
+            from input.pipeline import db as db_lib
+            conn.execute(db_lib.sql(
                 """INSERT INTO tts_audio (tts_id, text, voice, model, mp3, created_at)
                    VALUES (?, ?, ?, ?, ?, ?)
                    ON CONFLICT(tts_id) DO NOTHING""",
+                """INSERT INTO tts_audio (tts_id, text, voice, model, mp3, created_at)
+                   VALUES (%s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (tts_id) DO NOTHING"""),
                 (key, (text or "")[:2000], TTS_VOICE, TTS_MODEL, mp3,
                  datetime.now(timezone.utc).isoformat()),
             )

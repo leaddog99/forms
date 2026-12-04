@@ -109,7 +109,7 @@ def copy_table(src: sqlite3.Connection, pg: psycopg.Connection, t: Table, *, vec
         sel += f' ORDER BY "{order}"'
     cur = src.execute(sel)
     cur.arraysize = 2000
-    n = 0
+    n = nul = 0
     t0 = time.perf_counter()
     stmt = f'COPY {q(t.name)} ({", ".join(q(c) for c in names)}) FROM STDIN'
     with pg.cursor() as pcur, pcur.copy(stmt) as cp:
@@ -118,15 +118,21 @@ def copy_table(src: sqlite3.Connection, pg: psycopg.Connection, t: Table, *, vec
             if not rows:
                 break
             for row in rows:
-                if emb:
+                if emb or any(isinstance(v, str) and "\x00" in v for v in row):
                     row = list(row)
                     for i in emb:
                         if row[i] is not None:
                             row[i] = _vector_literal(row[i], array=not vector_ok)
+                    # Postgres text cannot hold NUL; it only ever arrives as scrape junk
+                    # (training.db: 128 of 140k page texts, 2026-12-04). Dropped, counted.
+                    for i, v in enumerate(row):
+                        if isinstance(v, str) and "\x00" in v:
+                            row[i] = v.replace("\x00", "")
+                            nul += 1
                 cp.write_row(row)
                 n += 1
     dt = time.perf_counter() - t0
-    log(f"  {t.name}: {n} rows in {dt:.1f}s")
+    log(f"  {t.name}: {n} rows in {dt:.1f}s" + (f" ({nul} text values had NUL characters removed)" if nul else ""))
     return n
 
 
@@ -143,9 +149,10 @@ def reset_sequences(pg: psycopg.Connection, schema: Schema) -> None:
 # --------------------------------------------------------------------------- orchestration
 
 # The other SQLite files whose tables live in the same Postgres database (db.py
-# _moves_to_pg). Plain tables: no FTS, no vectors, so only their schema, rows and
-# indexes are built. page_cache.db holds paid page fetches and YouTube transcripts.
-EXTRA_SOURCES = ("page_cache.db",)
+# PG_FILES). No FTS; training.db's `embedding` becomes vector(1536) like the rest.
+# page_cache.db: paid page fetches, YouTube transcripts. training.db: the
+# is-recipe corpus. media.db: page screenshots, cook-voice audio.
+EXTRA_SOURCES = ("page_cache.db", "training.db", "media.db")
 
 
 def load_extra(sqlite_path: str, pg: psycopg.Connection, *, vector_ok: bool, log: Log = print) -> dict[str, int]:
@@ -166,8 +173,14 @@ def load_extra(sqlite_path: str, pg: psycopg.Connection, *, vector_ok: bool, log
     reset_sequences(pg, schema)
     for ddl in plan.create_indexes:
         pg.execute(ddl)
+    from .translate import PG_EXTRA_INDEX_SQL
+    pg.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
     for t in names:
-        pg.execute(f"ANALYZE {q(t)}")
+        for ddl in PG_EXTRA_INDEX_SQL.get(t, ()):
+            t0 = time.perf_counter()
+            pg.execute(ddl)
+            log(f"  {ddl.split(' ON ')[0].replace('CREATE INDEX IF NOT EXISTS ', '')}: {time.perf_counter() - t0:.0f}s")
+        pg.execute(f"VACUUM (ANALYZE) {q(t)}")       # visibility map too, so index-only scans work at once
     return counts
 
 

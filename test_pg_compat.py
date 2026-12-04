@@ -283,7 +283,8 @@ def test_db_connect_routing():
         assert isinstance(db.connect(":memory:"), sqlite3.Connection)        # not recipes.db: stays SQLite
         assert db._moves_to_pg("recipes.db") and db._moves_to_pg("file:C:/x/recipes.db?mode=ro")
         assert db._moves_to_pg("page_cache.db") and db._moves_to_pg("C:/x/page_cache.db")
-        assert not db._moves_to_pg("media.db") and not db._moves_to_pg("training.db")
+        assert db._moves_to_pg("media.db") and db._moves_to_pg("training.db")
+        assert not db._moves_to_pg("other.db") and not db._moves_to_pg(":memory:")
     finally:
         if old is None:
             os.environ.pop("DB_BACKEND", None)

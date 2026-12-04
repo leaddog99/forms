@@ -25,10 +25,10 @@ exits non-zero if a row count or a generated column differs. The DSN comes from
 `--dsn` or `BCC_PG_DSN`. `--drop` is `DROP SCHEMA public CASCADE` on the target:
 without it a re-run fails on the first existing table rather than merging.
 
-Scope: **recipes.db and page_cache.db** (the latter added 2026-12-04 by curator call:
-`load.EXTRA_SOURCES`, loaded by `run --also` into the same database, or into a live one with
-`add`; checked row by row by `verify.run_extra`). training.db and media.db stay SQLite and
-move as files (inventory §"The estate").
+Scope: **every database the app uses** (curator 2026-12-04): recipes.db, plus
+page_cache.db, training.db and media.db (`load.EXTRA_SOURCES`), loaded by `run --also` into
+the same database, or into a live one with `add`, and checked row by row by
+`verify.run_extra`. No SQLite file remains after the cut-over.
 
 ## The rules (translate.py)
 

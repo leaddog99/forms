@@ -76,6 +76,8 @@ _COLUMNS = (
 
 def _connect() -> sqlite3.Connection:
     conn = db_connect(TRAINING_DB_PATH, timeout=5.0)
+    if getattr(conn, "is_postgres", False):
+        return conn                  # Postgres (db.PG_FILES): pgmigrate's schema
     conn.executescript(_SCHEMA)  # idempotent self-install
     # Additive migrations (each ALTER is a no-op if the column already exists).
     for ddl in (
@@ -125,7 +127,9 @@ def capture_samples(kept, dropped, *, source="unknown", provenance=None,
             for e in entries:
                 if not isinstance(e, dict):
                     continue
-                content = (e.get("_cap_text") or "")[:_CONTENT_CAP]
+                # NUL characters (scrape junk) dropped: Postgres text rejects them, and a
+                # rejected insert would lose the whole batch (capture never raises).
+                content = (e.get("_cap_text") or "").replace("\x00", "")[:_CONTENT_CAP]
                 rows.append((
                     now,
                     e.get("url"),
@@ -147,11 +151,12 @@ def capture_samples(kept, dropped, *, source="unknown", provenance=None,
                 ))
         if not rows:
             return 0
-        placeholders = ",".join("?" * 20)
         conn = _connect()
         try:
-            conn.executemany(
-                f"INSERT INTO is_recipe_samples ({_COLUMNS}) VALUES ({placeholders})",
+            from input.pipeline import db as db_lib
+            conn.executemany(db_lib.sql(
+                f"INSERT INTO is_recipe_samples ({_COLUMNS}) VALUES ({','.join('?' * 20)})",
+                f"INSERT INTO is_recipe_samples ({_COLUMNS}) VALUES ({','.join(['%s'] * 20)})"),
                 rows,
             )
             conn.commit()
@@ -338,25 +343,32 @@ def list_samples(*, limit=50, offset=0, search=None, decision=None,
     Returns ``{total, rows}`` (``total`` = rows matching the filter).
     """
     try:
+        from input.pipeline import db as db_lib
+        pg = db_lib.is_pg()
+        ph = "%s" if pg else "?"
         where, params = [], []
         if has_content:
             where.append("content_chars > 0")
         if search:
-            where.append("(url LIKE ? OR title LIKE ? OR content LIKE ?)")
+            # Postgres: lower() LIKE, which the trigram indexes serve (pgmigrate
+            # PG_EXTRA_INDEX_SQL), instead of ILIKE, which is 3x slower and can't.
+            where.append("(lower(url) LIKE lower(%s) OR lower(title) LIKE lower(%s) "
+                         "OR lower(content) LIKE lower(%s))" if pg else
+                         "(url LIKE ? OR title LIKE ? OR content LIKE ?)")
             like = f"%{search}%"
             params += [like, like, like]
         if decision in ("kept", "dropped"):
-            where.append("decision = ?")
+            where.append(f"decision = {ph}")
             params.append(decision)
         if source:
-            where.append("source = ?")
+            where.append(f"source = {ph}")
             params.append(source)
         if label == "unlabeled":
             where.append("human_label IS NULL")
         elif label == "labeled":
             where.append("human_label IS NOT NULL")
         elif label in ("recipe", "not_recipe", "poor_quality"):
-            where.append("human_label = ?")
+            where.append(f"human_label = {ph}")
             params.append(label)
         # Shadow (LLM cascade) filters: 'any' = has a shadow verdict; 'disagree' =
         # the LLM's verdict contradicts the heuristic's keep/drop (the review queue).
@@ -380,15 +392,14 @@ def list_samples(*, limit=50, offset=0, search=None, decision=None,
         conn = _connect()
         conn.row_factory = sqlite3.Row
         try:
-            total = conn.execute(
-                f"SELECT COUNT(*) FROM is_recipe_samples {clause}", params
-            ).fetchone()[0]
-            rows = conn.execute(
-                f"SELECT {_LIST_COLUMNS}, content AS _content "
-                f"FROM is_recipe_samples {clause} "
-                f"{order_by} LIMIT ? OFFSET ?",
-                [*params, int(limit), int(offset)],
-            ).fetchall()
+            count_sql = f"SELECT COUNT(*) FROM is_recipe_samples {clause}"
+            page_sql = (f"SELECT {_LIST_COLUMNS}, content AS _content "
+                        f"FROM is_recipe_samples {clause} "
+                        f"{order_by} LIMIT {ph} OFFSET {ph}")
+            if pg:                   # written for Postgres above: sent untranslated
+                count_sql, page_sql = db_lib.sql("", count_sql), db_lib.sql("", page_sql)
+            total = conn.execute(count_sql, params).fetchone()[0]
+            rows = conn.execute(page_sql, [*params, int(limit), int(offset)]).fetchall()
         finally:
             conn.close()
         out = []

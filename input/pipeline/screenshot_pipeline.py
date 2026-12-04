@@ -341,6 +341,8 @@ def screenshot_id_for(url_normalized: str) -> str:
 
 
 def ensure_page_screenshots_table(conn) -> None:
+    if getattr(conn, "is_postgres", False):
+        return                       # Postgres (db.PG_FILES): pgmigrate's schema
     conn.execute(
         """CREATE TABLE IF NOT EXISTS page_screenshots (
                screenshot_id  TEXT PRIMARY KEY,
@@ -465,16 +467,22 @@ def store_screenshot_blob(db_path: str, url_normalized: str, jpeg_bytes: bytes) 
         return None
     sid = screenshot_id_for(url_normalized)
     try:
+        from input.pipeline import db as db_lib
         from input.pipeline.db import connect as db_connect
         with db_connect(db_path, timeout=30) as conn:
             ensure_page_screenshots_table(conn)
-            conn.execute(
+            conn.execute(db_lib.sql(
                 """INSERT INTO page_screenshots
                        (screenshot_id, url_normalized, jpeg, created_at)
                    VALUES (?, ?, ?, ?)
                    ON CONFLICT(screenshot_id) DO UPDATE SET
                        jpeg       = excluded.jpeg,
                        created_at = excluded.created_at""",
+                """INSERT INTO page_screenshots
+                       (screenshot_id, url_normalized, jpeg, created_at)
+                   VALUES (%s, %s, %s, %s)
+                   ON CONFLICT (screenshot_id) DO UPDATE SET
+                       jpeg = excluded.jpeg, created_at = excluded.created_at"""),
                 (sid, url_normalized, jpeg_bytes,
                  datetime.now(timezone.utc).isoformat()),
             )
@@ -490,11 +498,13 @@ def read_screenshot_blob(db_path: str, screenshot_id: str) -> Optional[bytes]:
     if not screenshot_id:
         return None
     try:
+        from input.pipeline import db as db_lib
         from input.pipeline.db import connect as db_connect
         with db_connect(db_path, timeout=30) as conn:
             ensure_page_screenshots_table(conn)
-            row = conn.execute(
+            row = conn.execute(db_lib.sql(
                 "SELECT jpeg FROM page_screenshots WHERE screenshot_id = ?",
+                "SELECT jpeg FROM page_screenshots WHERE screenshot_id = %s"),
                 (screenshot_id,),
             ).fetchone()
             return row[0] if row else None

@@ -54,6 +54,17 @@ PG_EXTRA_GENERATED["master_recipes"] = PG_EXTRA_GENERATED["master_recipes"] + [
     ("card_image", "text",
      "COALESCE(NULLIF(data #>> '{_source,previewImage}', ''), data #>> '{image,0}')"),
 ]
+# Postgres-only indexes on tables the SQLite schema cannot express (pg_trgm).
+# is_recipe_samples (training.db): the labeling page's substring search over url,
+# title and 1.46 B chars of page text. Measured 2026-12-04 on 140k rows: a rare word
+# 0.2-1 s through these (SQLite's full scan 2.5 s); a word on half the pages still
+# scans (4-9 s). ~290 MB together, 100 s to build. The query side is
+# training_capture.list_samples (lower(col) LIKE, native).
+PG_EXTRA_INDEX_SQL = {
+    "is_recipe_samples": [
+        f"CREATE INDEX IF NOT EXISTS idx_isr_{c}_lower_trgm ON is_recipe_samples "
+        f"USING gin (lower({c}) gin_trgm_ops)" for c in ("url", "title", "content")],
+}
 PG_EXTRA_INDEXED = {"likely_dish"}   # the ones a WHERE filters on; the rest are read, not searched
 
 _TYPE_MAP = {
