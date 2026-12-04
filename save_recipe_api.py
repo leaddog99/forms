@@ -166,6 +166,9 @@ FTS_ABOUT_COLUMNS = ("name", "dish", "author", "domain")
 # master table from before the ladder are video too. scripts/add_source_class_column.py
 # applies it to a live database (ALTER TABLE needs sqlite-vec loaded); the
 # startup loop below only reaches a table without vec triggers (a fresh install).
+# The recipe's resolved ethnicity, behind the `ethnicity` facet column (see FACET
+# COLUMNS in the schema setup; scripts/redefine_ethnicity_column.py).
+ETHNICITY_FACET_PATH = "$.provenance.ethnicity"
 _SRC_URL = "json_extract(data,'$._source.originalUrl')"
 SOURCE_CLASS_SQL = (
     "CASE json_extract(data,'$._source.capture.kind') "
@@ -1183,12 +1186,16 @@ def init_db():
             # values. The dropdowns are built by SELECT DISTINCT against these,
             # scoped to the filters already chosen, so they have to be cheap.
             #
-            # Source is `_identity` (the structured identity card), NOT
-            # provenance.ethnicity (6.2% coverage on master) and NOT the
-            # site-declared recipeCuisine (86%, and it is whatever the publisher
-            # typed). _identity.cuisine and .ethnicity are on 100% of rows in both
-            # tables and are URL-static — the card travels with the recipe through
-            # claim / cache / promote — so a facet built on them stays put.
+            # cuisine: `_identity.cuisine` (the identity card), NOT the site-declared
+            # recipeCuisine (whatever the publisher typed: 1,438 distinct values on
+            # master, 2026-12-04). A resolved, canonical cuisine is the place-model
+            # plan's (docs/place-model-plan.md).
+            # ethnicity: ETHNICITY_FACET_PATH = provenance.ethnicity, the RESOLVED
+            # value (page, then dish, then card: _fill_origin_from_card /
+            # _inherit_dish_origin) and the one the form edits. It read the card
+            # until 2026-12-04, when provenance had reached 100% coverage; until then
+            # a curator's correction never reached the dropdowns or the book grid.
+            # scripts/redefine_ethnicity_column.py moved existing databases.
             #
             # TRIM + NULLIF because a facet must distinguish "not set" from "set
             # to blank": a '' would otherwise be offered as a selectable cuisine.
@@ -1201,7 +1208,7 @@ def init_db():
             for _tbl in ("master_recipes", "recipes"):
                 for _gc, _type, _expr in (
                     ("cuisine", "TEXT", _facet('$._identity.cuisine')),
-                    ("ethnicity", "TEXT", _facet('$._identity.ethnicity')),
+                    ("ethnicity", "TEXT", _facet(ETHNICITY_FACET_PATH)),
                     ("chapter", "TEXT", _facet('$.classification.chapter')),
                     ("recipe_name", "TEXT", _facet('$.name')),
                     ("ou_score", "REAL", "json_extract(data,'$._scoring.ouScore')"),
