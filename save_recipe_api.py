@@ -7968,9 +7968,13 @@ def domain_backlinks_file_endpoint(domain: str):
     with _db() as conn:
         row = domains_lib.get_domain(conn, host) or {}
     override = (row.get("backlinks_dir") or "").strip() or None
-    path = collections_lib.backlinks_file_path(host, extra_dir=override)
+    paths = collections_lib.backlinks_file_paths(host, extra_dir=override)
+    path = paths[0] if paths else None
     searched = collections_lib.backlinks_search_dirs(override)
     return {"present": bool(path),
+            # every export the harvest reads (several = one per market, e.g. US + Greek)
+            "files": [{"filename": os.path.basename(p), "folder": os.path.dirname(p),
+                       "path": p, "market": collections_lib.export_market(p)} for p in paths],
             "filename": os.path.basename(path) if path else None,
             "path": path,                       # full path so the admin sees WHERE it read from
             "folder": os.path.dirname(path) if path else None,
@@ -8031,10 +8035,19 @@ async def domain_upload_export_endpoint(domain: str, file: UploadFile = File(...
                 break
         else:
             raise
+    # Pin it. Other markets' pinned FILES stay pinned (Akis reads his US and his
+    # Greek export together); a pin for this market, a stale pin or a folder goes.
     with _db() as conn:
+        old = (domains_lib.get_domain(conn, host) or {}).get("backlinks_dir") or ""
+        mkt = collections_lib.export_market(dest)
+        keep = [p for p in collections_lib.split_export_pins(old)
+                if p.lower().endswith(".xlsx") and os.path.isfile(os.path.expanduser(p))
+                and collections_lib.export_market(p) != mkt
+                and os.path.realpath(p) != os.path.realpath(dest)]
+        pins = "; ".join([dest] + keep)
         domains_lib.update_domain(conn, host,
-                                  {"backlinks_dir": dest, "harvest_source": "backlinks_file"})
-    return {"saved": True, "filename": fname, "folder": folder, "path": dest}
+                                  {"backlinks_dir": pins, "harvest_source": "backlinks_file"})
+    return {"saved": True, "filename": fname, "folder": folder, "path": dest, "pins": pins}
 
 
 @app.get("/domains/harvest-worklist")

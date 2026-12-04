@@ -602,7 +602,7 @@
               <div class="ed-form-grid" style="margin-top:10px">
                 ${field('f_records', 'Records to pull from file', d.harvest_records || 100, { type: 'number' })}
                 ${field('f_harvest_ttl_days_bf', 'Refresh every (days)', d.harvest_ttl_days || 90, { type: 'number' })}
-                ${field('f_backlinks_dir', 'Export folder OR exact file path (blank = auto-detect newest in Downloads)', d.backlinks_dir || '', { ph: 'C:\\Users\\john\\Downloads\\https___www.domain.com_-organic.PagesV3-us-….xlsx', full: true })}
+                ${field('f_backlinks_dir', 'Export folder OR exact file path(s), several separated by ; (one per market) — blank = auto-detect newest in Downloads', d.backlinks_dir || '', { ph: 'C:\\Users\\john\\Downloads\\https___www.domain.com_-organic.PagesV3-us-….xlsx', full: true })}
               </div>
               <div class="ed-block-label" style="margin:12px 0 2px;font-size:.82em">SEMrush deep-link <span style="font-weight:400;color:var(--muted,#8a7f72)">(yours to edit — nothing regenerates it)</span></div>
               ${urlField('f_semrush_report_url', 'Deep-link — ↗ opens the report to Export', d.semrush_report_url || '', { full: true })}
@@ -995,7 +995,10 @@
                                              // selecting it is fine; refresh errors if absent
         if (d.present){
           el.className = 'src-file ok';
-          el.textContent = `✓ ${d.filename}  —  ${d.folder}`;
+          // several pinned exports (one per market) → one line each
+          const files = (d.files && d.files.length) ? d.files : [{ filename: d.filename, folder: d.folder }];
+          el.style.whiteSpace = 'pre-line';
+          el.textContent = files.map(f => `✓ ${f.market ? f.market.toUpperCase() + ' · ' : ''}${f.filename}  —  ${f.folder}`).join('\n');
         } else {
           // No export found — stay quiet (the how-to-get-the-file steps live above);
           // don't show the old alarming "Refresh will error…" line.
@@ -1028,7 +1031,7 @@
         if (!r.ok){ if (hint) hint.textContent = `⚠ ${data.detail || ('Upload failed ('+r.status+')')}`; return; }
         if (hint) hint.textContent = `✓ Uploaded to the server — ${data.folder}`;
         // Reflect the pinned override in the field + re-check the file line.
-        const bd = $('#f_backlinks_dir'); if (bd && data.path) bd.value = data.path;
+        const bd = $('#f_backlinks_dir'); if (bd && (data.pins || data.path)) bd.value = data.pins || data.path;
         // Make sure the file source is selected (the server pinned it too).
         const radio = document.querySelector('input[name=harvestSource][value=backlinks_file]');
         if (radio){ radio.checked = true; applySrcSelection(); }

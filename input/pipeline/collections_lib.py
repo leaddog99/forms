@@ -441,7 +441,7 @@ def backlinks_search_dirs(extra=None):
     (newest match wins) instead of the override silently failing."""
     cand = []
     if extra:
-        for e in (extra if isinstance(extra, (list, tuple)) else [extra]):
+        for e in split_export_pins(extra):
             e = (e or "").strip().strip('"').strip("'")
             if not e:
                 continue
@@ -554,7 +554,72 @@ def archive_export(path):
         return None
 
 
+def split_export_pins(extra_dir) -> list:
+    """domains.backlinks_dir as a list. It holds one folder or file, or several FILES
+    separated by ';' or new lines: one export per market, e.g. Akis's US export and
+    his Greek one (curator 12-04: "akis should have both")."""
+    if not extra_dir:
+        return []
+    parts = list(extra_dir) if isinstance(extra_dir, (list, tuple)) else re.split(r"[;\r\n]+", str(extra_dir))
+    out = []
+    for e in parts:
+        e = (e or "").strip().strip('"').strip("'").strip()
+        if e:
+            out.append(e)
+    return out
+
+
+def export_market(path):
+    """The SEMrush database an export was run on ('us', 'gr', ...), from its filename;
+    'backlinks' for the legacy shape; None if the name isn't an export's."""
+    k = semrush_export_key(os.path.basename(path or ""))
+    return k[1] if k else None
+
+
+def _resolve_pinned_file(pin):
+    """A pinned exact file, found where it says or (bare name) in the search dirs."""
+    ex = os.path.expanduser(pin)
+    if os.path.isfile(ex):
+        return ex
+    if ex.lower().endswith(".xlsx"):
+        for d in backlinks_search_dirs(None):
+            cand = os.path.join(d, os.path.basename(ex))
+            if os.path.isfile(cand):
+                return cand
+    return None
+
+
+def backlinks_file_paths(domain, extra_dir=None) -> list:
+    """Every SEMrush export the harvest reads for this publisher, primary first.
+
+    Pinned FILES in domains.backlinks_dir are all read, together (Akis: his US
+    export and his Greek one). With no pinned file that exists, the old rule: the
+    single newest matching export. Several markets only ever come from explicit
+    pins, so a stray export of another market on disk never joins a harvest on
+    its own."""
+    pinned, seen = [], set()
+    for pin in split_export_pins(extra_dir):
+        f = _resolve_pinned_file(pin)
+        if f:
+            rp = os.path.realpath(f)
+            if rp not in seen:
+                seen.add(rp)
+                pinned.append(f)
+        elif pin.lower().endswith(".xlsx"):
+            print(f"  [harvest] pinned export not found for {domain}: {pin}")
+    if pinned:
+        return pinned
+    one = _auto_detect_export(domain, extra_dir)
+    return [one] if one else []
+
+
 def backlinks_file_path(domain, extra_dir=None):
+    """The primary export (first of backlinks_file_paths), or None."""
+    paths = backlinks_file_paths(domain, extra_dir)
+    return paths[0] if paths else None
+
+
+def _auto_detect_export(domain, extra_dir=None):
     """Path to a publisher's SEMrush page export, searched DIRECTLY across
     `backlinks_search_dirs` (configured inbox / Downloads / input / per-domain override),
     or None. Reads in place — nothing is copied into input/.
@@ -573,17 +638,7 @@ def backlinks_file_path(domain, extra_dir=None):
     points at an existing file (or a folder + filename), that file is used DIRECTLY, no
     auto-detect. This is the explicit per-domain "use THIS file" override."""
     import glob
-    # Explicit file override: a full path to an .xlsx (handles quotes + ~).
-    if extra_dir:
-        ex = os.path.expanduser(str(extra_dir).strip().strip('"').strip("'"))
-        if os.path.isfile(ex):
-            return ex
-        # also allow a folder set elsewhere + a bare filename pasted here
-        if ex.lower().endswith(".xlsx"):
-            for d in backlinks_search_dirs(None):
-                cand = os.path.join(d, os.path.basename(ex))
-                if os.path.isfile(cand):
-                    return cand
+    # (Explicit FILE pins are resolved by backlinks_file_paths before we get here.)
     # Filename match patterns are CONFIG, not code (no-data-in-code) — so a SEMrush rename
     # is a system_config edit, not a code change. `{domain}` is substituted; the reader
     # then auto-detects the format from the COLUMNS, so patterns can be broad.
@@ -717,11 +772,37 @@ def _read_backlinks_file(domain, want, extra_dir=None):
     backlink count). Returns [(url, title), …] for the top `want` response-200 content
     URLs in domains order. The SAME downstream pipeline (archive/collection pre-filter,
     recipe check, Moz scoring, rank, keep) then runs exactly as for Google results."""
-    import openpyxl
-    path = backlinks_file_path(domain, extra_dir=extra_dir)
-    if not path:
+    paths = backlinks_file_paths(domain, extra_dir=extra_dir)
+    if not paths:
         searched = backlinks_search_dirs(extra_dir)
         raise FileNotFoundError(export_not_found_message(domain, searched, override=extra_dir))
+    if len(paths) == 1:
+        return _read_one_export(domain, want, paths[0])
+    # SEVERAL MARKETS (curator 12-04, Akis: US + Greek). Each export is read on its
+    # own, then the lists are dealt in turn, best of each first: US #1, GR #1, US #2,
+    # GR #2 ... Traffic numbers aren't comparable across markets (Greece is a tenth
+    # the size of the US), so a merged sort would hand every seat to the bigger one.
+    # The same recipe in two languages is collapsed later, by its hreflang links
+    # (collapse_language_twins).
+    lists = [_read_one_export(domain, want, p) for p in paths]
+    out, meta, seen = [], {}, set()
+    for i in range(max(len(o) for o, _m in lists)):
+        for (o, m), p in zip(lists, paths):
+            if i < len(o) and len(out) < want:
+                url, title = o[i]
+                k = _recipe_path_key(url)
+                if k in seen:
+                    continue
+                seen.add(k)
+                out.append((url, title))
+                meta[url] = dict(m.get(url) or {}, market=export_market(p))
+    print(f"  [harvest] {len(paths)} exports interleaved: {len(out)} URLs")
+    return out, meta
+
+
+def _read_one_export(domain, want, path):
+    """One SEMrush page export: [(url, title)] best first, and per-URL meta."""
+    import openpyxl
     ws = openpyxl.load_workbook(path, read_only=True).active
     it = ws.iter_rows(values_only=True)
     header = [str(h or "") for h in next(it)]
@@ -806,7 +887,8 @@ def _read_backlinks_file(domain, want, extra_dir=None):
             if key not in seen:
                 seen.add(key)
                 out.append((url, title))       # keep the highest-ranked variant
-                meta[url] = {"traffic": traffic, "traffic_pct": tpct, "file_seq": seq}
+                meta[url] = {"traffic": traffic, "traffic_pct": tpct, "file_seq": seq,
+                             "market": export_market(path)}
             if len(out) >= want:
                 break
         return out, meta
