@@ -9,6 +9,44 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-05 — BCC CUT OVER TO POSTGRES (live on BAILEY); backup status
+
+**BCC now runs on PostgreSQL** (`bcc` on BAILEY, `postgresql-x64-18`). Cut-over ran 11:31–~11:50 via
+`bcc_cutover.bat` (elevated): tasks paused → BCC stopped → last verified SQLite backup to ADAM
+(`recipes_2026-12-05_113412.*`, + training/media) → `pgmigrate run --drop` + verify → PG restart
+(max_connections 200) → `.env` `DB_BACKEND=postgres` (old file = `.env.pre-cutover`) → BCC started.
+Verified after: `/branding` 200; search serves 20,227 master recipes = PG count 20,227; 619 domains /
+887 dishes; curator's morning domain/dish edits (latest updated_at 09:49 / 09:56 UTC) carried over —
+the `--drop` reload takes whatever SQLite holds at cut-over, so no pre-sync was needed. Both BCC tasks
+re-enabled. **Rollback:** `DB_BACKEND=sqlite` in `.env` + `bcc_restart.bat` (SQLite files untouched on
+disk; anything saved on PG since must be copied by hand).
+
+- **cutover.log holds only the first 2 lines**: my `tail -f` watcher held the file open, so every
+  `Add-Content` failed ("being used by another process"); the console window was the record. Lesson:
+  don't tail a log a PowerShell `Add-Content` writer is appending to — watch the side effects (service
+  state, files on ADAM) instead.
+- **Unlogged 12-04 work (commits only, now noted):** page_cache / training / media DBs moved into PG (no
+  SQLite left in the apps); native PG ports of dishes.py, chapters.py, dish_match.py, vector_store.py
+  (pgvector), save_recipe_api.py; `card` column (list views ~0.9 KB vs 15 KB); place-model plan +
+  three-state dish cuisine (199 decided, 68 "No single tradition"); dish score badge + Score sort on
+  the recipe list; interlude-writer JSON tolerance; cut-over readiness (4b59dd0: verified PG backups via
+  pg_backup.py, MARLEY_SVR = PG 18 + pgvector standby, 97-route sweep, one-script cut-over).
+
+**Backup status.** The nightly task ("BCC Recipes DB Backup", 01:30, `bcc_backup_scheduled.bat`) is
+already Postgres-aware: `backup_db.py` reads `DB_BACKEND` from `.env` and takes the `pg_backup.run`
+path (pg_dump -Fc → restore-verify into `bcc_test` → ADAM + `.verified` + `.counts.json`); rclone
+carries `bcc_*.dump` offsite; `bcc_sync_standby.ps1` restores it on MARLEY_SVR. Tested by hand 12-04
+(dump 221 s, restore check 352 s) but **tonight (12-06 01:30) is the first scheduled PG run — check
+the 06:00 backup-check email / backup.log tomorrow.** Last night (12-05) the run FAILED after the main
+copy: ADAM and MARLEY_SVR both dropped off the network ~02:10–03:03 (WinError 53 / ssh timeout) — curator had power problems that morning, the likely cause →
+mirrors, offsite, standby all failed; the 06:00 check caught it and emailed (10 problems). Both
+reachable again now. Offsite is ~34 h old until tonight's run. 12-01…12-04 nightly runs were clean.
+
+**Next:** confirm tonight's first PG nightly; click through main pages for PG-only errors; then dish
+parent plan → 59-winner cleanup (+ the 12-04 Next list below).
+
+---
+
 ## Session log — 2026-12-04 — letter grade removed, Greek sources (multi-market exports, home-market traffic, portals flagged), dish hand-on, embedding experiment
 
 All code committed + pushed (2d5d854, 15eece6, c26beaa, efe11c9). Python changes need a BCC restart on BAILEY (`bcc_restart.bat`). Verified backup taken BEFORE the Postgres move: `\\Adam\tbotb\Backups\recipes-db\recipes_2026-12-04_112820.db` (+ `.sql.gz`, restore test OK); no DB writes since.
