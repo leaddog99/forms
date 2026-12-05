@@ -163,3 +163,6 @@ backup_check.log
 
 # Postgres nightly dump (pg_backup.py): the newest local copy, 2.5 GB
 pg_snapshots/
+# bcc_cutover.ps1 keeps the pre-switch .env here (full copy of every key) - never commit
+.env.pre-cutover
+cutover.log
