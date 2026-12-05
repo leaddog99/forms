@@ -30,7 +30,10 @@ REM Synology with the share's Recycle Bin ON, so a deleted set only moves to
 REM #recycle - the second line empties OUR part of it (nothing else in there).
 python prune_backups.py --apply --quiet >> backup.log 2>&1
 echo prune exit code: %ERRORLEVEL% >> backup.log
-del /q "\\Adam\tbotb\#recycle\Backups\recipes-db\recipes_20*" "\\Adam\tbotb\#recycle\Backups\recipes-db\training_20*" >nul 2>&1
+del /q "\\Adam\tbotb\#recycle\Backups\recipes-db\recipes_20*" "\\Adam\tbotb\#recycle\Backups\recipes-db\training_20*" "\\Adam\tbotb\#recycle\Backups\recipes-db\bcc_20*" >nul 2>&1
+REM 2026-12-04: from the engine cut-over (DB_BACKEND=postgres) backup_db.py writes
+REM bcc_<stamp>.dump instead (pg_backup.py: pg_dump of bcc, restore-verified into
+REM bcc_test); the include filter below carries it to Drive (~2.5 GB a night, 14 days).
 REM Offsite tier (2026-08-24, replaces the retired git-side dump): the
 REM restore-VERIFIED .sql.gz dumps, and only those, go to Google Drive —
 REM rolling 14 days (~1GB). The fat .db copies and env.backup (PLAINTEXT
@@ -39,7 +42,7 @@ REM include filter. rclone remote 'gdrive' = drive.file scope, authorized
 REM 2026-08-24; config in %%APPDATA%%\rclone\rclone.conf. Own OAuth client
 REM ID via bcc_rclone_client_id.ps1 (2026-10-14; the shared one is rate-
 REM limited nightly and retires in 2026) - see docs/disaster-recovery.md G4.
-"C:\Users\john\bin\rclone.exe" sync "\\Adam\tbotb\Backups\recipes-db" "gdrive:BCC-Backups/recipes-db" --include "recipes_*.sql.gz" --max-age 14d --delete-excluded --stats-one-line >> backup.log 2>&1
+"C:\Users\john\bin\rclone.exe" sync "\\Adam\tbotb\Backups\recipes-db" "gdrive:BCC-Backups/recipes-db" --include "recipes_*.sql.gz" --include "bcc_*.dump" --include "bcc_*.counts.json" --max-age 14d --delete-excluded --stats-one-line >> backup.log 2>&1
 echo cloud sync exit code: %ERRORLEVEL% >> backup.log
 REM Project-directory MIRROR (2026-08-24 DR audit): everything the other
 REM tiers miss — generated\ (2.1GB of images incl. IRREPLACEABLE user
@@ -50,7 +53,7 @@ REM WAL db can be torn); page_cache.db is a regenerable fetch cache and
 REM __pycache__ is noise. robocopy exit codes 0-7 = success.
 robocopy "C:\Users\john\PycharmProjects\forms" "\\Adam\tbotb\Backups\forms-mirror" /MIR /R:1 /W:2 /NFL /NDL /NP ^
   /XF recipes.db recipes.db-wal recipes.db-shm page_cache.db media.db training.db recipes.sqbpro identifier.sqlite ^
-  /XD __pycache__ .venv >> backup.log 2>&1
+  /XD __pycache__ .venv pg_snapshots >> backup.log 2>&1
 echo project mirror exit code: %ERRORLEVEL% (0-7 = ok) >> backup.log
 REM recipe-core: a sibling EDITABLE dependency (requirements-frozen.txt
 REM line '-e c:\users\john\pycharmprojects\recipe-core') that lives

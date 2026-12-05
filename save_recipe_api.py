@@ -11892,7 +11892,7 @@ def product_classes_list_endpoint(request: Request):
             "SELECT name, family, category, created_at, updated_at, "
             "embedding IS NOT NULL AS embedded FROM product_classes ORDER BY name")]
         dj = {r[0]: (r[1], r[2]) for r in conn.execute(
-            "SELECT class_name, COUNT(*), SUM(status='approved') "
+            "SELECT class_name, COUNT(*), SUM(CASE WHEN status = 'approved' THEN 1 ELSE 0 END) "
             "FROM dish_product_classes GROUP BY class_name")}
         pc = dict(conn.execute(
             "SELECT product_class, COUNT(*) FROM products "

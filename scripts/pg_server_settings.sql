@@ -13,8 +13,8 @@
 -- APPLY (PowerShell on BAILEY, superuser password asked once per psql):
 --   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -d postgres -f scripts\pg_server_settings.sql
 --   Restart-Service postgresql-x64-18        # shared_buffers / shared_preload_libraries need it
---   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -d bcc -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
---   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -d bcc_test -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
+--   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -d bcc -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA extensions"
+--   & "C:\Program Files\PostgreSQL\18\bin\psql.exe" -U postgres -d bcc_test -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements SCHEMA extensions"
 -- The restart takes seconds. DPI, F2N and MBG use SQLAlchemy with pool_pre_ping=True,
 -- so they reconnect by themselves; their in-flight requests at that instant fail once.
 
@@ -72,9 +72,14 @@ ALTER SYSTEM SET log_autovacuum_min_duration = '10s';
 -- that session. Scoped to the bcc role, so the other apps are unaffected.
 ALTER ROLE bcc SET idle_in_transaction_session_timeout = '5min';
 
+-- Connections (2026-12-04, before the BCC cut-over): the WORST case, every pool full,
+-- is BCC 34 (server 10 + 6 parallel jobs x 4, jobs/__main__.py) + DPI 30 + F2N 45 +
+-- MBG 45 (SQLAlchemy pool_size + max_overflow) = 154. 13 are in use on a normal day,
+-- but a busy night of jobs must never meet "too many clients". ~10 MB each; 32 GB RAM.
+-- Takes effect at the next server restart.
+ALTER SYSTEM SET max_connections = 200;
+
 -- Unchanged on purpose:
---   max_connections = 100   17 in use across the four apps; BCC's pools are sized
---                           under it (plan §6); PgBouncer before it needs raising.
 --   jit                     not compiled into this Windows build (pg_jit_available() = false).
 --   huge_pages = try        needs the Windows "Lock pages in memory" right; not worth it at 2 GB.
 --   io_method = worker,

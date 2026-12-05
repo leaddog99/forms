@@ -136,6 +136,62 @@ if ($WithDbs) {
     Start-Sleep 3
   }
   Start-Sleep 2   # let the OS release file handles after process exit
+  # POSTGRES (engine cut-over, 2026-12-04): when the live host runs DB_BACKEND=postgres
+  # the standby gets the newest RESTORE-VERIFIED bcc_*.dump (pg_backup.py), copied over
+  # size-checked, and restores it into its own bcc with backup_db.py --restore-standby,
+  # which re-checks every table's row count against the dump's counts.json. The SQLite
+  # files below are not touched: on Postgres nothing reads them.
+  $backendLine = Select-String -Path "$src/.env" -Pattern '^\s*DB_BACKEND\s*=' | Select-Object -First 1
+  $backend = if ($backendLine) { ($backendLine.Line -split '=', 2)[1].Trim().Trim('"').Trim("'").ToLower() } else { "sqlite" }
+  if ($backend -eq "postgres") {
+    $dump = Get-ChildItem "$adam\bcc_*.dump" | Where-Object { Test-Path ($_.FullName + ".verified") } | Sort-Object Name -Descending | Select-Object -First 1
+    if (-not $dump) {
+      Write-Host ("!" * 70)
+      Write-Host "!! NO VERIFIED bcc_*.dump on $adam - the standby keeps what it has."
+      Write-Host "!! $Standby DB SYNC FAILED for: bcc (no verified dump to load)"
+      Write-Host ("!" * 70)
+      & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""if (Get-Service BCC -ErrorAction SilentlyContinue) { Start-Service BCC; 'service started' }"""
+      exit 1
+    }
+    $counts = $dump.FullName -replace '\.dump$', '.counts.json'
+    Write-Host "== DB (postgres): $($dump.Name) =="
+    & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""New-Item -ItemType Directory -Force C:\Users\john\PycharmProjects\forms\pg_snapshots | Out-Null; Remove-Item C:\Users\john\PycharmProjects\forms\pg_snapshots\bcc_* -Force -ErrorAction SilentlyContinue; 'pg_snapshots ready'"""
+    $failed = @()
+    function Copy-Sized([string]$from, [string]$to) {
+      & $rc copyto $from $to --stats-one-line
+      if ($LASTEXITCODE -ne 0) { return $false }
+      $j = & $rc lsjson $to 2>$null | ConvertFrom-Json
+      $got = if ($j) { ($j | Select-Object -First 1).Size } else { -1 }
+      if ($got -ne (Get-Item $from).Length) { Write-Host "  SIZE MISMATCH $to : remote $got"; return $false }
+      return $true
+    }
+    foreach ($c in @(@($dump.FullName, "$dst/pg_snapshots/$($dump.Name)"),
+                     @($counts, "$dst/pg_snapshots/" + (Split-Path $counts -Leaf)),
+                     @("$adam\env.backup", "$dst/.env"))) {
+      if (-not (Copy-Sized $c[0] $c[1])) {
+        Start-Sleep 10
+        if (-not (Copy-Sized $c[0] $c[1])) { $failed += $c[1] }
+      }
+    }
+    if ($failed.Count -eq 0) {
+      # the remote shell EXITS with python's code, so a failed restore is a failed sync
+      & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""Set-Location C:\Users\john\PycharmProjects\forms; & C:\Users\john\PyCharm\venv\Scripts\python.exe backup_db.py --restore-standby pg_snapshots\$($dump.Name) --confirm-host $Standby; exit `$LASTEXITCODE"""
+      if ($LASTEXITCODE -ne 0) { $failed += "restore on $Standby (exit $LASTEXITCODE)" }
+    }
+    Write-Host "== restarting $Standby server =="
+    & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""if (Get-Service BCC -ErrorAction SilentlyContinue) { Start-Service BCC; 'service started' }"""
+    Start-Sleep 40
+    & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""try{(Invoke-WebRequest -Uri http://127.0.0.1:8009/auth/me -UseBasicParsing -TimeoutSec 5).StatusCode}catch{'NOT ANSWERING'}"""
+    if ($failed.Count -gt 0) {
+      Write-Host ("!" * 70)
+      Write-Host "!! $Standby DB SYNC FAILED for: $($failed -join ', ')"
+      Write-Host "!! $Standby is serving STALE data. Re-run: .\bcc_sync_standby.ps1 -Standby $Standby -WithDbs"
+      Write-Host ("!" * 70)
+      exit 1
+    }
+    Write-Host "== sync done =="
+    exit 0
+  }
   # ONLY A VERIFIED COPY IS EVER LOADED ONTO THE STANDBY (2026-11-29). backup_db.py
   # writes "<file>.verified" beside a copy it proved identical to a snapshot that
   # passed integrity_check. On 11-28 and 11-29 the newest file was a torn copy of

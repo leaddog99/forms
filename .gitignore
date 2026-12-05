@@ -160,3 +160,6 @@ scripts/.class_match_embed_cache.json
 input/captures/
 data/browser_profiles/
 backup_check.log
+
+# Postgres nightly dump (pg_backup.py): the newest local copy, 2.5 GB
+pg_snapshots/

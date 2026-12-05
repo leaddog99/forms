@@ -114,7 +114,8 @@ def summary(days: int = 30, *, db_path: str = "recipes.db") -> dict:
         ensure_table(conn, db_path)
         rows = conn.execute(
             "SELECT substr(ts, 1, 10) AS day, provider, COUNT(*), "
-            "SUM(status = 200), SUM(status = 429), SUM(status NOT IN (200, 429)), "
+            "SUM(CASE WHEN status = 200 THEN 1 ELSE 0 END), SUM(CASE WHEN status = 429 THEN 1 ELSE 0 END), "
+            "SUM(CASE WHEN status NOT IN (200, 429) THEN 1 ELSE 0 END), "
             "COUNT(DISTINCT job_id) FROM search_requests WHERE ts >= ? "
             "GROUP BY day, provider ORDER BY day DESC, provider", (since,)).fetchall()
         last = conn.execute(

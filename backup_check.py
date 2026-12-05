@@ -23,6 +23,9 @@ backup wrote about itself:
                meant to load. "standby sync exit code: 0" proves the script ended, not
                that the standby has the data.
   E. offsite   Google Drive holds a recipes_*.sql.gz from last night.
+  On Postgres (DB_BACKEND=postgres, from the engine cut-over) A reads the bcc_*.dump
+  instead: restore-verified, fresh, not shrunken; D compares against its counts.json;
+  E looks for bcc_*.dump.
 
 Any failure -> one email via input.pipeline.alerts.alert_curator (setting `alert_email`),
 with a subject that says what is wrong in plain words, AND an open alert (key `backup`)
@@ -283,6 +286,56 @@ def _standby_search(name: str) -> dict:
         return json.load(resp)
 
 
+def _backend() -> str:
+    """DB_BACKEND from the environment or .env, as backup_db.py decides it."""
+    import os
+    sys.path.insert(0, str(HERE))
+    from pg_backup import load_env
+    return (os.environ.get("DB_BACKEND") or load_env().get("DB_BACKEND") or "sqlite").strip().lower()
+
+
+def check_adam_pg(r: Report) -> int | None:
+    """Postgres (engine cut-over on): the newest bcc_*.dump is < 26h old, was RESTORE-
+    verified (its .verified note exists only after pg_backup restored it into bcc_test
+    and every table's count matched, and the ADAM copy proved byte-identical), and did
+    not shrink. -> its master recipe count (from .counts.json) for the standby check."""
+    if not ADAM.exists():
+        r.fail(f"ADAM share unreachable: {ADAM}")
+        return None
+    dumps = sorted(ADAM.glob("bcc_*.dump"), key=lambda p: p.name)
+    if not dumps:
+        r.fail("ADAM has no Postgres dump at all (bcc_*.dump)")
+        return None
+    new = dumps[-1]
+    age = _age_h(new)
+    verified = Path(str(new) + ".verified").exists()
+    if age > MAX_AGE_H:
+        r.fail(f"newest Postgres dump is {age:.0f}h old: {new.name}")
+    elif not verified:
+        r.fail(f"last night's dump {new.name} was NOT restore-verified (no .verified note): do not trust it")
+    elif len(dumps) > 1 and new.stat().st_size < 0.9 * dumps[-2].stat().st_size:
+        r.fail(f"Postgres dump SHRANK: {new.name} is {new.stat().st_size / 1e6:.0f} MB, "
+               f"previous {dumps[-2].name} was {dumps[-2].stat().st_size / 1e6:.0f} MB")
+    else:
+        r.ok(f"Postgres dump: {new.name}, {new.stat().st_size / 1e9:.2f} GB, {age:.1f}h old, "
+             f"restore-verified into bcc_test")
+    good = next((d for d in reversed(dumps) if Path(str(d) + ".verified").exists()), None)
+    r.headline_good = good
+    if good is None:
+        return None
+    try:
+        counts = json.loads(good.with_suffix(".counts.json").read_text(encoding="utf-8"))["tables"]
+    except Exception as e:  # noqa: BLE001
+        r.note(f"no table counts beside {good.name}: {type(e).__name__}")
+        return None
+    master = int(counts.get("master_recipes") or 0)
+    if master < 1000:
+        r.fail(f"dump {good.name} holds only {master} master recipes")
+    else:
+        r.ok(f"dump holds {master:,} master recipes, {len(counts)} tables, {sum(counts.values()):,} rows")
+    return master
+
+
 def check_bailey(r: Report, snapshot_count: int | None) -> None:
     host = __import__("socket").gethostname().upper()
     name = STANDBY_OF.get(host, "BAILEY")
@@ -304,13 +357,14 @@ def check_bailey(r: Report, snapshot_count: int | None) -> None:
 
 def check_cloud(r: Report) -> None:
     try:
-        out = subprocess.run([RCLONE, "lsf", CLOUD, "--include", "recipes_*.sql.gz"],
+        pattern = "bcc_*.dump" if _backend() == "postgres" else "recipes_*.sql.gz"
+        out = subprocess.run([RCLONE, "lsf", CLOUD, "--include", pattern],
                              capture_output=True, text=True, timeout=180)
         names = sorted(n.strip() for n in out.stdout.splitlines() if n.strip())
         if out.returncode != 0 or not names:
             r.fail(f"offsite listing failed or empty: {(out.stderr or '').strip()[:160]}")
             return
-        m = re.search(r"recipes_(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)", names[-1])
+        m = re.search(r"(?:recipes|bcc)_(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)", names[-1])
         age = (dt.datetime.now() - dt.datetime(*map(int, m.groups()))).total_seconds() / 3600 if m else 999
         if age > MAX_AGE_H:
             r.fail(f"newest OFFSITE dump is {age:.0f}h old: {names[-1]}")
@@ -330,7 +384,8 @@ def main() -> int:
     except Exception:
         pass
     r = Report()
-    for title, fn in (("A. ADAM backup files", lambda: check_adam(r)), ("B. last night's run", None),
+    adam_check = check_adam_pg if _backend() == "postgres" else check_adam
+    for title, fn in (("A. ADAM backup files", lambda: adam_check(r)), ("B. last night's run", None),
                       ("C. scheduled task", None), ("D. standby", None), ("E. offsite", None)):
         r.lines.append(title)
         if fn:

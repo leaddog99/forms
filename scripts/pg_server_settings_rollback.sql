@@ -18,3 +18,4 @@ ALTER SYSTEM RESET log_lock_waits;
 ALTER SYSTEM RESET log_autovacuum_min_duration;
 ALTER ROLE bcc RESET idle_in_transaction_session_timeout;
 SELECT pg_reload_conf();
+ALTER SYSTEM RESET max_connections;   -- back to 100 at the next restart

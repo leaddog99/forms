@@ -3,6 +3,7 @@ r"""prune_backups.py — retention for the dated DB sets on ADAM (DR gap G1, clo
 The nightly backup_db.py writes a timestamped SET per run into Backups\recipes-db:
     recipes_<date>_<time>.db (+ .db-shm / .db-wal sidecars), recipes_<date>_<time>.sql.gz
     training_<date>_<time>.db
+    bcc_<date>_<time>.dump (+ .dump.verified, .counts.json)   Postgres, from the engine cut-over
 and nothing ever removed them: 169 GB / 671 files by 2026-10-22, growing ~1 GB a night.
 
 Policy (curator's choice "A", 2026-10-22) — decided per SET (one run), never per file:
@@ -28,12 +29,16 @@ from collections import defaultdict
 from pathlib import Path
 
 DEFAULT_DEST = Path(r"\\Adam\tbotb\Backups\recipes-db")
-SET_RE = re.compile(r"^(recipes|training)_(\d{4}-\d{2}-\d{2})_(\d{6})\.")
+SET_RE = re.compile(r"^(recipes|training|bcc)_(\d{4}-\d{2}-\d{2})_(\d{6})\.")
 
 RULES = {
     #          keep-all days, weekly until (days), monthly after
     "recipes":  dict(all_days=14, weekly_until=90, monthly=True),
     "training": dict(all_days=7,  weekly_until=0,  monthly=True),
+    # bcc_<stamp>.dump (+ .dump.verified, .counts.json): the Postgres nightly from the
+    # engine cut-over on (pg_backup.py). One dump carries every app database, so it
+    # takes the recipes policy.
+    "bcc":      dict(all_days=14, weekly_until=90, monthly=True),
 }
 
 

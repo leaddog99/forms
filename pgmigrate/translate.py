@@ -190,7 +190,7 @@ CREATE OR REPLACE FUNCTION bcc_to_int(x text) RETURNS bigint
 LANGUAGE plpgsql IMMUTABLE PARALLEL SAFE AS $$
 DECLARE n double precision;
 BEGIN
-  n := bcc_to_num(x);
+  n := public.bcc_to_num(x);   -- qualified: pg_restore runs with an empty search_path
   IF n IS NULL OR n <> trunc(n) THEN RETURN NULL; END IF;
   RETURN n::bigint;
 END $$;
@@ -286,28 +286,28 @@ END $$;
 -- the page's siteName.
 CREATE OR REPLACE FUNCTION bcc_recipe_fts(data jsonb, host text, display_name text) RETURNS tsvector
 LANGUAGE sql STABLE AS $$
-  SELECT setweight(to_tsvector('bcc', coalesce(data #>> '{name}', '')), 'A')
-      || setweight(to_tsvector('bcc', coalesce(data #>> '{_identity,likelyDish}', '')), 'A')
-      || setweight(to_tsvector('bcc', coalesce(data #>> '{author,name}', '')), 'B')
-      || setweight(to_tsvector('bcc', concat_ws(' ', host, replace(coalesce(host, ''), '.', ' '),
+  SELECT setweight(to_tsvector('public.bcc', coalesce(data #>> '{name}', '')), 'A')
+      || setweight(to_tsvector('public.bcc', coalesce(data #>> '{_identity,likelyDish}', '')), 'A')
+      || setweight(to_tsvector('public.bcc', coalesce(data #>> '{author,name}', '')), 'B')
+      || setweight(to_tsvector('public.bcc', concat_ws(' ', host, replace(coalesce(host, ''), '.', ' '),
                                                 display_name, data #>> '{_source,siteName}')), 'B')
       -- '/' → ' ' : fts5's unicode61 splits "vegetable/chicken" into two words;
       -- Postgres' parser would keep it as one `file` token and miss "chicken".
-      || setweight(to_tsvector('bcc', coalesce((
+      || setweight(to_tsvector('public.bcc', coalesce((
              SELECT translate(string_agg(x, ' '), '/', ' ')
              FROM jsonb_array_elements_text(
                     CASE WHEN jsonb_typeof(data -> 'recipeIngredient') = 'array'
                          THEN data -> 'recipeIngredient' ELSE '[]'::jsonb END) AS x), '')), 'C')
-      || setweight(to_tsvector('bcc', coalesce(data #>> '{_identity,cuisine}', '')), 'D')
+      || setweight(to_tsvector('public.bcc', coalesce(data #>> '{_identity,cuisine}', '')), 'D')
 $$;
 
 CREATE OR REPLACE FUNCTION bcc_recipe_fts_trg() RETURNS trigger
 LANGUAGE plpgsql AS $$
 DECLARE h text; dn text;
 BEGIN
-  h := bcc_source_host(NEW.data #>> '{_source,originalUrl}');
-  SELECT display_name INTO dn FROM domains WHERE domain = h;
-  NEW.fts := bcc_recipe_fts(NEW.data, h, dn);
+  h := public.bcc_source_host(NEW.data #>> '{_source,originalUrl}');
+  SELECT display_name INTO dn FROM public.domains WHERE domain = h;
+  NEW.fts := public.bcc_recipe_fts(NEW.data, h, dn);
   RETURN NEW;
 END $$;
 """

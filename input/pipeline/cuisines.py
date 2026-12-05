@@ -668,7 +668,7 @@ def list_all(conn: sqlite3.Connection) -> list[dict]:
         kids.setdefault(prim.get(k), []).append(k)
     counts: dict = {}
     unconf: dict = {}
-    for ck, et, n, u in conn.execute("SELECT cuisine_key, entity_type, COUNT(*), SUM(confirmed = 0) "
+    for ck, et, n, u in conn.execute("SELECT cuisine_key, entity_type, COUNT(*), SUM(CASE WHEN confirmed = 0 THEN 1 ELSE 0 END) "
                                      "FROM cuisine_links GROUP BY cuisine_key, entity_type"):
         counts.setdefault(ck, {})[et] = n
         unconf[ck] = unconf.get(ck, 0) + int(u or 0)

@@ -46,6 +46,7 @@ Override the destination with --dest if ADAM is mapped elsewhere, or skip the
 copy entirely (just refresh recipes.sql) with --no-adam.
 """
 import argparse
+import os
 import datetime
 import hashlib
 import shutil
@@ -419,7 +420,31 @@ def main() -> int:
                          "counts; the dump has silently failed to restore twice")
     ap.add_argument("--no-adam", action="store_true",
                     help="only refresh local recipes.sql; skip the ADAM copy")
+    ap.add_argument("--no-verify", action="store_true",
+                    help="Postgres: skip the restore check (do not)")
+    ap.add_argument("--restore-standby", type=Path, metavar="DUMP",
+                    help="Postgres standby only: restore this verified dump into this machine's bcc")
+    ap.add_argument("--confirm-host", default="",
+                    help="with --restore-standby: this machine's name, so it cannot run on the live host")
     args = ap.parse_args()
+
+    # DB_BACKEND=postgres (migration plan §8): one pg_dump of `bcc` carries every app
+    # database, VERIFIED by restoring it into bcc_test (always, unless --no-verify).
+    # The SQLite path below stays for the soak and for rollback.
+    import pg_backup
+    if args.restore_standby:
+        try:
+            return pg_backup.restore_standby(args.restore_standby, args.confirm_host)
+        except Exception as e:  # noqa: BLE001
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
+    backend = (os.environ.get("DB_BACKEND") or pg_backup.load_env().get("DB_BACKEND") or "sqlite").strip().lower()
+    if backend == "postgres":
+        try:
+            return pg_backup.run(args.dest, no_adam=args.no_adam, no_verify=args.no_verify)
+        except Exception as e:  # noqa: BLE001
+            print(f"ERROR: {e}", file=sys.stderr)
+            return 1
     try:
         r = run_backup(dest=args.dest, no_adam=args.no_adam)
     except Exception as e:  # noqa: BLE001

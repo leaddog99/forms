@@ -736,3 +736,62 @@ down f2n, mbg and DPI. Fail over per `docs/disaster-recovery.md` §7.
 Separate from the day, in a DPI session on BAILEY: move DPI's backup onto the shared Google
 sign-in. Until then BCC's off-site copy from BAILEY has no working remote of its own, so
 step 11's cloud line will fail unless this is done first.
+
+---
+## 12. Update 2026-12-04: the engine cut-over, ready to run
+
+**Decision (curator, 2026-12-04): cut over now, before more is built on SQLite.** The
+side-table move of the three bulky JSON fields (`_measurements` 64 MB, `review` 43 MB,
+`_extract_trace` 12 MB of master_recipes' 299 MB) waits until after it, so it is written
+once, for Postgres only. Its survey: every writer rewrites the whole `data` document (no
+`json_set` in app code), so a split on write plus an attach on read is clean; the readers
+that need the fields are the recipe form (`GET /recipes/{id}`), cook rework (`_load`) and
+book reviews (`recipes_for_dish`); the claim path copies a document to a new row and must
+carry the extras.
+
+**Backups on Postgres (§8, built).** `backup_db.py` takes the Postgres path when
+`DB_BACKEND=postgres` (`pg_backup.py`): one `pg_dump -Fc --schema public` of `bcc` (every
+app database, 81 tables, 1.17 M rows, 2.58 GB, ~3.5 min), row counts from the same
+exported snapshot, **restored into bcc_test and every count compared** (~6 min), then
+copied to ADAM, proved byte-identical, `bcc_<stamp>.dump.verified` and `.counts.json`
+written. Retention (`prune_backups.py`, kind `bcc`) is the recipes policy; the nightly bat
+sends `bcc_*.dump` to Drive (4.7 TB free); `backup_check.py` judges the dump (fresh,
+restore-verified, not shrunken) and its counts when DB_BACKEND=postgres. The first trial
+restore found two faults, both fixed: a restore runs with an empty search_path, so BCC's
+SQL functions name their helpers with the schema (`public.bcc_to_num`), and
+`pg_stat_statements` moved from `public` to `extensions` so the restore can empty `public`.
+The nightly is now longer (dump, restore check, Drive, standby restore): the backup task's
+time limit must allow ~3 hours (elevated: `Set-ScheduledTask`, ExecutionTimeLimit PT3H).
+
+**The standby (MARLEY_SVR) runs PostgreSQL 18.** PG 17 removed (its data folder kept at
+`C:\PG17-data-retired-2026-12-04`). The EDB installer will not run over SSH (exit 1, no
+readable log), so MARLEY got BAILEY's own PG 18.0 `bin`/`lib`/`share` (pgvector 0.8.7
+included, same build), `initdb` (UTF8, English_United States.1252, scram-sha-256, as
+BAILEY), service `postgresql-x64-18` as NetworkService on 5432, the same superuser
+password as BAILEY, and `scripts/bootstrap_pg.py` (role bcc, bcc + bcc_test, extensions).
+`bcc_sync_standby.ps1 -WithDbs` on Postgres pushes the newest VERIFIED dump and runs
+`backup_db.py --restore-standby DUMP --confirm-host MARLEY_SVR` there (refuses on any other
+host; re-checks every table's count against the dump's counts.json). A Postgres dump
+restores across machines; the old file copy did not need to.
+
+**Connections.** Job processes pool 4 connections (`jobs/__main__.py`), the server 10:
+BCC's worst case 34; with DPI 30, F2N 45, MBG 45 the four apps could open 154.
+`max_connections = 200` is staged (`ALTER SYSTEM`) and applies at the cut-over's
+PostgreSQL restart.
+
+**Pre-flight checks run 2026-12-04.** The card/author/channel columns: 31 endpoint
+outputs identical HEAD vs new code. A sweep of every parameter-free GET route (97) on
+SQLite vs Postgres: one failure, `/cuisines` (`SUM(confirmed = 0)`: Postgres has no
+sum(boolean)); that and two more boolean sums (search usage, dish classes) rewritten as
+`SUM(CASE ...)`. Census: the only app-code refusals left are the four in the SQLite backup
+code, which Postgres mode no longer runs.
+
+**The cut-over is one script: `bcc_cutover.bat`** (asks for administrator rights; log in
+`cutover.log`): preflight (PostgreSQL up, no job running) → pause every enabled `BCC*`
+task → stop BCC → a last verified SQLite backup to ADAM (the rollback point) →
+`pgmigrate run --drop` (all four files) with its verify → restart PostgreSQL → `.env`
+DB_BACKEND=postgres (old file kept as `.env.pre-cutover`) → start BCC and compare the
+master count it serves with Postgres' → re-enable the tasks. Any failure before the switch
+puts BCC back on SQLite; if BCC does not answer after it, the script restores `.env` and
+restarts on SQLite. Rollback later: DB_BACKEND=sqlite + bcc_restart.bat (hand-copy anything
+saved since).
