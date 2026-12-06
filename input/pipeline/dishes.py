@@ -222,6 +222,12 @@ def ensure_dishes_table(conn: sqlite3.Connection) -> None:
     # full sweep after the nightly dish_rematch, one-time backfill at startup.
     if "preview_image" not in cols:
         conn.execute("ALTER TABLE dishes ADD COLUMN preview_image TEXT")
+    # PARENT DISH (2026-12-05, dish parent plan step 1): the general "catch-all"
+    # dish this one is a more specific member of (Roasted Cauliflower -> Cauliflower).
+    # Holds the parent's `name` (the immutable key); NULL = top of its family. Written
+    # ONLY by dish_parents.decide() from a curator-approved proposal, never inferred.
+    if "parent" not in cols:
+        conn.execute("ALTER TABLE dishes ADD COLUMN parent TEXT")
     # last_run_rejects column was briefly added 2026-05-27 then moved
     # to dish_rejects table — column stays nullable + unused for
     # forward-compat with rows created during the brief window.
@@ -1597,25 +1603,36 @@ def retire_master_membership(conn: sqlite3.Connection, *, marker: str, value: st
     Returns (cleared, deleted)."""
     import json as _json
     _enable_vec_best_effort(conn)
-    where = f"json_extract(data, '$._master.{marker}') = ?"
+    # Postgres (2026-12-05 cut-over): the f-string hid this json_extract from the
+    # port census, so every dish refresh died here after its paid search + Moz.
+    # Native jsonb path text; `data` comes back as a dict there.
+    pg = db_lib.is_pg()
+    if pg:
+        where = f"data #>> '{{_master,{marker}}}' = %s"
+    else:
+        where = f"json_extract(data, '$._master.{marker}') = ?"
     params = [value]
     if also_match:
-        where += f" AND json_extract(data, '$._master.{also_match[0]}') = ?"
+        where += (f" AND data #>> '{{_master,{also_match[0]}}}' = %s" if pg
+                  else f" AND json_extract(data, '$._master.{also_match[0]}') = ?")
         params.append(also_match[1])
     # Optional SINGLE-ROW scope. Retiring a whole membership is the batch case
     # (a dish refresh clearing all its kind='top' rows); revoking one Editor's
     # Choice award must touch exactly the one URL, so it passes this. Omitted =
     # unchanged behaviour for every existing caller.
     if url_normalized:
-        where += " AND url_normalized = ?"
+        where += " AND url_normalized = %s" if pg else " AND url_normalized = ?"
         params.append(url_normalized)
-    rows = conn.execute(f"SELECT id, data, url_normalized, updated_at FROM master_recipes WHERE {where}",
-                        params).fetchall()
+    select = f"SELECT id, data, url_normalized, updated_at FROM master_recipes WHERE {where}"
+    if pg:
+        from input.pipeline.pg_compat import Native
+        select = Native(select)
+    rows = conn.execute(select, params).fetchall()
     cleared = deleted = 0
     from input.pipeline import recipe_carry
     for rid, data, url_norm, row_updated_at in rows:
         try:
-            d = _json.loads(data)
+            d = data if isinstance(data, dict) else _json.loads(data)
         except Exception:
             continue
         m = d.get("_master") or {}
