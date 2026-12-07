@@ -1960,11 +1960,14 @@ def refresh_poor_publisher_flags(conn: Optional[sqlite3.Connection] = None,
         ensure_domains_table(conn)
         now = _now()
         exempted = []
+        # Every host's paywall flag in one read, not one lookup per host
+        # (postgres log F4). The loop only inserts hosts absent from this map.
+        paywall = {d: p for d, p in conn.execute("SELECT domain, paywall FROM domains")}
         for dom, (n, poor) in counts.items():
             rate = (poor / n) if n else 0.0
             flag = 1 if (n >= min_samples and rate >= threshold) else 0
-            row = conn.execute("SELECT paywall FROM domains WHERE domain = ?", (dom,)).fetchone()
-            exists = row is not None
+            exists = dom in paywall
+            row = (paywall[dom],) if exists else None
             # PAYWALL EXEMPTION: a gated publisher's pages fetch as STUBS and get tagged
             # poor_quality — that's the PAYWALL, not a messy source. Never flag a paywall=1
             # domain (we'd wrongly suppress its cascade); still record the rate for the

@@ -168,7 +168,8 @@ def build_match(conn: sqlite3.Connection, rec_vec, *, max_dist: float,
                 likely_dish: str = "",
                 names: Optional[dict] = None,
                 text: str = "",
-                chapter: str = "") -> Optional[dict]:
+                chapter: str = "",
+                dinfo: Optional[dict] = None) -> Optional[dict]:
     """The `_match` block for a recipe vector, or None if the dish index is
     empty. Reuses the vector the caller already has — no embed, no API call.
 
@@ -180,7 +181,10 @@ def build_match(conn: sqlite3.Connection, rec_vec, *, max_dist: float,
     likelyDish said "Lasagna"), and it corrects a confident-but-wrong
     neighbour (the same akispetretzikis lasagna's nearest dish was
     Bolognese, the sauce). The distance and candidates are still recorded —
-    the override hides nothing, and the two disagreeing stays visible."""
+    the override hides nothing, and the two disagreeing stays visible.
+
+    `dinfo` (from `dish_info`) lets a sweep pass the dish chapters it already
+    loaded, rather than one chapter lookup per recipe (postgres log F4)."""
     cands = vector_store.find_similar_dishes(conn, rec_vec, k=3)
     if not cands:
         return None
@@ -226,7 +230,9 @@ def build_match(conn: sqlite3.Connection, rec_vec, *, max_dist: float,
     # cross-chapter MOVE for review instead).
     off_chapter = None
     ch = (chapter or "").strip()
-    if not confident and ch and ch != "Uncertain" and _dish_chapter(conn, best["name"]) != ch:
+    if not confident and ch and ch != "Uncertain" and (
+            (dinfo.get(best["name"]) or {}).get("chapter") if dinfo is not None
+            else _dish_chapter(conn, best["name"])) != ch:
         inside = vector_store.find_similar_dishes(conn, rec_vec, k=3, chapter=ch)
         off_chapter = {"dish": best["name"], "distance": round(best["distance"], 4)}
         if inside:
@@ -571,7 +577,7 @@ def rematch_unclaimed(conn: sqlite3.Connection, *, db_path: Optional[str] = None
             rch = recipe_chapter(d)
             new = build_match(conn, bytes_to_vec(blob), max_dist=max_dist,
                               likely_dish=likely, names=names,
-                              text=evidence_text(d), chapter=rch)
+                              text=evidence_text(d), chapter=rch, dinfo=dinfo)
             scanned += 1
             if new is None:
                 continue

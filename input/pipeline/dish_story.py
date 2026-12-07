@@ -318,11 +318,17 @@ def blank_fields(conn: sqlite3.Connection, name: str) -> list[str]:
     silence. A blank STORY after a draft is different — every dish owes one —
     so that is retried. `fill(force=True)` and the sweep job keep their own,
     wider, meaning of blank."""
-    cols = ", ".join(f"{f}, {f}_source" for f in FIELDS)
-    row = conn.execute(f"SELECT {cols}, editorial_enriched_at, story FROM dishes WHERE name = ?",
+    row = conn.execute(f"SELECT {_BLANK_COLS} FROM dishes WHERE name = ?",
                        (name,)).fetchone()
-    if row is None:
-        return []
+    return _blanks_in_row(row) if row is not None else []
+
+
+_BLANK_COLS = (", ".join(f"{f}, {f}_source" for f in FIELDS)
+               + ", editorial_enriched_at, story")
+
+
+def _blanks_in_row(row) -> list[str]:
+    """`blank_fields` for a row already read (columns = _BLANK_COLS)."""
     drafted_before = bool(row[2 * len(FIELDS)])
     story_src = row[1]
     if drafted_before and story_src != SOURCE_CURATOR and not _blank(row[-1]):
@@ -349,13 +355,17 @@ def fill_where_blank(conn: sqlite3.Connection, *, log=print) -> dict:
     a NEW dish gains its first rows, and where rows move between dishes) calls
     this at its end. Dishes with nothing blank are never read twice."""
     ph = ", ".join("?" * len(MEMBER_SOURCES))
-    names = [r[0] for r in conn.execute(
-        "SELECT d.name FROM dishes d WHERE EXISTS (SELECT 1 FROM master_recipes m "
+    # The editorial columns come back with the names: one statement, not one
+    # blank_fields lookup per dish (postgres log F4).
+    rows = conn.execute(
+        f"SELECT d.name, {', '.join('d.' + c.strip() for c in _BLANK_COLS.split(','))} "
+        "FROM dishes d WHERE EXISTS (SELECT 1 FROM master_recipes m "
         f"WHERE m.dish_effective = d.name AND m.dish_effective_source IN ({ph})) "
-        "ORDER BY d.name", MEMBER_SOURCES)]
+        "ORDER BY d.name", MEMBER_SOURCES).fetchall()
     out = {"filled": {}, "skipped": {}, "failed": {}}
-    for name in names:
-        if not blank_fields(conn, name):
+    for r in rows:
+        name = r[0]
+        if not _blanks_in_row(tuple(r)[1:]):
             continue
         try:
             r = fill(conn, name, log=log)

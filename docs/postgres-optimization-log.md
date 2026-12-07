@@ -109,11 +109,24 @@ the order is total; one-time re-rank of ~36k tied ranks (mostly unscored
 members, which all tie), then back-to-back runs change 0 rows. Scores, and
 `selected`, unchanged.
 
-### F4 — Lookups repeated per row: `SELECT chapter FROM dishes WHERE name = $1` · open
+### F4 — Lookups repeated per row: `SELECT chapter FROM dishes WHERE name = $1` · fixed (2026-12-07)
 56k calls (45,760 + 10,246); `SELECT paywall FROM domains WHERE domain = $1`
 15.5k; dish editorial fields `SELECT story, ... FROM dishes WHERE name = $1`
 9.9k. Each is microseconds, but tens of thousands of round trips. Fix: fetch
 once per run (dict) or join in the statement that needs it.
+
+FIXED 2026-12-07, the three high-volume callers:
+- Dish chapter (`dish_match.build_match`, once per recipe in the nightly
+  `dish_rematch`): the sweep already loads every dish's chapter (`dish_info`)
+  for the held-move check; `build_match` now takes it (`dinfo=`) and looks
+  the chapter up there. The save path, one recipe, still queries.
+- Dish editorial (`dish_story.fill_where_blank`, end of each rematch): the
+  dish list query now returns the editorial columns too; `blank_fields` is a
+  row check (`_blanks_in_row`) on what came back. ~900 lookups → 0.
+- Paywall (`domains_lib.refresh_poor_publisher_flags`): one
+  `SELECT domain, paywall` map before the per-host loop.
+Left as is: `chapters.py` score fallback (one lookup per dish scored, a
+handful per refresh).
 
 ### F5 — Compat-layer overhead: `pg_proc` probe and `PRAGMA table_info` emulation · open
 `SELECT $2 FROM pg_proc WHERE proname = $1` 6,507 calls; the catalog query that
