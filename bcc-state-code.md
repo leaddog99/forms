@@ -39,6 +39,27 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 **Dish parents, continued**: the 4 blocked dishes were created with notes, description, aliases, chapter and ethnicity, each linked under its parent: Blueberry Cobbler, Shrimp Étouffée, No-Bake Cheesecake, Crustless Quiche. Refreshes #3944–3954 for all 11 new children were 10/10 each. Sicilian Pizza is a separate dish under Pizza. The Étouffée parent moved to Fish & Shellfish, so the whole family is there.
 
+**Dish parents group 2** (12-07, curator decisions; DB only, no code change): 32 links under 15 parents.
+- Pancakes: Buttermilk Pancakes, Dutch Baby Pancake, Tiganites, Potato Pancake.
+- Risotto: Mushroom Risotto, Risotto alla Milanese.
+- Muffins: Banana Muffins, Blueberry Muffins, Corn Muffin.
+- Tacos: Birria Tacos, Fish Tacos.
+- Enchiladas: Enchiladas de Pollo, Enchiladas Verdes.
+- Lasagna: Vegetable Lasagna.
+- Chili: Turkey Chili, White Chicken Chili.
+- Moussaka: Vegetarian Moussaka.
+- Zucchini: Stuffed Zucchini, Zucchini Parmigiana, Greek Fried Zucchini, Kolokithakia Gemista, Kolokithokeftedes, Boureki, Sfougato.
+- Broccoli: Broccoli Cheddar Soup, Broccoli Salad.
+- Ragù: Duck Ragu, Bolognese.
+- Ramen: Tonkotsu Ramen.
+- Gyros: Chicken Gyro (an existing dish; I didn't create a duplicate).
+- Biscuits: Buttermilk Biscuits.
+- Clafoutis: Cherry Clafoutis.
+
+Rejected: Zucchini Bread, Beef and Broccoli, Scallion Pancakes.
+
+The total is now 63 children under 24 parents. The name scan missed 10 of these (singular, Greek and alias-only names), so the next families need a root-word name+alias search too. New merge candidate: Kolokithakia Gemista vs Stuffed Zucchini.
+
 ## Session log — 2026-12-05 — BCC CUT OVER TO POSTGRES (live on BAILEY); backup status
 
 **BCC now runs on PostgreSQL** (`bcc` on BAILEY, `postgresql-x64-18`). Cut-over ran 11:31–~11:50 via
