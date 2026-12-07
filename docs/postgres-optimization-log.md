@@ -154,8 +154,13 @@ lower($3))` — 5 calls, 9.2 s each. A trigram index exists on
 indexes on all three expressions (Postgres can BitmapOr them), or a single
 `tsvector`.
 
-### F9 — `system_config` rewritten on startup · open
+### F9 — `system_config` rewritten on startup · fixed (2026-12-07)
 `UPDATE system_config SET type, category, label, description WHERE key` —
 2,448 calls: the seed re-stamps every setting's metadata on each process start
 (every job run). Fix: `INSERT ... ON CONFLICT DO UPDATE ... WHERE (columns)
 IS DISTINCT FROM (excluded...)`, one statement.
+
+FIXED 2026-12-07: one read of every row's metadata, then an UPDATE only for
+rows that differ from the seed (portable to both backends until Phase B, so
+not the ON CONFLICT form). Measured: 126 rows, 0 updates on a repeat start
+(was 126); a stale label is still restored; values untouched.

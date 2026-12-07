@@ -1266,11 +1266,18 @@ def ensure_system_config_table(conn: sqlite3.Connection) -> None:
         "ON system_config(category)"
     )
     now = datetime.now(timezone.utc).isoformat()
-    existing = {r[0] for r in conn.execute("SELECT key FROM system_config")}
+    # One read of every row's metadata; only rows whose metadata differs from
+    # the seed are rewritten (postgres log F9: this runs on every process
+    # start, and used to re-stamp all ~100 rows each time).
+    existing = {r[0]: tuple(r[1:]) for r in conn.execute(
+        "SELECT key, type, category, label, description FROM system_config")}
     for d in SYSTEM_DEFAULTS:
         if d["key"] in existing:
             # Backfill metadata (label/desc/type/category) so doc edits to the
             # seed reach already-seeded rows, WITHOUT touching the value.
+            meta = (d["type"], d["category"], d.get("label"), d.get("description"))
+            if existing[d["key"]] == meta:
+                continue
             conn.execute(
                 "UPDATE system_config SET type=?, category=?, label=?, description=? "
                 "WHERE key=?",
