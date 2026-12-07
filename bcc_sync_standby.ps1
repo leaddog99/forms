@@ -155,7 +155,7 @@ if ($WithDbs) {
     }
     $counts = $dump.FullName -replace '\.dump$', '.counts.json'
     Write-Host "== DB (postgres): $($dump.Name) =="
-    & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""New-Item -ItemType Directory -Force C:\Users\john\PycharmProjects\forms\pg_snapshots | Out-Null; Remove-Item C:\Users\john\PycharmProjects\forms\pg_snapshots\bcc_* -Force -ErrorAction SilentlyContinue; 'pg_snapshots ready'"""
+    & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""[void](New-Item -ItemType Directory -Force C:\Users\john\PycharmProjects\forms\pg_snapshots); Remove-Item C:\Users\john\PycharmProjects\forms\pg_snapshots\bcc_* -Force -ErrorAction SilentlyContinue; 'pg_snapshots ready'"""
     $failed = @()
     function Copy-Sized([string]$from, [string]$to) {
       & $rc copyto $from $to --stats-one-line
@@ -166,7 +166,9 @@ if ($WithDbs) {
       return $true
     }
     foreach ($c in @(@($dump.FullName, "$dst/pg_snapshots/$($dump.Name)"),
-                     @($counts, "$dst/pg_snapshots/" + (Split-Path $counts -Leaf)),
+                     # parens: inside @() the comma binds before +, which made this
+                     # three elements and the destination the bare folder (12-05..12-07)
+                     @($counts, ("$dst/pg_snapshots/" + (Split-Path $counts -Leaf))),
                      @("$adam\env.backup", "$dst/.env"))) {
       if (-not (Copy-Sized $c[0] $c[1])) {
         Start-Sleep 10
