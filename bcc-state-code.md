@@ -23,7 +23,9 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 **Postgres statement review**: pg_stat_statements already on (since 12-05 11:24); new daily job `pg_statement_snapshot` → `pg_statement_snapshots`; `python -m input.pipeline.pg_statements report --days 14`. Findings ledger: docs/postgres-optimization-log.md (F1–F9). F1 (dish KNN batching) measured slower — left. F2 fixed for dish_signals + chef_bios (fetch only the JSON fields read; stamps ~2.3x faster, output identical).
 
-**Backups**: 12-07 01:30 run failed — ADAM and MARLEY_SVR were off the network (power); 12-06 run was clean. Manual re-run started 12-07 ~10:15.
+**Backups**: 12-07 01:30 run failed — ADAM and MARLEY_SVR were off the network (power). Manual re-run 12-07 10:29: ADAM + Drive OK (bcc_2026-12-07_102902.dump verified). **The standby had never received a Postgres dump since the cut-over** — `bcc_sync_standby.ps1` bug (PowerShell `@(a, "x" + y)` comma-before-plus made the counts.json destination the bare folder; remote `| Out-Null` split by cmd so old dumps never cleared). Fixed (500a1b1); re-sync restored the dump on MARLEY_SVR, 85 tables, every row count matches, service up.
+
+**F2 done** (df06a2d): dish_gaps, rematch, paywall restamp, screenshot refresh fetch only the fields they read; `_match`/`_scoring` writes via jsonb_set. All verified identical against the old code on live data.
 
 ## Session log — 2026-12-05 — BCC CUT OVER TO POSTGRES (live on BAILEY); backup status
 
