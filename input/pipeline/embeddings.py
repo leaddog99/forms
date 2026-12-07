@@ -329,6 +329,13 @@ def ensure_dish_description(conn: sqlite3.Connection, dish_row: dict) -> Optiona
         feed = dict(dish_row)
         feed["name"] = label
         feed["description"] = signal or existing_desc
+        # A parent dish gets a FAMILY card, not its most popular member's
+        # (dish parent plan step 2, 2026-12-07).
+        try:
+            feed["family_children"] = [r[0] for r in conn.execute(
+                "SELECT name FROM dishes WHERE parent = ? ORDER BY name", (name,))]
+        except Exception:
+            pass
         card = generate_identity_card_for_dish(feed)
     else:
         card = existing_card

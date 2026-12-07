@@ -335,11 +335,27 @@ def _build_dish_user_prompt(dish_row: dict) -> str:
             lines.append("Alternate names / query variants: " + ", ".join(clean))
     if description:
         lines.append(f"Curator description: {description}")
-    lines.append(
-        "Provide the canonical (most traditional) version's identity card. "
-        "For ingredientRoles, list the prototypical ingredients of the "
-        "classic version with their structural roles."
-    )
+    children = [str(c).strip() for c in (dish_row.get("family_children") or []) if str(c).strip()]
+    if children:
+        # A PARENT (catch-all) dish (dish parent plan step 2, 2026-12-07). The
+        # canonical-version instruction made every parent's card describe its most
+        # popular member ("Roasted Brussels Sprouts", "Pasta al Pomodoro"), and that
+        # card then pulled the member's own recipes away from it.
+        lines.append("This dish is a FAMILY, not one recipe. Its more specific member dishes "
+                     "are: " + ", ".join(children) + ".")
+        lines.append(
+            f"Provide the identity card of the family as a whole: likelyDish is "
+            f"'{name}'; technique and servingForm describe what the family's dishes "
+            f"have in common; ingredientRoles list the ingredients the family shares "
+            f"(its defining ingredient first), not those of any one member. Do not "
+            f"describe any single member dish."
+        )
+    else:
+        lines.append(
+            "Provide the canonical (most traditional) version's identity card. "
+            "For ingredientRoles, list the prototypical ingredients of the "
+            "classic version with their structural roles."
+        )
     return "\n".join(lines)
 
 
