@@ -80,6 +80,17 @@ Totals: 909 dishes, 30 parents, 125 children. The automatic uncovered-keyword li
 
 Rematch #3959: generic crumbles, stir-fries and pastas moved to the new parents. Pasta's auto card says "Pasta al Pomodoro", so a tomato bread soup, a tomato sauce and a passata went to Pasta (flagged). That is the step-2 card rewrite, which is next.
 
+**Dish parents step 2: family cards** (8ac0600).
+- The card prompt has a family mode: the children are passed in, and the card describes what the family shares. `ensure_dish_description` passes the children automatically, so a rebuilt parent card stays a family card.
+- All 30 parents were measured BEFORE storing:
+  - fit: distance to recipes whose card names the parent;
+  - theft: share of the children's winners whose nearest dish would be the parent.
+- Adopted for the 14 with narrow cards or a clear gain: Brussels Sprouts (theft 0.54 → 0), Cauliflower, Cabbage, Broccoli, Zucchini, Eggplant, Pasta ("Pasta al Pomodoro" → "Pasta"), Cobbler, Potatoes, Biscuits, Enchiladas, Lasagna, Ramen, Tacos.
+- Kept for 16 where the canonical card fit their recipes better (Muffins 0.29 vs 0.45, Meatballs 0.37 vs 0.56, Moussaka, Chili, Cheesecake, …).
+- Rematch #3961: the three tomato recipes left Pasta (soup → Pasta e Fagioli, sauce → Spaghetti al Pomodoro, passata → Pizza Sauce). No child-named recipe is MATCHED to an adopted parent.
+- The 38 child-named rows still on parents are `assigned` winners from the parents' own past refreshes, which is step 5. Also for step 5: one Beef Shawarma row still stamped to the deleted "Schwarma".
+- **To-do (curator):** cook-mode PRINT button (ours): all steps at once, no step fading, print-clean fonts and colors, one usable sheet.
+
 ## Session log — 2026-12-05 — BCC CUT OVER TO POSTGRES (live on BAILEY); backup status
 
 **BCC now runs on PostgreSQL** (`bcc` on BAILEY, `postgresql-x64-18`). Cut-over ran 11:31–~11:50 via
