@@ -12257,16 +12257,22 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
         cutoff = now - timedelta(days=max_age_days) if max_age_days > 0 else None
         with _db() as conn:
             for table in tables:
+                # The scan reads only `_source` (all it needs to decide); the full
+                # document is loaded for the few rows actually recaptured
+                # (docs/postgres-optimization-log.md F2).
+                _scan = db_lib.sql(
+                    f"SELECT id, json_extract(data, '$._source'), url_normalized, "
+                    f"source_changed_at FROM {table}",
+                    f"SELECT id, data->'_source', url_normalized, source_changed_at FROM {table}")
                 if host:
                     rows = conn.execute(
-                        f"SELECT id, data, url_normalized, source_changed_at FROM {table} "
-                        f"WHERE url_normalized LIKE ? OR url_normalized LIKE ?",
+                        db_lib.sql(
+                            _scan + " WHERE url_normalized LIKE ? OR url_normalized LIKE ?",
+                            _scan + " WHERE url_normalized LIKE %s OR url_normalized LIKE %s"),
                         (f"https://{host}/%", f"https://%.{host}/%")).fetchall()
                 else:
-                    rows = conn.execute(
-                        f"SELECT id, data, url_normalized, source_changed_at FROM {table}"
-                    ).fetchall()
-                for rid, dj, url_norm, changed_at in rows:
+                    rows = conn.execute(_scan).fetchall()
+                for rid, src_json, url_norm, changed_at in rows:
                     if limit and counts["captured"] >= limit:
                         break
                     # Cancel is honoured between captures. It was never checked
@@ -12279,10 +12285,12 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
                         return counts
                     counts["scanned"] += 1
                     try:
-                        d = json.loads(dj)
+                        src = (json.loads(src_json) if isinstance(src_json, str)
+                               else src_json) or {}
                     except Exception:
                         continue
-                    src = d.get("_source") or {}
+                    if not isinstance(src, dict):
+                        src = {}
                     url = (src.get("originalUrl") or "").strip()
                     if not url or not url.startswith(("http://", "https://")):
                         counts["skipped"] += 1
@@ -12341,6 +12349,16 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
                             continue
                     counts[reason] += 1
 
+                    # Only now the whole document: the capture writes into it.
+                    _full = conn.execute(f"SELECT data FROM {table} WHERE id = ?",
+                                         (rid,)).fetchone()
+                    try:
+                        d = json.loads(_full[0]) if _full else None
+                    except Exception:
+                        d = None
+                    if not isinstance(d, dict):
+                        counts["skipped"] += 1
+                        continue
                     before = (d.get("_source") or {}).get("pageScreenshot")
                     # Judge by what the capture REPORTS, not by whether the row
                     # holds a URL afterwards. The blob key is derived from the

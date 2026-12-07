@@ -394,12 +394,21 @@ def restamp_recipes(conn, tables=("master_recipes", "recipes")) -> dict:
     from input.pipeline.url_scoring import stamp_paywall_adjustment, reset_paywall_cache
     reset_paywall_cache()   # the calibration just moved; drop the cached copy
 
+    from input.pipeline import db as db_lib
+    pg = db_lib.is_pg()
     out = {}
     for tbl in tables:
         try:
-            rows = conn.execute(
+            # On Postgres only the two fields read, and the write below touches
+            # `_scoring` alone with jsonb_set instead of rewriting the whole
+            # document (docs/postgres-optimization-log.md F2, F6).
+            rows = conn.execute(db_lib.sql(
                 f"SELECT id, data FROM {tbl} "
-                f"WHERE page_authority IS NOT NULL AND domain_authority IS NOT NULL"
+                f"WHERE page_authority IS NOT NULL AND domain_authority IS NOT NULL",
+                f"SELECT id, jsonb_build_object('_scoring', data->'_scoring', "
+                f"'_source', jsonb_build_object('originalUrl', data #> '{{_source,originalUrl}}')) "
+                f"FROM {tbl} "
+                f"WHERE page_authority IS NOT NULL AND domain_authority IS NOT NULL")
             ).fetchall()
         except Exception:
             continue
@@ -410,7 +419,7 @@ def restamp_recipes(conn, tables=("master_recipes", "recipes")) -> dict:
             # rows and reported "0 re-stamped" as though the data were simply
             # unchanged — a silent no-op that looked exactly like success.
             try:
-                data = json.loads(blob)
+                data = blob if isinstance(blob, dict) else json.loads(blob)
             except (ValueError, TypeError):
                 continue
             sc = data.get("_scoring") or {}
@@ -422,8 +431,14 @@ def restamp_recipes(conn, tables=("master_recipes", "recipes")) -> dict:
             if (sc.get("adjustedDomainAuthority"), sc.get("adjustedOuScore")) == before:
                 continue
             data["_scoring"] = sc
-            conn.execute(f"UPDATE {tbl} SET data = ? WHERE id = ?",
-                         (json.dumps(data, ensure_ascii=False), rid))
+            if pg:
+                conn.execute(db_lib.sql(
+                    "", f"UPDATE {tbl} SET data = jsonb_set(data, '{{_scoring}}', %s::jsonb) "
+                        f"WHERE id = %s"),
+                    (json.dumps(sc, ensure_ascii=False), rid))
+            else:
+                conn.execute(f"UPDATE {tbl} SET data = ? WHERE id = ?",
+                             (json.dumps(data, ensure_ascii=False), rid))
             changed += 1
         out[tbl] = changed
     conn.commit()

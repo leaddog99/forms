@@ -57,7 +57,7 @@ batch does not avoid; the round trips were not the cost. Left as is. Revisit
 only if the catalog grows enough for an HNSW index to pay (and then the
 distances change slightly, so `same_verdict` would rewrite rows once).
 
-### F2 — `SELECT data FROM master_recipes` whole-table loads · fixed in part (2026-12-07)
+### F2 — `SELECT data FROM master_recipes` whole-table loads · fixed (2026-12-07)
 23 calls × 3.2 s, ~20k rows each (74 s). Variants: `SELECT id, recipe_id,
 url_normalized, data FROM master_recipes` (5 calls, 5.3 s), `SELECT id, data,
 embedding ... WHERE data #>> $1 IS NULL` (11 calls, 2.4–3.5 s), `SELECT id, data
@@ -73,9 +73,22 @@ signals stamp: the fold vocabulary and the baseline doc frequencies) and
 (`data->'recipeIngredient'`, `data->'equipment'`; author/_source/_master).
 Full scan + parse 7.8 s → 1.9 s; a signals stamp 13.5 s → 5.8 s (Italian
 Sausage), 6.8 → 2.9 (Cacio e Uova), 7.0 → 3.3 (Pizza); credited_authors
-5.5 → 2.8 s. Output identical to the old code on all four. Still open: the
-`id, recipe_id, url_normalized, data`, `id, data, embedding` (= the rematch
-scan, F1's caller) and `page_authority IS NOT NULL` variants.
+5.5 → 2.8 s. Output identical to the old code on all four.
+
+FIXED 2026-12-07, the rest (each verified against the previous code on the
+live data):
+- `dish_gaps.build_report` (nightly gap report): anchored rows skipped in SQL,
+  four fields fetched. 6.8 s → 2.6 s; report identical.
+- `dish_match.rematch_unclaimed` (job `dish_rematch`): a slim object of the
+  five fields it reads; the write sets `_match` with `jsonb_set` (also F6).
+  Dry-run counts, moves and flags identical; no time change (48 → 49 s) —
+  the run is dominated by the per-recipe KNN (F1), not the load.
+- `paywall_calibration.restamp_recipes`: `_scoring` + the URL only; the write
+  is `jsonb_set(data, '{_scoring}', ...)`. Inputs identical on all 19,799
+  rows; jsonb_set result equal to the old full rewrite.
+- `screenshot_refresh`: the scan reads `data->'_source'`; the full document is
+  loaded only for the rows actually recaptured. `_source` identical on all
+  20,358 rows.
 
 ### F3 — Per-row `UPDATE collection_members` · open
 41,214 calls (`SET adjusted_pa, rank_score, ou, rank WHERE collection_type,

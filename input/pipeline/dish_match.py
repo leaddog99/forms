@@ -539,7 +539,13 @@ def rematch_unclaimed(conn: sqlite3.Connection, *, db_path: Optional[str] = None
             "   AND json_extract(data, '$._master.dish') IS NULL"
             + ("   AND json_extract(data, '$._match') IS NULL" if only_unmatched else "")
             + " ORDER BY id")
-    native = (f"SELECT id, data, embedding FROM {table} "
+    # Only the fields this loop reads (build_match, evidence_text, recipe_chapter,
+    # _flag/_questionable), not whole documents; the write below sets `_match`
+    # alone (docs/postgres-optimization-log.md F2, F6).
+    native = (f"SELECT id, jsonb_build_object('_match', data->'_match', "
+              f"'_identity', data->'_identity', 'classification', data->'classification', "
+              f"'name', data->'name', 'recipeIngredient', data->'recipeIngredient'), "
+              f"embedding FROM {table} "
               " WHERE embedding IS NOT NULL AND data #>> '{_master,dish}' IS NULL"
               + (" AND data #>> '{_match}' IS NULL" if only_unmatched else "")
               + " ORDER BY id")
@@ -559,7 +565,7 @@ def rematch_unclaimed(conn: sqlite3.Connection, *, db_path: Optional[str] = None
     dinfo = dish_info(conn)
     for n, (rid, dj, blob) in enumerate(rows, 1):
         try:
-            d = json.loads(dj)
+            d = dj if isinstance(dj, dict) else json.loads(dj)
             prev = d.get("_match") or None
             likely = ((d.get("_identity") or {}).get("likelyDish") or "")
             rch = recipe_chapter(d)
@@ -606,8 +612,13 @@ def rematch_unclaimed(conn: sqlite3.Connection, *, db_path: Optional[str] = None
                 continue
 
             d["_match"] = new
-            conn.execute(f"UPDATE {table} SET data = ? WHERE id = ?",
-                         (json.dumps(d), rid))
+            if _db.is_pg():
+                conn.execute(_db.sql(
+                    "", f"UPDATE {table} SET data = jsonb_set(data, '{{_match}}', %s::jsonb) "
+                        f"WHERE id = %s"), (json.dumps(new), rid))
+            else:
+                conn.execute(f"UPDATE {table} SET data = ? WHERE id = ?",
+                             (json.dumps(d), rid))
             # Unconditional, dish=None when not confident: a row DEMOTED from a
             # confident match would otherwise keep the stale dish in the index
             # while `data` said otherwise, and the KNN filter reads the index.

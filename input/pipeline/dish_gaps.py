@@ -50,10 +50,17 @@ def build_report(conn: sqlite3.Connection, *, limit: int = 100,
     new_weak: list[dict] = []
     groups: dict = defaultdict(list)
     scanned = unmatched = 0
+    from input.pipeline import db as db_lib
     for table in tables:
-        for rid, recipe_id, url, data in conn.execute(
-                f"SELECT id, recipe_id, url_normalized, data FROM {table}"):
-            d = json.loads(data)
+        # On Postgres: anchored rows skipped in SQL and only the four fields read
+        # below fetched, not whole documents (docs/postgres-optimization-log.md F2).
+        for rid, recipe_id, url, data in conn.execute(db_lib.sql(
+                f"SELECT id, recipe_id, url_normalized, data FROM {table}",
+                f"SELECT id, recipe_id, url_normalized, jsonb_build_object("
+                f"'_master', data->'_master', '_match', data->'_match', "
+                f"'_identity', data->'_identity', 'name', data->'name') FROM {table} "
+                f"WHERE coalesce(data #>> '{{_master,dish}}', '') = ''")):
+            d = data if isinstance(data, dict) else json.loads(data)
             if (d.get("_master") or {}).get("dish"):
                 continue
             scanned += 1
