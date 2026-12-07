@@ -11833,9 +11833,12 @@ async def _handle_dish_class_propose_job(job: dict) -> dict:
         out = {"proposed": 0, "new_classes": 0, "failed": 0, "dishes": 0}
         with _db() as conn:
             names = ([dish] if dish else
-                     [r[0] for r in conn.execute(
+                     [r[0] for r in conn.execute(db_lib.sql(
                          "SELECT name FROM dishes WHERE cohort_signals IS NOT NULL "
-                         "AND name LIKE ? ORDER BY name", (prefix + "%",))])
+                         "AND name LIKE ? ORDER BY name",
+                         # name is NOCASE (nondeterministic): ILIKE is refused on it
+                         "SELECT name FROM dishes WHERE cohort_signals IS NOT NULL "
+                         'AND name COLLATE "C" ILIKE %s ORDER BY name'), (prefix + "%",))])
             for n, name in enumerate(names, 1):
                 try:
                     s = dcp.propose_for_dish(conn, name)

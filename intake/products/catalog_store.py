@@ -113,7 +113,8 @@ def ensure_product_tables(conn: sqlite3.Connection) -> None:
     conn.commit()
     # vec0 index + delete trigger — after `products` exists (best-effort; the BLOB
     # column stays the source of truth, so a missing extension just disables KNN).
-    if _VEC_OK:
+    # Postgres has no products_vec (pgvector index lives on products itself).
+    if _VEC_OK and not getattr(conn, "is_postgres", False):
         try:
             vector_store.ensure_product_vec_tables(conn)
             # One-time backfill: index products that predate the vec table (they

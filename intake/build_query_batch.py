@@ -341,8 +341,8 @@ def _video_search(dish: str, entries: list[dict], should_cancel=None) -> dict:
     # typo the display name corrects ("Seared Scallope" / "Seared Scallops").
     shown = dish.strip()
     try:
-        import sqlite3 as _sq
-        with _sq.connect("file:recipes.db?mode=ro", uri=True, timeout=5) as _c:
+        from input.pipeline.db import connect as _db_connect
+        with _db_connect("file:recipes.db?mode=ro", uri=True, timeout=5) as _c:
             _row = _c.execute("SELECT display_name FROM dishes WHERE name = ?", (shown,)).fetchone()
         if _row and (_row[0] or "").strip():
             shown = _row[0].strip()

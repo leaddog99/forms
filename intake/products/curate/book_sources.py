@@ -148,7 +148,8 @@ def fetch_book_docs(pool_collection: str, product_class: str, *,
     from intake.products.curate import verify as V
     from intake.products.curate.pipeline import _overlay_captured_reviews
 
-    conn = sqlite3.connect(V.DB)
+    from input.pipeline.db import connect as _db_connect
+    conn = _db_connect(V.DB)
     try:
         # RealRank order (curator, 2026-09-05: "realrank is free via the widget").
         # The refresh's widget screen already scored the Wilson top-10 — the same

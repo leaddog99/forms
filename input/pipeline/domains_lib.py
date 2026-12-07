@@ -829,8 +829,9 @@ def extract_hint_for_url(url_or_host: str, db_path: str = _DEFAULT_DB) -> str:
             return ""
         labels = host.split(".")
         candidates = [".".join(labels[i:]) for i in range(max(1, len(labels) - 1))]
-        import sqlite3 as _sq
-        with _sq.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5) as conn:
+        # db_connect, not sqlite3: on Postgres the hint must come from the live
+        # domains table, not the frozen recipes.db file.
+        with db_connect(f"file:{db_path}?mode=ro", uri=True, timeout=5) as conn:
             for cand in candidates:
                 row = conn.execute(
                     "SELECT extract_notes FROM domains WHERE domain = ?", (cand,)

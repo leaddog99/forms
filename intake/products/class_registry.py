@@ -162,7 +162,8 @@ def equipment_vocabulary(db_path: str = "recipes.db") -> list:
     can call it without importing the app (same literal default as
     save_recipe_api.DB_PATH, same reason as domains_lib)."""
     try:
-        conn = sqlite3.connect(db_path)
+        from input.pipeline.db import connect as _db_connect
+        conn = _db_connect(db_path)
         try:
             ensure_registry(conn)
             return [r[0] for r in conn.execute(

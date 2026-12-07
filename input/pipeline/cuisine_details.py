@@ -236,7 +236,8 @@ def main():
     ap.add_argument("--force", action="store_true", help="redraft details this module wrote before")
     ap.add_argument("--db", default=os.environ.get("BCC_DB", "recipes.db"))
     args = ap.parse_args()
-    conn = sqlite3.connect(args.db, timeout=30)
+    from input.pipeline.db import connect as _db_connect
+    conn = _db_connect(args.db, timeout=30)
     conn.execute("PRAGMA busy_timeout = 30000")
     keys = [k.strip() for k in args.keys.split(",") if k.strip()]
     if args.with_dishes:

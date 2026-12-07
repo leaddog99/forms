@@ -97,7 +97,8 @@ def owner_doc(product_class: str, pool_name: str, *, db_path: str,
     """The supplied document. Never raises: a pool with no candidates comes back as a
     FAILED doc with the reason, which the prompt lists under COULD NOT RETRIEVE."""
     from intake.products import collections_store as cst
-    conn = sqlite3.connect(db_path)
+    from input.pipeline.db import connect as _db_connect
+    conn = _db_connect(db_path)
     try:
         cands = [c for c in cst.list_candidates(conn, pool_name, order="realrank")
                  if not c.get("excluded") and (c.get("asin") or "").strip()][:top_n]

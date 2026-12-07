@@ -120,8 +120,8 @@ def _hero_url(page, jsonld: list) -> str:
 def urls_from_ledger(host: str, limit: int) -> list:
     """The publisher's cohort as the harvest ranked it (run_candidates), latest
     run first; kept before dropped; ledger order within."""
-    import sqlite3
-    conn = sqlite3.connect(os.path.join(_ROOT, "recipes.db"))
+    from input.pipeline.db import connect as _db_connect
+    conn = _db_connect(os.path.join(_ROOT, "recipes.db"))
     rows = conn.execute(
         "SELECT url FROM run_candidates WHERE collection_type='publisher' AND collection_key=? "
         "ORDER BY run_started_at DESC, CASE outcome WHEN 'kept' THEN 0 ELSE 1 END, "

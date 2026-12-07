@@ -98,7 +98,8 @@ def matched_captures(product_class: str, terms: list | None) -> list:
 
     out = []
     try:
-        conn = sqlite3.connect(V.DB)
+        from input.pipeline.db import connect as _db_connect
+        conn = _db_connect(V.DB)
         rows = conn.execute(
             "SELECT r.review_id, r.reviewer, r.product_class, r.title, r.url, "
             "r.captured_at, r.page_markdown FROM reviews r").fetchall()
