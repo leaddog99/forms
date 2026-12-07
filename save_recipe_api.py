@@ -12349,16 +12349,26 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
                             continue
                     counts[reason] += 1
 
-                    # Only now the whole document: the capture writes into it.
-                    _full = conn.execute(f"SELECT data FROM {table} WHERE id = ?",
-                                         (rid,)).fetchone()
+                    # Only `_source`, read fresh: the capture and the latch write
+                    # nothing else, and the write below sets that key alone
+                    # (docs/postgres-optimization-log.md F6).
+                    _full = conn.execute(db_lib.sql(
+                        f"SELECT json_extract(data, '$._source') FROM {table} WHERE id = ?",
+                        f"SELECT data->'_source' FROM {table} WHERE id = %s"),
+                        (rid,)).fetchone()
                     try:
-                        d = json.loads(_full[0]) if _full else None
+                        _s = (json.loads(_full[0]) if isinstance(_full[0], str)
+                              else _full[0]) if _full else None
+                        d = {"_source": _s if isinstance(_s, dict) else {}} if _full else None
                     except Exception:
                         d = None
                     if not isinstance(d, dict):
                         counts["skipped"] += 1
                         continue
+                    _set_source = db_lib.sql(
+                        f"UPDATE {table} SET data = json_set(data, '$._source', json(?)) WHERE id = ?",
+                        f"UPDATE {table} SET data = jsonb_set(data, '{{_source}}', %s::jsonb) "
+                        f"WHERE id = %s")
                     before = (d.get("_source") or {}).get("pageScreenshot")
                     # Judge by what the capture REPORTS, not by whether the row
                     # holds a URL afterwards. The blob key is derived from the
@@ -12388,8 +12398,7 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
                         _src["screenshotFailures"] = _n
                         _src["screenshotLastFailedAt"] = datetime.now(timezone.utc).isoformat()
                         d["_source"] = _src
-                        conn.execute(f"UPDATE {table} SET data = ? WHERE id = ?",
-                                     (json.dumps(d, indent=2), rid))
+                        conn.execute(_set_source, (json.dumps(d["_source"]), rid))
                         conn.commit()
                         continue
                     counts["captured"] += 1
@@ -12400,8 +12409,7 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
                         _src.pop("screenshotLastFailedAt", None)
                         d["_source"] = _src
                     if after != before:
-                        conn.execute(f"UPDATE {table} SET data = ? WHERE id = ?",
-                                     (json.dumps(d, indent=2), rid))
+                        conn.execute(_set_source, (json.dumps(d["_source"]), rid))
                         conn.commit()
         media.close()
         return counts

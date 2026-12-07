@@ -1640,8 +1640,11 @@ def retire_master_membership(conn: sqlite3.Connection, *, marker: str, value: st
             for f in remove_fields:
                 m.pop(f, None)
             d["_master"] = m
-            conn.execute("UPDATE master_recipes SET data = ? WHERE id = ?",
-                         (_json.dumps(d, indent=2), rid))
+            # `_master` alone, not the whole document (postgres log F6).
+            conn.execute(db_lib.sql(
+                "UPDATE master_recipes SET data = json_set(data, '$._master', json(?)) WHERE id = ?",
+                "UPDATE master_recipes SET data = jsonb_set(data, '{_master}', %s::jsonb) "
+                "WHERE id = %s"), (_json.dumps(m), rid))
             cleared += 1
         else:                            # last block → drop the row (vec trigger cleans)
             # Park what only the row holds (story, editorial, edited wording) by
@@ -1710,8 +1713,16 @@ def orphan_master_rows_for_dish(conn: sqlite3.Connection, dish_name: str,
         else:
             d.pop("_master", None)
             orphaned += 1
-        conn.execute("UPDATE master_recipes SET data = ? WHERE id = ?",
-                     (json.dumps(d, indent=2), rid))
+        # Only the `_master` key changes (postgres log F6).
+        if "_master" in d:
+            conn.execute(db_lib.sql(
+                "UPDATE master_recipes SET data = json_set(data, '$._master', json(?)) WHERE id = ?",
+                "UPDATE master_recipes SET data = jsonb_set(data, '{_master}', %s::jsonb) "
+                "WHERE id = %s"), (json.dumps(d["_master"]), rid))
+        else:
+            conn.execute(db_lib.sql(
+                "UPDATE master_recipes SET data = json_remove(data, '$._master') WHERE id = ?",
+                "UPDATE master_recipes SET data = data - '_master' WHERE id = %s"), (rid,))
         if blob is not None:
             try:
                 ch = ((d.get("classification") or {}).get("chapter") or None)

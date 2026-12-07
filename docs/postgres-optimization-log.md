@@ -143,10 +143,22 @@ process added it) can't break the ensure code, `ADD COLUMN` is translated to
 `create_function` calls → 1 probe; repeat `table_info` → 1 catalog query.
 Phase B still removes the per-connect ensure calls themselves.
 
-### F6 — Whole-document rewrites `UPDATE master_recipes SET data = $1 WHERE id = $2` · open
+### F6 — Whole-document rewrites `UPDATE master_recipes SET data = $1 WHERE id = $2` · fixed (2026-12-07)
 420 calls, 26–29 ms each, ~12–16 % from disk. Each rewrites the full JSON
 (and re-toasts it) to change a few fields. Fix: `jsonb_set` / `||` on the
 fields that changed.
+
+FIXED 2026-12-07. With F2's `dish_match` (`_match`) and `paywall_calibration`
+(`_scoring`) already on `jsonb_set`, the remaining master_recipes writers:
+- `dishes.retire_master_membership` (every dish refresh, rows a publisher
+  also claims) and `orphan_master_rows_for_dish` (dish delete): set `_master`
+  only, or `data - '_master'` when the block goes.
+- `screenshot_refresh`: reads `data->'_source'` for the row it recaptures
+  (it no longer loads the whole document at all) and writes `_source` only.
+Verified on 600 random rows: each one-key write yields exactly the document
+the old full rewrite did (jsonb equality), for all four cases. Not touched:
+`UPDATE recipes SET data` (personal rows, 4 calls) and the `products`
+writers (2 calls), too rare to matter.
 
 ### F7 — Full-table FTS recompute · open
 `UPDATE master_recipes t SET fts = bcc_recipe_fts(...)` — one call, 85 s
