@@ -346,14 +346,14 @@ def rescore_all_members(conn: sqlite3.Connection,
     if fit is None:
         fit = get_global_fit(conn)
     rows = conn.execute(
-        "SELECT collection_type, collection_key, url_normalized, da, pa "
+        "SELECT collection_type, collection_key, url_normalized, da, pa, traffic "
         "FROM collection_members"
     ).fetchall()
     # Group by collection so we can re-rank within each.
     by_coll: dict[tuple, list[dict]] = {}
-    for ct, ck, url, da, pa in rows:
+    for ct, ck, url, da, pa, traffic in rows:
         by_coll.setdefault((ct, ck), []).append(
-            {"url": url, "da": da, "pa": pa})
+            {"url": url, "da": da, "pa": pa, "traffic": traffic})
 
     updates = []
     n_collections = 0
@@ -361,11 +361,14 @@ def rescore_all_members(conn: sqlite3.Connection,
         n_collections += 1
         score_members(members, conn=conn, fit=fit)
         # Re-rank within the collection by the new score (NULLs last). Ties broken
-        # by URL: "stable" alone kept the order rows came back in, which SQLite
-        # held fixed but Postgres does not (heap order moves after every UPDATE),
-        # so ~560 tied members swapped ranks on every run.
+        # by traffic, highest first (curator 2026-12-07; selection runs on
+        # traffic), then URL so the order is total. "Stable" alone kept the order
+        # rows came back in, which SQLite held fixed but Postgres does not (heap
+        # order moves after every UPDATE): ~560 tied members swapped ranks a run.
         members.sort(key=lambda m: (m.get("rank_score") is None,
                                     -(m.get("rank_score") or 0.0),
+                                    m.get("traffic") is None,
+                                    -float(m.get("traffic") or 0.0),
                                     m.get("url") or ""))
         for i, m in enumerate(members, 1):
             updates.append((m.get("adjusted_pa"), m.get("rank_score"), m.get("ou"), i, ct, ck, m["url"]))

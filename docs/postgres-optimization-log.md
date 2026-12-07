@@ -103,9 +103,11 @@ all ~41k rows changed or not (a new row version + index entries + WAL each, so
 only rows whose values are `IS DISTINCT FROM` the new ones (job summary gains
 `members_changed`). Found while verifying: ties were ranked in the order rows
 came back, which SQLite kept fixed and Postgres does not (heap order moves after
-updates), so ~560 tied members swapped ranks every run. Ties now broken by URL;
-one-time re-rank of 36,571 tied ranks (mostly unscored members, which all tie),
-then back-to-back runs change 0 rows. Scores, and `selected`, unchanged.
+updates), so ~560 tied members swapped ranks every run. Ties now broken by
+traffic, highest first (curator's call: selection runs on traffic), then URL so
+the order is total; one-time re-rank of ~36k tied ranks (mostly unscored
+members, which all tie), then back-to-back runs change 0 rows. Scores, and
+`selected`, unchanged.
 
 ### F4 — Lookups repeated per row: `SELECT chapter FROM dishes WHERE name = $1` · open
 56k calls (45,760 + 10,246); `SELECT paywall FROM domains WHERE domain = $1`
