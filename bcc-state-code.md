@@ -67,6 +67,19 @@ The total is now 63 children under 24 parents. The name scan missed 10 of these 
 - Catalog is now 904 dishes.
 - **Rematch bug fixed** (c9351d7): a confident match to a DELETED dish was held as a "chapter change" (old chapter None), so merged dishes' rows stayed on the dead name. Two older strays were freed too, from the deleted "Shrimp Sti Fry" and "Pasta & Noodles - Agnolotti". Run #3958: held 11 → 6, 0 rows on deleted names.
 
+**Dish parents: holes filled** (12-07, curator decisions). New parent dishes, Pizza-style (family description, hand-picked DRAFT search lines, manual refresh only):
+- **Crumble**: Apple, Blueberry.
+- **Eggplant**: Parmigiana, Caponata, Chinese, Greek Fried, Melanzane Ripiene, Imam Bayildi, Papoutsakia, Melitzanosalata.
+- **Potatoes**: Baked, Roast, Greek Lemon Roasted, Hasselback, Mashed, Scalloped, Gratin, Salad, Soup, Patates Yahni, Patatosalata. Sweet potatoes are excluded.
+- **Stir Fry**, in Vegetables: Chicken, Duck, Seafood, Shrimp, Tofu, Vegetable, plus Beef and Broccoli.
+- **Pasta**: 33 Italian/Greek pastas. It replaces the "spaghetti" hole, because spaghetti is a shape (curator). Asian noodles stay out; Bolognese and Duck Ragu stay under Ragù.
+- **Quinoa**: no new dish. Cooked Quinoa is now displayed as "Quinoa", gets alias Quinoa, and is the parent of Quinoa Salad.
+- Clam Chowder declined. Spaghetti Squash moved to Vegetables.
+
+Totals: 909 dishes, 30 parents, 125 children. The automatic uncovered-keyword list was unusable as search lines (French/Italian keywords; "pasta frolla" is pastry, "crumble cookies" a brand), so the lines were picked by hand.
+
+Rematch #3959: generic crumbles, stir-fries and pastas moved to the new parents. Pasta's auto card says "Pasta al Pomodoro", so a tomato bread soup, a tomato sauce and a passata went to Pasta (flagged). That is the step-2 card rewrite, which is next.
+
 ## Session log — 2026-12-05 — BCC CUT OVER TO POSTGRES (live on BAILEY); backup status
 
 **BCC now runs on PostgreSQL** (`bcc` on BAILEY, `postgresql-x64-18`). Cut-over ran 11:31–~11:50 via
