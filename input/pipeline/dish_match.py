@@ -591,7 +591,10 @@ def rematch_unclaimed(conn: sqlite3.Connection, *, db_path: Optional[str] = None
             # migration"). The row keeps its dish; the move goes to the digest
             # for staff to apply by hand or to answer with a dish fix.
             p_dish = (prev or {}).get("dish")
-            if (p_dish and new["confident"] and new["dish"] and new["dish"] != p_dish
+            # A previous dish that no longer exists (merged or deleted) has no
+            # chapter to keep; its rows move freely (2026-12-07: the Bechamel
+            # merge held its own rows as "chapter changes" None -> Sauces).
+            if (p_dish and p_dish in dinfo and new["confident"] and new["dish"] and new["dish"] != p_dish
                     and dinfo.get(p_dish, {}).get("chapter") != dinfo.get(new["dish"], {}).get("chapter")):
                 held += 1
                 flags.append(_flag(table, rid, d, rch, "match", p_dish, new["dish"], dinfo,
