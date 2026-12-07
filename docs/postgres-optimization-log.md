@@ -90,11 +90,22 @@ live data):
   loaded only for the rows actually recaptured. `_source` identical on all
   20,358 rows.
 
-### F3 — Per-row `UPDATE collection_members` · open
+### F3 — Per-row `UPDATE collection_members` · fixed (2026-12-07)
 41,214 calls (`SET adjusted_pa, rank_score, ou, rank WHERE collection_type,
 collection_key, url_normalized`). Domain scoring rescoring members one row at
 a time. Fix: one `UPDATE ... FROM (VALUES ...)` per collection (or
 `executemany` with psycopg's pipeline mode).
+
+FIXED 2026-12-07. Measured first: psycopg already pipelines `executemany`, so
+the whole job was ~5 s — the cost was not time but writes: every run rewrote
+all ~41k rows changed or not (a new row version + index entries + WAL each, so
+~41k dead tuples a week). Now one `UPDATE ... FROM unnest(...)` that writes
+only rows whose values are `IS DISTINCT FROM` the new ones (job summary gains
+`members_changed`). Found while verifying: ties were ranked in the order rows
+came back, which SQLite kept fixed and Postgres does not (heap order moves after
+updates), so ~560 tied members swapped ranks every run. Ties now broken by URL;
+one-time re-rank of 36,571 tied ranks (mostly unscored members, which all tie),
+then back-to-back runs change 0 rows. Scores, and `selected`, unchanged.
 
 ### F4 — Lookups repeated per row: `SELECT chapter FROM dishes WHERE name = $1` · open
 56k calls (45,760 + 10,246); `SELECT paywall FROM domains WHERE domain = $1`

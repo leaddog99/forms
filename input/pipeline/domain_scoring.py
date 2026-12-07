@@ -360,22 +360,50 @@ def rescore_all_members(conn: sqlite3.Connection,
     for (ct, ck), members in by_coll.items():
         n_collections += 1
         score_members(members, conn=conn, fit=fit)
-        # Re-rank within the collection by the new score (NULLs last). Stable on ties.
+        # Re-rank within the collection by the new score (NULLs last). Ties broken
+        # by URL: "stable" alone kept the order rows came back in, which SQLite
+        # held fixed but Postgres does not (heap order moves after every UPDATE),
+        # so ~560 tied members swapped ranks on every run.
         members.sort(key=lambda m: (m.get("rank_score") is None,
-                                    -(m.get("rank_score") or 0.0)))
+                                    -(m.get("rank_score") or 0.0),
+                                    m.get("url") or ""))
         for i, m in enumerate(members, 1):
             updates.append((m.get("adjusted_pa"), m.get("rank_score"), m.get("ou"), i, ct, ck, m["url"]))
 
-    conn.executemany(
-        "UPDATE collection_members SET adjusted_pa = ?, rank_score = ?, ou = ?, rank = ? "
-        "WHERE collection_type = ? AND collection_key = ? AND url_normalized = ?",
-        updates,
-    )
+    from input.pipeline import db as db_lib
+    written = None
+    if db_lib.is_pg():
+        # One statement, and only the rows whose values moved. The per-row
+        # executemany rewrote all ~41k members every run, changed or not: on
+        # Postgres every UPDATE is a new row version (+ index entries + WAL), so
+        # an unchanged rescore left ~41k dead tuples a week for vacuum
+        # (docs/postgres-optimization-log.md F3).
+        cols = list(zip(*updates)) if updates else [[]] * 7
+        cur = conn.execute(db_lib.sql("", """
+            UPDATE collection_members c
+               SET adjusted_pa = v.adjusted_pa, rank_score = v.rank_score, ou = v.ou, rank = v.rank
+              FROM unnest(%s::double precision[], %s::double precision[], %s::double precision[],
+                          %s::integer[], %s::text[], %s::text[], %s::text[])
+                   AS v(adjusted_pa, rank_score, ou, rank, ct, ck, url)
+             WHERE c.collection_type = v.ct AND c.collection_key = v.ck AND c.url_normalized = v.url
+               AND (c.adjusted_pa, c.rank_score, c.ou, c.rank)
+                   IS DISTINCT FROM (v.adjusted_pa, v.rank_score, v.ou, v.rank)"""),
+            [list(col) for col in cols])
+        written = cur.rowcount
+    else:
+        conn.executemany(
+            "UPDATE collection_members SET adjusted_pa = ?, rank_score = ?, ou = ?, rank = ? "
+            "WHERE collection_type = ? AND collection_key = ? AND url_normalized = ?",
+            updates,
+        )
     conn.commit()
-    return {"fit_used": bool(fit and fit.get("used")),
-            "fit_n": (fit or {}).get("n"),
-            "collections": n_collections,
-            "members_rescored": len(updates)}
+    out = {"fit_used": bool(fit and fit.get("used")),
+           "fit_n": (fit or {}).get("n"),
+           "collections": n_collections,
+           "members_rescored": len(updates)}
+    if written is not None:
+        out["members_changed"] = written
+    return out
 
 
 def recompute_and_rescore(conn: sqlite3.Connection,
