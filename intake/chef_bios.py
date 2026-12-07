@@ -66,9 +66,15 @@ def credited_authors(conn: sqlite3.Connection, ethnicity: Optional[str] = None) 
         dishes = {r[0] for r in conn.execute("SELECT name FROM dishes WHERE lower(ethnicity) LIKE ?",
                                              (f"%{ethnicity.lower()}%",))}
     count, hosts, sample = collections.Counter(), collections.defaultdict(collections.Counter), {}
-    for (data,) in conn.execute("SELECT data FROM master_recipes"):
+    # On Postgres only the three fields read below, not whole documents
+    # (docs/postgres-optimization-log.md F2).
+    from input.pipeline import db as db_lib
+    for (data,) in conn.execute(db_lib.sql(
+            "SELECT data FROM master_recipes",
+            "SELECT jsonb_build_object('author', data->'author', '_source', data->'_source', "
+            "'_master', data->'_master') FROM master_recipes")):
         try:
-            d = json.loads(data)
+            d = data if isinstance(data, dict) else json.loads(data)
         except Exception:
             continue
         if dishes is not None and (d.get("_master") or {}).get("dish") not in dishes:

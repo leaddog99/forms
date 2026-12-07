@@ -141,8 +141,7 @@ def _corpus_fold(conn: sqlite3.Connection) -> dict:
     if _FOLD_CACHE["key"] == key:
         return _FOLD_CACHE["fold"]
     vocab: Counter = Counter()
-    for (dj,) in conn.execute("SELECT data FROM master_recipes"):
-        lines, _ = _row_texts(dj)
+    for lines, _ in _corpus_texts(conn):
         for ln in lines:
             vocab.update(ln.split())
     fold: dict = {}
@@ -167,10 +166,39 @@ def _row_texts(data_json: str) -> tuple[list, list]:
         d = json.loads(data_json)
     except Exception:
         return [], []
-    ings = [_clean(x) for x in (d.get("recipeIngredient") or [])]
+    return _texts(d.get("recipeIngredient"), d.get("equipment"))
+
+
+def _texts(ingredients, equipment) -> tuple[list, list]:
+    ings = [_clean(x) for x in (ingredients or [])]
     eq = [str(t.get("name") or "").strip().lower()
-          for t in (d.get("equipment") or []) if isinstance(t, dict)]
+          for t in (equipment or []) if isinstance(t, dict)]
     return [x for x in ings if x], [x for x in eq if x]
+
+
+def _corpus_texts(conn: sqlite3.Connection):
+    """(cleaned ingredient lines, equipment names) for every master recipe.
+
+    On Postgres only the two fields are fetched (`data->'recipeIngredient'`,
+    `data->'equipment'`), not the whole document: the corpus scans run on every
+    signals stamp, and shipping + parsing ~20k full documents was 7.8 s of the
+    stamp against 1.9 s for the two fields (docs/postgres-optimization-log.md F2)."""
+    from input.pipeline import db as db_lib
+    if not db_lib.is_pg():
+        for (dj,) in conn.execute("SELECT data FROM master_recipes"):
+            yield _row_texts(dj)
+        return
+    from input.pipeline.pg_compat import Native
+    for ing, eq in conn.execute(Native(
+            "SELECT data->'recipeIngredient', data->'equipment' FROM master_recipes")):
+        try:
+            ing = json.loads(ing) if isinstance(ing, str) else ing
+            eq = json.loads(eq) if isinstance(eq, str) else eq
+        except Exception:
+            yield [], []
+            continue
+        yield _texts(ing if isinstance(ing, list) else None,
+                     eq if isinstance(eq, list) else None)
 
 
 def cohort_key(conn: sqlite3.Connection, dish_name: str) -> tuple[int, str]:
@@ -278,9 +306,8 @@ def compute_signals(conn: sqlite3.Connection, dish_name: str, *,
     gn = 0
     g_ing: Counter = Counter()
     g_eq: Counter = Counter()
-    for (dj,) in conn.execute("SELECT data FROM master_recipes"):
+    for lines, eq_names in _corpus_texts(conn):
         gn += 1
-        lines, eq_names = _row_texts(dj)
         text = " " + " ".join(_fold_line(ln) for ln in lines) + " "
         for t in ing_cand:
             if f" {t} " in text or text.strip().startswith(t) or text.strip().endswith(t):

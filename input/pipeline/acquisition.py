@@ -89,13 +89,11 @@ def norm_url(url: str) -> str:
 
 
 def _connect() -> sqlite3.Connection:
-    try:
-        from input.pipeline.db import connect
-        return connect(DB_PATH)
-    except Exception:
-        conn = sqlite3.connect(DB_PATH, timeout=10)
-        conn.execute("PRAGMA busy_timeout=10000")
-        return conn
+    # No fallback to a raw sqlite3.connect: on Postgres that wrote ledger rows into
+    # the frozen recipes.db file whenever the pool hiccupped, where they were lost.
+    # A connection failure must surface, not divert the write.
+    from input.pipeline.db import connect
+    return connect(DB_PATH)
 
 
 # ------------------------------------------------------------------ failure classes

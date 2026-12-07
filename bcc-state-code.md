@@ -9,6 +9,22 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-06/07 — post-cut-over fixes, SQLite frozen behind a tripwire, Postgres statement review started
+
+**Dish refresh on Postgres** — every refresh died in `retire_master_membership` (json_extract built in an f-string → UnportedSQL). Fixed (7375b80); failed dishes re-run: Date Nut Bread #3917, Lemon Cake #3918, Lemon Drizzle Cake #3919 all 10/10. Quiche Lorraine retries at its next tick.
+
+**Dish parent plan step 1** (7375b80): `dishes.parent` + `dish_parent_proposals`, `python -m input.pipeline.dish_parents propose|show|decide|scan`. Parents written (curator-approved): Cauliflower, Cabbage, Pizza (new), Brussels Sprouts, Cobbler, Quiche, Cheesecake, Meatballs, Étouffée — see the dish pages. Rejected: Red Cabbage→Cabbage, Corned Beef and Cabbage→Cabbage, Peinirli→Pizza. Blocked by the duplicate gate, awaiting the curator: No-Bake Cheesecake, Crustless Quiche, Shrimp Étouffée, Blueberry Cobbler.
+
+**Sweep fixes** (7047060): 8 raw `sqlite3.connect` reads of the frozen recipes.db → `db.connect` (extract hint, equipment vocabulary, video display name, curate lookups, two CLIs); cohort-propose prefix query `COLLATE "C" ILIKE`; products_vec skipped on PG. In-server routes need `bcc_restart.bat`.
+
+**SQLite frozen** (12-07): `acquisition._connect` no longer falls back to sqlite3 on a PG failure. The four SQLite files (recipes/page_cache/training/media.db, last data 12-05 ~08:00) moved to `C:\Users\john\bcc_sqlite_frozen_2026-12-05\` (README inside); 0-byte READ-ONLY stand-ins in forms/ so any stray direct sqlite open fails loudly ("no such table" / "readonly database"). ~60 scripts/ still use raw sqlite3 — they now fail instead of touching stale data; port in Phase B. **Rollback is now:** clear read-only + delete the stand-ins, move the files back, DB_BACKEND=sqlite, bcc_restart.bat (loses everything since 12-05 11:31).
+
+**Phase B (delete SQLite code) target ~12-21** after a full cycle of scheduled jobs on PG.
+
+**Postgres statement review**: pg_stat_statements already on (since 12-05 11:24); new daily job `pg_statement_snapshot` → `pg_statement_snapshots`; `python -m input.pipeline.pg_statements report --days 14`. Findings ledger: docs/postgres-optimization-log.md (F1–F9). F1 (dish KNN batching) measured slower — left. F2 fixed for dish_signals + chef_bios (fetch only the JSON fields read; stamps ~2.3x faster, output identical).
+
+**Backups**: 12-07 01:30 run failed — ADAM and MARLEY_SVR were off the network (power); 12-06 run was clean. Manual re-run started 12-07 ~10:15.
+
 ## Session log — 2026-12-05 — BCC CUT OVER TO POSTGRES (live on BAILEY); backup status
 
 **BCC now runs on PostgreSQL** (`bcc` on BAILEY, `postgresql-x64-18`). Cut-over ran 11:31–~11:50 via

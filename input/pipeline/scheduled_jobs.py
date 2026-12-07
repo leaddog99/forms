@@ -100,6 +100,19 @@ SCHEDULED_DEFAULTS: list[dict] = [
         "params": {"log_label": "paywall_calibration"},
         "enabled": 1,
     },
+    {
+        "name": "pg_statement_snapshot",
+        "job_type": "pg_statement_snapshot",
+        "purpose": "Copy Postgres's per-statement counters (calls, time, rows, cache "
+                   "hits) for the app's own SQL into pg_statement_snapshots, so the "
+                   "native-SQL review sees days of history even across a Postgres "
+                   "restart. Free; a few seconds. Report: python -m "
+                   "input.pipeline.pg_statements report. Findings: "
+                   "docs/postgres-optimization-log.md.",
+        "interval_hours": 24,
+        "params": {},
+        "enabled": 1,
+    },
 ]
 
 

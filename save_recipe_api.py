@@ -12146,6 +12146,23 @@ async def _handle_page_cache_purge_job(job: dict) -> dict:
 jobs_lib.register_handler("page_cache_purge", _handle_page_cache_purge_job)
 
 
+async def _handle_pg_statement_snapshot_job(job: dict) -> dict:
+    """Daily: copy pg_stat_statements' counters for the app's statements into
+    pg_statement_snapshots, so the native-SQL review has history that survives
+    a Postgres restart (input/pipeline/pg_statements.py,
+    docs/postgres-optimization-log.md)."""
+    def _run():
+        from input.pipeline import pg_statements
+        with _db() as conn:
+            return pg_statements.snapshot(conn)
+    summary = await asyncio.to_thread(_run)
+    print(f"[PG-STATEMENTS] snapshot: {summary}")
+    return summary
+
+
+jobs_lib.register_handler("pg_statement_snapshot", _handle_pg_statement_snapshot_job)
+
+
 async def _handle_ai_mediation_job(job: dict) -> dict:
     """SHADOW review of one run by the AI editor (docs/ai-editor-mediation.md).
 
