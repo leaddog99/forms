@@ -128,11 +128,20 @@ FIXED 2026-12-07, the three high-volume callers:
 Left as is: `chapters.py` score fallback (one lookup per dish scored, a
 handful per refresh).
 
-### F5 — Compat-layer overhead: `pg_proc` probe and `PRAGMA table_info` emulation · open
+### F5 — Compat-layer overhead: `pg_proc` probe and `PRAGMA table_info` emulation · fixed for now (2026-12-07); migrations in Phase B
 `SELECT $2 FROM pg_proc WHERE proname = $1` 6,507 calls; the catalog query that
 emulates `PRAGMA table_info` 3,593 calls. These are the SQLite-era "ensure the
 column exists" checks running on every connection. Fix (Phase B): migrations
 run once; cache the probe per process meanwhile.
+
+FIXED (the interim half) 2026-12-07, in `pg_compat`: `create_function`
+remembers which SQL functions exist (functions are never dropped at runtime);
+`PRAGMA table_info` answers are cached per process for 5 minutes and dropped
+whenever the process runs DDL. So a stale "column absent" answer (another
+process added it) can't break the ensure code, `ADD COLUMN` is translated to
+`ADD COLUMN IF NOT EXISTS`. Absent tables are not cached. Measured: 100
+`create_function` calls → 1 probe; repeat `table_info` → 1 catalog query.
+Phase B still removes the per-connect ensure calls themselves.
 
 ### F6 — Whole-document rewrites `UPDATE master_recipes SET data = $1 WHERE id = $2` · open
 420 calls, 26–29 ms each, ~12–16 % from disk. Each rewrites the full JSON

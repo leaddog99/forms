@@ -51,6 +51,7 @@ import atexit
 import re
 import sqlite3
 import threading
+import time
 from typing import Any, Iterable, Iterator, Optional, Sequence
 
 import psycopg
@@ -214,6 +215,23 @@ def _configure(conn: psycopg.Connection) -> None:
 _pool_lock = threading.Lock()
 _pools: dict[str, Any] = {}
 _identity: dict[str, dict[str, str]] = {}     # dsn -> {table: identity column}
+
+# SCHEMA-PROBE CACHES (postgres log F5). The SQLite-era "ensure" code asks
+# PRAGMA table_info on nearly every connect (5.7k catalog queries in 47 h) and
+# create_function probes pg_proc on every connect (8.4k). Both answers change
+# only with DDL, so they are kept per process: table_info for _TABLE_INFO_TTL
+# seconds, dropped at once whenever this process runs DDL. A column another
+# process adds is seen within the TTL; meanwhile an "absent" answer at worst
+# re-runs an ADD COLUMN, which is translated to ADD COLUMN IF NOT EXISTS.
+_TABLE_INFO_TTL = 300.0
+_table_info: dict[tuple, tuple] = {}          # (dsn, sql, arg) -> (taken_at, keys, rows)
+_functions: dict[str, set] = {}               # dsn -> SQL function names known to exist
+_ANY_DDL = re.compile(r"^\s*(?:CREATE|ALTER|DROP|TRUNCATE|COMMENT)\b", re.I)
+
+
+def _schema_changed() -> None:
+    _table_info.clear()
+    _identity.clear()
 
 
 def _int_env(name: str, default: int) -> int:
@@ -418,6 +436,10 @@ def translate(sql: str, with_params: bool = True) -> str:
         code = re.sub(r"\bINTEGER\b", "bigint", code, flags=re.I)
         code = re.sub(r"\bREAL\b", "double precision", code, flags=re.I)
         code = re.sub(r"\bBLOB\b", "bytea", code, flags=re.I)
+        # Idempotent, so a stale "column absent" answer (see _TABLE_INFO_TTL)
+        # cannot fail the ensure code that acts on it.
+        code = re.sub(r"\bADD\s+COLUMN\s+(?!IF\s+NOT\s+EXISTS\b)", "ADD COLUMN IF NOT EXISTS ",
+                      code, flags=re.I)
 
     if with_params:
         code = code.replace("%", "%%").replace("?", "%s")
@@ -539,6 +561,15 @@ class Cursor:
         self.connection.executescript(script)
         return self
 
+    def _load_cached(self, keys: tuple, rows: list) -> None:
+        self.rowcount, self.lastrowid, self._pos = -1, None, 0
+        self.description = tuple((k, None, None, None, None, None, None) for k in keys)
+        self._keys = keys
+        self._index = {}
+        for i, k in enumerate(keys):
+            self._index.setdefault(k.lower(), i)
+        self._rows = list(rows)
+
     def _load(self, pgcur: Optional[psycopg.Cursor], rowcount: int, lastrowid: Optional[int]) -> None:
         self.rowcount = rowcount
         self.lastrowid = lastrowid
@@ -653,9 +684,13 @@ class Connection:
 
     def create_function(self, name: str, narg: int, func, *, deterministic: bool = False) -> None:
         """Postgres functions are created by the ETL (bcc_sortkey...). Accept one that exists."""
+        known = _functions.setdefault(self._dsn, set())
+        if name.lower() in known:
+            return
         with self._pool.connection() as pg:
             if pg.execute("SELECT 1 FROM pg_proc WHERE proname = %s", (name.lower(),)).fetchone() is None:
                 raise UnportedSQL(f"create_function({name!r}): no such SQL function in Postgres; add it to pgmigrate")
+        known.add(name.lower())
 
     def enable_load_extension(self, enabled: bool) -> None:
         raise UnportedSQL("enable_load_extension: sqlite-vec has no place in Postgres (pgvector is server-side)")
@@ -693,6 +728,8 @@ class Connection:
     def _run(self, cur: Cursor, sql: str, params, *, many: bool) -> None:
         if self._closed:
             raise ProgrammingError("Cannot operate on a closed database.")
+        if _ANY_DDL.match(str(sql)):
+            _schema_changed()
         if isinstance(sql, Native):    # already Postgres: sent as written
             begin = self.isolation_level is not None and _DML.match(sql) is not None
             self._send(cur, str(sql), params if params else None, many=many, begin=begin, returning=None)
@@ -700,7 +737,15 @@ class Connection:
         pragma = _pragma(sql)
         if pragma is not None:
             pg_sql, params = pragma
+            info = pg_sql is not None and pg_sql.startswith("SELECT (row_number()")
+            key = (self._dsn, pg_sql, params)
+            hit = _table_info.get(key) if info else None
+            if hit is not None and time.monotonic() - hit[0] < _TABLE_INFO_TTL:
+                cur._load_cached(hit[1], hit[2])
+                return
             self._send(cur, pg_sql, params or None, many=False, begin=False, returning=None)
+            if info and cur._rows:     # an absent table is not cached
+                _table_info[key] = (time.monotonic(), cur._keys, list(cur._rows))
             return
         verb = _TX_VERB.match(sql)
         if verb:                       # explicit transaction control in app code
