@@ -313,6 +313,38 @@ END $$;
 """
 
 
+# A recipe's search vector includes its domain's display name ("Serious Eats"),
+# read when the RECIPE is written. Renaming a domain used to leave its recipes
+# indexed under the old name until each was next saved (SQLite's fts5 triggers
+# had the same gap). This re-indexes just that host's rows when the name
+# changes (postgres log F7). SET fts only: the recipe triggers fire on
+# UPDATE OF data, so they do not run again.
+DOMAIN_FTS_SQL = r"""
+CREATE OR REPLACE FUNCTION bcc_domain_fts_trg() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'UPDATE' AND NEW.display_name IS NOT DISTINCT FROM OLD.display_name
+     AND NEW.domain = OLD.domain THEN
+    RETURN NULL;
+  END IF;
+  IF TG_OP = 'INSERT' AND coalesce(NEW.display_name, '') = '' THEN
+    RETURN NULL;
+  END IF;
+  UPDATE public.master_recipes t
+     SET fts = public.bcc_recipe_fts(t.data, t.source_host, NEW.display_name)
+   WHERE t.source_host = NEW.domain;
+  UPDATE public.recipes t
+     SET fts = public.bcc_recipe_fts(t.data, t.source_host, NEW.display_name)
+   WHERE t.source_host = NEW.domain;
+  RETURN NULL;
+END $$;
+
+DROP TRIGGER IF EXISTS domains_fts_aiu ON public.domains;
+CREATE TRIGGER domains_fts_aiu AFTER INSERT OR UPDATE OF display_name, domain ON public.domains
+  FOR EACH ROW EXECUTE FUNCTION bcc_domain_fts_trg();
+"""
+
+
 def fts_table_sql(table: str) -> list[str]:
     return [
         f"DROP TRIGGER IF EXISTS {table}_fts_biu ON {q(table)}",
@@ -439,6 +471,8 @@ def build_plan(schema: Schema, *, vector_ok: bool) -> Plan:
     for t in FTS_TABLES:
         if t in schema.tables:
             plan.post_load.extend(fts_table_sql(t))
+    if "domains" in schema.tables and all(t in schema.tables for t in FTS_TABLES):
+        plan.post_load.append(DOMAIN_FTS_SQL)
     if vector_ok:
         for t in HNSW_TABLES:
             if t in schema.tables:

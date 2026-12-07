@@ -160,12 +160,26 @@ the old full rewrite did (jsonb equality), for all four cases. Not touched:
 `UPDATE recipes SET data` (personal rows, 4 calls) and the `products`
 writers (2 calls), too rare to matter.
 
-### F7 — Full-table FTS recompute · open
+### F7 — Full-table FTS recompute · not a runtime cost; one gap closed (2026-12-07)
 `UPDATE master_recipes t SET fts = bcc_recipe_fts(...)` — one call, 85 s
 (20k rows), plus `recipes` 4 s. If this runs on any schedule or after edits,
 replace it with a trigger that recomputes only the changed row (or a stored
 generated column if `bcc_recipe_fts` can be made IMMUTABLE without the
 `domains` lookup).
+
+CORRECTION 2026-12-07: the per-row trigger already exists (`*_fts_biu`,
+BEFORE INSERT OR UPDATE OF data on both tables). The one 85 s UPDATE was the
+migration's backfill (`pgmigrate/translate.fts_table_sql`, post-load); nothing
+at runtime runs it. The real gap: the vector includes the domain's display
+name, read when the recipe is written, so renaming a domain left its recipes
+indexed under the old name (SQLite's fts5 triggers had the same gap). New
+trigger `domains_fts_aiu` (AFTER INSERT OR UPDATE OF display_name, domain;
+`pgmigrate.translate.DOMAIN_FTS_SQL`, also applied by `python -m pgmigrate
+columns`) re-indexes just that host's rows in both tables. Tested in a
+rolled-back transaction: renaming cooking.nytimes.com (482 recipes, the
+largest) made all 482 findable by the new name, 6.9 s; restoring the name gave
+back identical vectors; other domain column updates cost 1 ms. Installed live;
+0 stale vectors in master_recipes at install.
 
 ### F8 — `is_recipe_samples` LIKE search · fixed (2026-12-07)
 `SELECT COUNT(*) FROM is_recipe_samples WHERE content_chars > $4 AND (lower(url)

@@ -73,10 +73,12 @@ def cmd_columns(args) -> int:
     column the table lacks, index the PG_EXTRA_INDEXED ones, ANALYZE. Idempotent."""
     import time
     import psycopg
-    from .translate import FTS_SETUP_SQL, PG_EXTRA_GENERATED, PG_EXTRA_INDEXED, functions_sql, q
+    from .translate import DOMAIN_FTS_SQL, FTS_SETUP_SQL, PG_EXTRA_GENERATED, PG_EXTRA_INDEXED, functions_sql, q
     with psycopg.connect(_dsn(args), autocommit=True) as pg:
         pg.execute(functions_sql(load.extension_schema(pg, "unaccent")))
         pg.execute(FTS_SETUP_SQL)   # idempotent: CREATE OR REPLACE + a guarded DO block
+        if pg.execute("SELECT to_regclass('public.domains')").fetchone()[0] is not None:
+            pg.execute(DOMAIN_FTS_SQL)   # idempotent: CREATE OR REPLACE + DROP/CREATE TRIGGER
         for t, cols in PG_EXTRA_GENERATED.items():
             have = {r[0] for r in pg.execute(
                 "SELECT column_name FROM information_schema.columns WHERE table_name = %s", (t,))}
