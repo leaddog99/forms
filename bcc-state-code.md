@@ -60,6 +60,13 @@ Rejected: Zucchini Bread, Beef and Broccoli, Scallion Pancakes.
 
 The total is now 63 children under 24 parents. The name scan missed 10 of these (singular, Greek and alias-only names), so the next families need a root-word name+alias search too. New merge candidate: Kolokithakia Gemista vs Stuffed Zucchini.
 
+**Dish merges** (12-07), done the 09-19 way: aliases first, recipes released (never deleted), dish deleted, rematch.
+- Bechamel → **Béchamel Sauce** (aliases Bechamel, White Sauce): 27 recipes.
+- Shorabet Adas (Lentil Soup) → **Shorabet Adas**: 11 recipes.
+- Both twins sat ~0.25 apart. Kolokithakia Gemista vs Stuffed Zucchini is 0.708 apart, so they are different dishes and were NOT merged.
+- Catalog is now 904 dishes.
+- **Rematch bug fixed** (c9351d7): a confident match to a DELETED dish was held as a "chapter change" (old chapter None), so merged dishes' rows stayed on the dead name. Two older strays were freed too, from the deleted "Shrimp Sti Fry" and "Pasta & Noodles - Agnolotti". Run #3958: held 11 → 6, 0 rows on deleted names.
+
 ## Session log — 2026-12-05 — BCC CUT OVER TO POSTGRES (live on BAILEY); backup status
 
 **BCC now runs on PostgreSQL** (`bcc` on BAILEY, `postgresql-x64-18`). Cut-over ran 11:31–~11:50 via
