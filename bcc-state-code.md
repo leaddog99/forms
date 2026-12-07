@@ -27,6 +27,18 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 **F2 done** (df06a2d): dish_gaps, rematch, paywall restamp, screenshot refresh fetch only the fields they read; `_match`/`_scoring` writes via jsonb_set. All verified identical against the old code on live data.
 
+**Rest of the optimization list, all fixed 12-07** (each checked against the old code on live data; details in docs/postgres-optimization-log.md):
+- F3 (28c4f4b, 377015c) domain rescoring writes only members whose values moved, in one `UPDATE ... FROM unnest`. Tied scores now rank by traffic desc, then URL; this was the curator's call. Heap order had been swapping ~560 tied ranks per run.
+- F4 (bc67535) per-row lookups read once per run: dish chapter in the rematch, the editorial-blank check, and paywall flags.
+- F5 (3b2f9bf) pg_compat caches `table_info` per process (5 min, dropped on DDL) and known SQL functions; `ADD COLUMN` becomes `IF NOT EXISTS`.
+- F6 (94c07fc) dish retire/orphan and the screenshot refresh write the one JSON key they change.
+- F7 (4d98b01) was never a runtime cost: the per-row FTS trigger already existed, and the 85 s run was the migration backfill. New trigger `domains_fts_aiu` re-indexes a host's recipes when its display name changes; installed live.
+- F8 (c56e528) training-sample search count capped at 1000, so "chicken" takes 0.4 s, not 14 s. The trigram indexes already existed.
+- F9 (d08cbfb) the system_config seed rewrites only rows whose metadata changed (was all 126 per process start).
+- **Needs `bcc_restart.bat`** for the service to pick these up.
+
+**Dish parents, continued**: the 4 blocked dishes were created with notes, description, aliases, chapter and ethnicity, each linked under its parent: Blueberry Cobbler, Shrimp Étouffée, No-Bake Cheesecake, Crustless Quiche. Refreshes #3944–3954 for all 11 new children were 10/10 each. Sicilian Pizza is a separate dish under Pizza. The Étouffée parent moved to Fish & Shellfish, so the whole family is there.
+
 ## Session log — 2026-12-05 — BCC CUT OVER TO POSTGRES (live on BAILEY); backup status
 
 **BCC now runs on PostgreSQL** (`bcc` on BAILEY, `postgresql-x64-18`). Cut-over ran 11:31–~11:50 via
