@@ -146,13 +146,23 @@ replace it with a trigger that recomputes only the changed row (or a stored
 generated column if `bcc_recipe_fts` can be made IMMUTABLE without the
 `domains` lookup).
 
-### F8 — `is_recipe_samples` LIKE search · open
+### F8 — `is_recipe_samples` LIKE search · fixed (2026-12-07)
 `SELECT COUNT(*) FROM is_recipe_samples WHERE content_chars > $4 AND (lower(url)
 LIKE lower($1) OR lower(title) LIKE lower($2) OR lower(content) LIKE
 lower($3))` — 5 calls, 9.2 s each. A trigram index exists on
 `lower(content)` only; the OR with url/title defeats it. Fix: trigram
 indexes on all three expressions (Postgres can BitmapOr them), or a single
 `tsvector`.
+
+CORRECTION + FIX 2026-12-07: the premise above was wrong. All three trigram
+indexes exist and the plan BitmapOrs them; a rare term counts in 0.1 s. The 9 s
+was an EXACT COUNT of a common term: "chicken" matches 80k of 142k rows, so the
+recheck de-toasts and lowercases ~1 GB of page text (14 s, 94k blocks from
+disk). No index removes that. And the training page (`forms/training.html`)
+re-ran the count on every scroll page, though nothing shows the number before
+the end of the list. Fix: the count is capped at 1000 (`total_capped` flags
+more); the page ends on a short page and prints its offset, which is the exact
+count by then. "chicken" 14 s → 0.4 s per page; "bolognese" 0.9 → 0.4.
 
 ### F9 — `system_config` rewritten on startup · fixed (2026-12-07)
 `UPDATE system_config SET type, category, label, description WHERE key` —

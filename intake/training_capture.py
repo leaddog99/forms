@@ -325,6 +325,9 @@ def _matched_phrases(content: str, limit: int = 30) -> list:
     return out
 
 
+_COUNT_CAP = 1000   # list_samples: totals above this are reported as "1000+"
+
+
 def list_samples(*, limit=50, offset=0, search=None, decision=None,
                  source=None, label=None, has_content=False, snippet_chars=400,
                  sort="recent", shadow=None) -> dict:
@@ -392,7 +395,14 @@ def list_samples(*, limit=50, offset=0, search=None, decision=None,
         conn = _connect()
         conn.row_factory = sqlite3.Row
         try:
-            count_sql = f"SELECT COUNT(*) FROM is_recipe_samples {clause}"
+            # CAPPED count (postgres log F8): an exact COUNT of a common search
+            # term ("chicken" matches 80k of 142k rows) re-reads ~1 GB of page
+            # text, 14 s, and the page re-asked it on every scroll. Nothing shows
+            # the number before the end of the list, where the client already
+            # holds the exact count (its offset); `total_capped` says the true
+            # total is larger than `total`.
+            count_sql = (f"SELECT COUNT(*) FROM (SELECT 1 FROM is_recipe_samples {clause} "
+                         f"LIMIT {_COUNT_CAP + 1}) s")
             page_sql = (f"SELECT {_LIST_COLUMNS}, content AS _content "
                         f"FROM is_recipe_samples {clause} "
                         f"{order_by} LIMIT {ph} OFFSET {ph}")
@@ -411,7 +421,8 @@ def list_samples(*, limit=50, offset=0, search=None, decision=None,
             d["snippet"] = _smart_snippet(content, int(snippet_chars))
             d["matched_phrases"] = _matched_phrases(content)
             out.append(d)
-        return {"total": total, "rows": out}
+        return {"total": min(total, _COUNT_CAP), "total_capped": total > _COUNT_CAP,
+                "rows": out}
     except Exception as ex:
         return {"total": 0, "rows": [], "error": f"{type(ex).__name__}: {ex}"}
 

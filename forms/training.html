@@ -352,7 +352,8 @@
           list.insertAdjacentHTML('beforeend', rows.map(cardHtml).join(''));
         }
         offset += rows.length;
-        if (offset >= total || !rows.length) { done = true; endEl.hidden = false; endEl.textContent = `${total} sample(s) — end of list.`; }
+        // End = a short page (the server's total is capped; at the end, offset IS the exact count).
+        if (rows.length < PAGE || (!data.total_capped && offset >= total)) { done = true; endEl.hidden = false; endEl.textContent = `${offset} sample(s) — end of list.`; }
         else endEl.hidden = true;
       } catch (e) {
         endEl.hidden = false; endEl.textContent = 'Could not load (' + (e.message || e) + '). Restart the server if the endpoints are 404 — they were just added.';
