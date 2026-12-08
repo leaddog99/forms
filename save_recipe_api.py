@@ -8771,11 +8771,17 @@ async def _handle_publisher_refresh_job(job: dict) -> dict:
                     "  AND data #>> '{_source,archiveUrl}' IS NOT NULL"),
                     [_keys] if db_lib.is_pg() else _keys,
                 ).fetchone()[0]
+            # The paid fetch counts the same way: by what DELIVERED the saved
+            # pages, not by the run's `unblocker` checkbox (maggicooking.gr,
+            # 2026-12-07: "unblocker, 10 of 10" with zero paid fetches).
+            from to_markdown.fetch import was_paid_fetch as _wpf
+            _paid = sum(1 for u in saved_urls if _wpf(u))
             if extracted and _wb * 2 > extracted:
                 _method = "wayback"
+            elif unblocker and extracted and _paid * 2 > extracted:
+                _method = "unblocker_render" if _rr else "unblocker"
             else:
-                _method = ("unblocker_render" if (unblocker and _rr) else
-                           "unblocker" if unblocker else "direct")
+                _method = "direct"
             _obt = domains_lib.record_acquisition_outcome(
                 _oc, host, attempted=attempted, saved=extracted, method=_method)
         print(f"[PUBLISHER-REFRESH] obtainability: {host} -> "

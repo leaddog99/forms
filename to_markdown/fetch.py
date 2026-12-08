@@ -33,7 +33,7 @@ import random
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 import requests
@@ -337,6 +337,7 @@ class _HostRun:
     pause_until: float = 0.0
     pace_s: float = 0.0
     next_slot: float = 0.0
+    paid_urls: set = field(default_factory=set)
 
 
 _RUN: dict = {}                    # host -> _HostRun
@@ -357,6 +358,32 @@ def reset_run_state() -> None:
     with _wb_lock:
         _wb_fails = 0
         _wb_open_until = 0.0
+
+
+def _note_paid(url: str) -> None:
+    """Record that `url` was actually delivered by the paid fetch service."""
+    st = _host_run(_host(url))
+    with _RUN_LOCK:
+        st.paid_urls.add(_paid_key(url))
+
+
+def was_paid_fetch(url: str) -> bool:
+    """Did the paid fetch service deliver `url` in this process? The publisher
+    refresh judges a domain's obtainability on THIS, not on its `unblocker`
+    checkbox: maggicooking.gr was stamped "unblocker, 10 of 10" (2026-12-07)
+    with zero paid fetches, every page having come direct."""
+    if not url:
+        return False
+    with _RUN_LOCK:
+        st = _RUN.get(_host(url))
+        return bool(st and _paid_key(url) in st.paid_urls)
+
+
+def _paid_key(url: str) -> str:
+    """Path + query: the host is already the grain (www./scheme/slash don't split a page)."""
+    from urllib.parse import urlsplit
+    u = urlsplit(url)
+    return u.path.rstrip("/") + ("?" + u.query if u.query else "")
 
 
 def _given_up(host: str) -> bool:
@@ -896,6 +923,7 @@ def _fetch_via_proxy_unblocker(url, provider, cfg, timeout, render):
                 st.unblocker_timed_out = False
             tag = f" (attempt {attempt + 1})" if attempt else ""
             print(f"[unblocker] {provider} fetched {url} LIVE{tag}")
+            _note_paid(url)
             return (resp, {"source": "unblocker", "provider": provider, "render": bool(render)}), None
         # Non-2xx = the TARGET ORIGIN's status relayed through the proxy (a provider/account
         # failure raises above), confirmed when X-Oxylabs-Content-Status-Code echoes it — that
@@ -947,6 +975,7 @@ def _fetch_via_get_unblocker(url, provider, cfg, timeout, render):
     resp.url = url                          # base-url must be the TARGET, not the API
     _fix_response_encoding(resp)
     print(f"[unblocker] {provider} fetched {url} LIVE")
+    _note_paid(url)
     return (resp, {"source": "unblocker", "provider": provider, "render": bool(render)}), None
 
 
