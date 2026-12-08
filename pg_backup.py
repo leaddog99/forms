@@ -98,6 +98,11 @@ def dump(conninfo: str, out: Path) -> dict[str, int]:
         conn.isolation_level = psycopg.IsolationLevel.REPEATABLE_READ
         conn.read_only = True
         with conn.transaction():
+            # This transaction sits IDLE while pg_dump works from its snapshot, and the
+            # bcc role kills idle transactions after 5 minutes (scripts/pg_server_settings.sql).
+            # Every nightly from 12-06 to 12-08 was cut off at 01:35:03, exactly 5 min in;
+            # the daytime runs only survived because they finished in ~3. Lift it here only.
+            conn.execute("SET LOCAL idle_in_transaction_session_timeout = 0")
             snap = conn.execute("SELECT pg_export_snapshot()").fetchone()[0]
             counts = table_counts(conn)
             # the transaction stays open until pg_dump has taken the snapshot
