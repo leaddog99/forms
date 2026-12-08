@@ -1474,6 +1474,27 @@ def harvest_publisher_top(domain, keep=10, discover_n=80, recipe_path=None,
     # right to drop every one. Loud, because the fix is a curator input (a
     # serp_query, or a SEMrush export) and nothing downstream can infer it.
     if n_raw and not n_rp:
+        # NAME THE FAILED GATE (2026-12-07). maggicooking.gr: 97 of 98 pages could not
+        # be FETCHED (the site moved to nestlegoodnest.com and its old paths now 404),
+        # and this message blamed discovery — telling the curator to change a query
+        # that was fine. When most candidates died at the fetch, say so, with the
+        # commonest reason and any other host the requests were redirected to.
+        _ff = [str(e.get("_dropped_reason") or "") for e in dropped_candidates
+               if str(e.get("_dropped_reason") or "").startswith("fetch-failed")]
+        if len(_ff) * 2 > n_raw:
+            from collections import Counter
+            _why = Counter(re.sub(r"https?://\S+", "<url>", r[len("fetch-failed"):].lstrip(": "))[:120]
+                           for r in _ff).most_common(1)[0][0]
+            _bare = lambda h: h.lower().removeprefix("www.")
+            _hosts = Counter(_bare(urlparse(u).hostname or "") for r in _ff
+                             for u in re.findall(r"https?://[^\s'\"]+", r))
+            _away = [h for h, _ in _hosts.most_common() if h and h != _bare(domain)]
+            raise RuntimeError(
+                f"Harvest could not fetch {len(_ff)} of {n_raw} discovered page(s) "
+                f"(commonest reason: {_why})."
+                + (f" Requests were redirected to {_away[0]} — the publisher looks to have "
+                   f"MOVED; its old URLs need mapping to the new site before a re-run."
+                   if _away else " Check the site is up and reachable before re-running."))
         raise RuntimeError(
             f"Harvest discovered {n_raw} URL(s) and none were recipes. "
             f"Discovery is returning non-recipe pages — check serp_query, "
