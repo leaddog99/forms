@@ -176,8 +176,12 @@ if ($WithDbs) {
       }
     }
     if ($failed.Count -eq 0) {
-      # the remote shell EXITS with python's code, so a failed restore is a failed sync
-      & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""Set-Location C:\Users\john\PycharmProjects\forms; & C:\Users\john\PyCharm\venv\Scripts\python.exe backup_db.py --restore-standby pg_snapshots\$($dump.Name) --confirm-host $Standby; exit `$LASTEXITCODE"""
+      # the remote shell EXITS with python's code, so a failed restore is a failed sync.
+      # No '&' call operator here (2026-12-13): Windows PowerShell 5.1, which runs this
+      # script nightly, drops the inner quotes when it hands the line to ssh, so the
+      # remote cmd split it at '&' and ran python in the home folder ("can't open file
+      # backup_db.py"). The path has no spaces, so PowerShell runs it without '&'.
+      & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""Set-Location C:\Users\john\PycharmProjects\forms; C:\Users\john\PyCharm\venv\Scripts\python.exe backup_db.py --restore-standby pg_snapshots\$($dump.Name) --confirm-host $Standby; exit `$LASTEXITCODE"""
       if ($LASTEXITCODE -ne 0) { $failed += "restore on $Standby (exit $LASTEXITCODE)" }
     }
     Write-Host "== restarting $Standby server =="
