@@ -9,6 +9,20 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-13 — five nightly backups lost to the UPS master switch; outlets moved; manual backup + standby re-sync
+
+**Cause.** ADAM and MARLEY_SVR were plugged into the UPS's master-switched outlets, so they lost power whenever the master device was off. As a result, every scheduled nightly backup from 12-09 to 12-13 (01:30) stopped with "ADAM not reachable." The stages after the dump failed with it: the offsite sync, the mirrors and the standby sync. On 12-13 the standby sync also hit MARLEY_SVR down. A UPS problem earlier on 12-13 also took MARLEY_SVR down; the curator ran diagnostics and it came back at 15:03. The newest backup on ADAM and in Google Drive had been the manual dump from 12-08 12:33 (about 5 days old). The local dump in `pg_snapshots/` was still written each night.
+
+**Fix (curator, 12-13).** ADAM and MARLEY_SVR were moved to the UPS's surge-protection jacks, which the master switch doesn't control. Those jacks probably have no battery behind them, so a real power cut still takes both down. The curator plans to move them to battery-backed jacks that aren't master-switched. The UPS has no data link to any machine, so nothing can read its status. Option for later: plug its USB cable into ADAM (Synology UPS support can also serve the status over the network), so the backup check can report "power was out" instead of "ADAM unreachable."
+
+**The 12-08 idle-timeout fix (530bb69) works.** The 12-13 01:30 dump ran about 9 minutes and finished, which is past the old 5-minute kill.
+
+**Manual backup 12-13 14:57.** It ran the nightly script without the standby step, so the standby sync didn't touch MARLEY_SVR during diagnostics. Dump `bcc_2026-12-13_145733.dump` (3.0 GB) passed the restore check into `bcc_test` and was copied to ADAM: SHA-256 identical, `.verified` note written. Prune exit 0. Offsite upload and mirrors: running at the time of writing.
+
+**Standby sync to MARLEY_SVR**, run separately after the dump was verified: running at the time of writing. Note: the SSH login for MARLEY_SVR is `johnlandry@192.168.1.196`, not `john@`. Before the sync, MARLEY_SVR showed BCC stopped and Manual, and Postgres running.
+
+**To check:** tonight's 01:30 run is the first with ADAM on the new outlet. Read the 06:00 backup-check email.
+
 ## Session log — 2026-12-07/08 (logged 12-13) — maggicooking.gr harvest diagnosis, publisher obtainability, nightly backup timeout
 
 These three commits came after the 12-07 log entry and were logged afterwards, from their commit messages.
