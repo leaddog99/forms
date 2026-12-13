@@ -9,6 +9,16 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-07/08 (logged 12-13) — maggicooking.gr harvest diagnosis, publisher obtainability, nightly backup timeout
+
+These three commits came after the 12-07 log entry and were logged afterwards, from their commit messages.
+
+**Harvest names fetch failures** (924290a, `input/pipeline/collections_lib.py`). maggicooking.gr has moved to nestlegoodnest.com, and 97 of its 98 old URLs now redirect there and return 404. The harvest error blamed discovery and told the curator to fix serp_query/recipe_path. Now, when most pages fail to FETCH, the error says that and names the host the pages were redirected to.
+
+**Publisher refresh: obtainability from what delivered the pages** (68b0f35, `to_markdown/fetch.py`, `save_recipe_api.py`). maggicooking.gr was stamped "unblocker, 10 of 10" with zero paid fetches, because the stamp followed the unblocker checkbox. `fetch.py` now records, per host and per process, which pages the paid service actually delivered. The stamp is "unblocker" only when most saved pages came that way, and "direct" otherwise.
+
+**Nightly Postgres backup killed at 5 minutes** (530bb69, `pg_backup.py`). Every scheduled nightly from 12-06 to 12-08 died at 01:35:03, 5 minutes into the dump. The `bcc` role's `idle_in_transaction_session_timeout` was ending the transaction that pg_dump's snapshot comes from. Daytime runs finish in about 3 minutes, so they survived. The fix lifts the limit on the connection that holds the snapshot. **To check:** the backup log and the 06:00 check email for a clean scheduled run since the fix. Until there is one, the last good nightly dump comes from a manual run (12-07 10:29).
+
 ## Session log — 2026-12-06/07 — post-cut-over fixes, SQLite frozen behind a tripwire, Postgres statement review started
 
 **Dish refresh on Postgres** — every refresh died in `retire_master_membership` (json_extract built in an f-string → UnportedSQL). Fixed (7375b80); failed dishes re-run: Date Nut Bread #3917, Lemon Cake #3918, Lemon Drizzle Cake #3919 all 10/10. Quiche Lorraine retries at its next tick.
