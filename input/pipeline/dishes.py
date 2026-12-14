@@ -1671,7 +1671,8 @@ def delete_master_rows_for_dish(conn: sqlite3.Connection, dish_name: str,
 
 
 def orphan_master_rows_for_dish(conn: sqlite3.Connection, dish_name: str,
-                                kind: str = "top") -> tuple:
+                                kind: str = "top",
+                                url_normalized: Optional[str] = None) -> tuple:
     """Release a deleted dish's master rows instead of deleting them
     (2026-08-30, curator call). These recipes passed the is-recipe gate, Moz
     scoring and a paid extract — corpus assets, and the resolution ladder
@@ -1689,19 +1690,29 @@ def orphan_master_rows_for_dish(conn: sqlite3.Connection, dish_name: str,
     never reads the dead dish name. NOTE: the dish REFRESH keeps its
     delete-and-replace (delete_master_rows_for_dish) — last month's losers
     must not linger; this is for DELETING THE DISH ITSELF.
+
+    `url_normalized` scopes it to ONE row (dish parents step 5, 2026-12-14:
+    releasing a parent's winner that names a more specific child dish; the
+    rest of the parent's winners stay).
     Returns (kept_publisher, orphaned)."""
     from input.pipeline import vector_store
     from input.pipeline.embeddings import bytes_to_vec
-    rows = conn.execute(db_lib.sql(
-        "SELECT id, data, embedding FROM master_recipes WHERE "
-        "json_extract(data, '$._master.dish') = ? AND "
-        "json_extract(data, '$._master.kind') = ?",
-        "SELECT id, data, embedding FROM master_recipes WHERE "
-        "dish_key = %s AND master_kind = %s"), (dish_name, kind)).fetchall()
+    params = [dish_name, kind]
+    sqlite_sql = ("SELECT id, data, embedding FROM master_recipes WHERE "
+                  "json_extract(data, '$._master.dish') = ? AND "
+                  "json_extract(data, '$._master.kind') = ?")
+    pg_sql = ("SELECT id, data, embedding FROM master_recipes WHERE "
+              "dish_key = %s AND master_kind = %s")
+    if url_normalized:
+        sqlite_sql += " AND url_normalized = ?"
+        pg_sql += " AND url_normalized = %s"
+        params.append(url_normalized)
+    rows = conn.execute(db_lib.sql(sqlite_sql, pg_sql), params).fetchall()
     kept = orphaned = 0
     for rid, data, blob in rows:
         try:
-            d = json.loads(data)
+            # Postgres can hand the jsonb column back already parsed.
+            d = data if isinstance(data, dict) else json.loads(data)
         except Exception:
             continue
         m = d.get("_master") or {}

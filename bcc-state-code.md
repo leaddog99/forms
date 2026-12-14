@@ -9,6 +9,24 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-14 — dish parents step 5: 69 misplaced winners released to their child dishes
+
+**Dry run** over all 12,217 top winners. A winner was flagged when its own `_identity.likelyDish` names a more specific dish: by the refresh's name rule (`dish_handoff.better_home`), by the parent links, or by both. 73 were flagged (66 by both rules, 6 by name only, 1 by parent link only).
+- Brussels Sprouts → Roasted 17; Étouffée Recipes → Shrimp 8 and Crawfish 6; Cobbler → Peach 7; Cauliflower → Roasted 7; Cabbage → Fried 4; Quiche → Lorraine 4; Cheesecake → New York 4 and No-Bake 1; Broccoli → Roasted 2; Muffins, Biscuits and Risotto 2 each; Zucchini → Zucchini Bread 1; Ragù → Bolognese 1 (parent link only); Meatballs → Swedish 1.
+- **Held, 4, left on the parent:** 3 plain-meatball pages whose card says Spaghetti and Meatballs (recipetineats, jessicagavin, smittenkitchen), and bbcgoodfood's general "how to cook cabbage" guide (0.69 vs 0.63). The card overclaims on these.
+
+**Applied (69):** each row was released from the parent with `orphan_master_rows_for_dish(..., url_normalized=)`. That is new: a one-row scope, and it now accepts an already-parsed jsonb `data` instead of silently skipping the row. 11 rows kept their publisher block and 58 became dish-only. No row was deleted. Each move also got a `dish_handoffs` row (method `step5-cleanup:<rule>`) so the child's next refresh offers the page. Rematch #4148: all 69 are now `matched` to the intended child. A re-run of the dry run leaves only the 4 held. Rollback snapshot of each row's `_master`: `logs/dish_parents_step5_rollback_2026-12-14.json`.
+
+**Schwarma:** row 8234 "Beef Shawarma" (kind `harvest`) was the only row in the table on a deleted dish. It was released, and rematch #4149 matched it to **Chicken Shawarma**. There is no Beef Shawarma dish; curator call.
+
+**Follow-ups:**
+- The parents lost winners and backfill at their next refresh: Brussels Sprouts −17, Étouffée Recipes −14, Cobbler −7, Cauliflower −7. The hand-on guard keeps the moved pages from coming back.
+- **Roasted Broccoli is not linked under Broccoli** (caught by the name rule only), a gap in the parent links.
+- The rematch alert email (10 flagged, 8 held) is mostly older chapter disputes (stir-fry, souvlaki, calamari, Kolokithokeftedes, Lamb Wellingtom). Ours flagged only because the child dish sits in a different chapter.
+- Steps 3 (parent search lines) and 4 (hand-on through parent links in `dish_handoff`) are still open.
+
+**UPS (curator, 12-14):** the replacement APC Back-UPS Pro BN1350M2 alarmed with a flashing battery icon; the unit is old. All machines stayed up. Replacement battery: APC cartridge #162 (APCRBC162). Until it's in, runtime in a power cut is likely little or none.
+
 ## Session log — 2026-12-14 — first clean nightly since 12-08, and the first standby restore since the cut-over
 
 The 12-14 01:30 scheduled run (BAILEY) passed every stage. It was the first night with ADAM, MARLEY_SVR and BAILEY on the new UPS.
