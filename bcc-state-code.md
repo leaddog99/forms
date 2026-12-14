@@ -9,6 +9,18 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-14 — first clean nightly since 12-08, and the first standby restore since the cut-over
+
+The 12-14 01:30 scheduled run (BAILEY) passed every stage. It was the first night with ADAM, MARLEY_SVR and BAILEY on the new UPS.
+- **Dump:** 3.02 GB, 86 tables, 1,124,353 rows in 413 s. The restore check matched every table's row count. `bcc_2026-12-14_013002.dump` is on ADAM with `.counts.json` and `.verified`.
+- **Prune** deleted 7 files with 0 failures.
+- **Cloud and mirrors:** cloud sync 0, project mirror 1, recipe-core mirror 0, cloud mirror 0, cloud media/training 0.
+- **Standby sync to MARLEY_SVR, exit 0:** 86 tables (master_recipes 21,435) restored in 193 s, every row count matches the dump, and BCC came back up answering 200. This is the first scheduled standby restore that worked since the Postgres cut-over, which confirms the `&` fix (43c1a4c) under PowerShell 5.1.
+- **The 06:00 BCC Backup Check** returned 0.
+- **Log notices, harmless:** rclone's sftp "no host key validation" (an old one) and a new "can't follow symlink" for `.claude/skills/chrome-extensions` and `modern-web-guidance`. The real files in `.agents/` are mirrored.
+
+The two **To check** items from 12-07/08 and 12-13 (a clean scheduled nightly; the first run with ADAM on the new outlet) are **closed**.
+
 ## Session log — 2026-12-13 — five nightly backups lost to the UPS master switch; outlets moved; manual backup + standby re-sync
 
 **Cause.** ADAM and MARLEY_SVR were plugged into the UPS's master-switched outlets, so they lost power whenever the master device was off. As a result, every scheduled nightly backup from 12-09 to 12-13 (01:30) stopped with "ADAM not reachable." The stages after the dump failed with it: the offsite sync, the mirrors and the standby sync. On 12-13 the standby sync also hit MARLEY_SVR down. A UPS problem earlier on 12-13 also took MARLEY_SVR down; the curator ran diagnostics and it came back at 15:03. The newest backup on ADAM and in Google Drive had been the manual dump from 12-08 12:33 (about 5 days old). The local dump in `pg_snapshots/` was still written each night.
