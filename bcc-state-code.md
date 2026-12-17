@@ -59,6 +59,17 @@ Running state log for the recipe forms project. Append-only style; prune as item
 - **Close but not one family:** Chocolate Cake / Coffee Cake (19 flips: a catalog hole, there's no general Cake), Cinnamon Roll / Dinner Rolls, Chilean Sea Bass / Halibut, Cranberry Jam / Sauce.
 - So detection is a PROPOSAL source for `dish_parents propose/decide`, never an auto-link.
 
+**Sicilian Pizza / Sfincione fixed.** Sicilian Pizza's card had been written as Sfincione ("Sfincione (Sicilian Pizza)… anchovies, onions…"), so the two dish vectors sat 0.365 apart. Its own pages, American sheet-pan squares, sat 0.59–0.70 from it.
+- New description: American thick-crust square sheet-pan pizza. Card rebuilt: Italian-American, pepperoni, sheet pan.
+- Its pages now sit 0.26–0.38 from it. Sicilian Pizza ↔ Sfincione is now 0.745.
+- Sfincione is linked under Pizza.
+- Three sfincione pages filed on Sicilian Pizza (30812/13/17) were released and handed to Sfincione; rematch #4255 matched them to Sfincione.
+- Snapshot: `logs/sicilian_pizza_fix_snapshot_2026-12-17.json`.
+- Pizza blend test now: 84 → 85/86 right homes. Hold-out is still weak (21 → 28/60): Pizza's own card says "ethnicity: Neapolitan", too narrow for a parent.
+- Side effect: Sicilian Pizza is now the loose nearest guess for ~10 unmatched rows (deep-dish and pan pizzas, and also a sloppy joe and a tourtière).
+
+**Step 4 is a prerequisite for parent refreshes.** The refresh's hand-on guard still decides "more specific" by name words, not parent links. A Souvlaki refresh would therefore SEAT pork pages on the parent ("Pork Souvlaki" doesn't hold the words of "Souvlaki (Greece)"). Ragù → Bolognese is the same. **Open curator question:** a refresh candidate that belongs to a child — is it ignored, offered to the child's next refresh (today), placed straight into the child's winners, or saved as a matched library row of the child? Today the extracted page is not saved at all, only queued.
+
 **Alias collisions fixed.** Enchiladas Verdes carried the alias "Enchiladas Suizas", a separate dish (created 12-13), so name-exact sent 18 Suizas pages to Verdes, at 0.66–0.73 from it. The alias was removed and Enchiladas Suizas linked under Enchiladas. A catalog scan found one more: White Chicken Chili had the alias "Chicken Chili", a separate dish; removed. 0 collisions now. A guard against aliases that equal another dish's name/display/alias belongs in update_dish (not built).
 
 **Curator asks, open:** the dish form redesign. An editable parent⇄children relationship with search; every button in a bottom bar, not scattered through the content; a full design makeover.
