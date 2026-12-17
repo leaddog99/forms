@@ -23,6 +23,12 @@ quality recipes, and a doubtful video is left out rather than let in.
 The verdict, the five answers and the reason are stamped on
 the saved row (`_master.video.method_check`) with this method id.
 
+SPOKEN-ONLY (curator 2026-12-17, lane class `transcript`): nothing is written
+under the video, so the INGREDIENTS were composed from the captions too. Same
+five questions under SPOKEN_METHOD_ID; question 1 then asks that every
+ingredient and quantity in the extracted list was actually SAID, and that each
+is used in a step - the list has no creator's text behind it to lean on.
+
 LIMIT (known, curator decision 2026-11-24): the judge reads the CAPTIONS, not
 the video. A number the captions misheard passes the extraction and this check
 alike. The verdicts have not yet been compared with a person watching the
@@ -34,6 +40,7 @@ import json
 from typing import Any, Callable, Optional
 
 METHOD_ID = "video_method_check_v2"
+SPOKEN_METHOD_ID = "video_method_check_v2_spoken"
 MODEL = "claude-opus-4-8"          # judgment, same tier as cook_audit.MODEL
 CHECKS = ("recipe_lesson", "ingredients_used", "cues_present", "complete", "nothing_invented")
 _MAX_TRANSCRIPT_CHARS = 60_000
@@ -97,14 +104,30 @@ _SYSTEM = (
     "defects either. In the reason, say plainly what decided it."
 )
 
+# Spoken-only videos (nothing written under the video): the ingredient list is
+# the extractor's reading of the captions too, so it is checked against them.
+_SPOKEN_SYSTEM = (_SYSTEM
+    .replace("The ingredient list was written "
+             "under the video by its creator. The METHOD was not written: it was composed by another model from "
+             "the video's captions",
+             "NOTHING was written under this video by its creator: the ingredient list AND the method were both "
+             "composed by another model from the video's captions")
+    .replace("1. ingredients_used - Is every ingredient in the WRITTEN list used in some step of the method, and "
+             "where a step states a quantity, does it agree with the written list? Optional garnishes may be "
+             "unused. Fail if a main ingredient never appears in a step or a quantity contradicts the list.",
+             "1. ingredients_used - Was every ingredient in the extracted list, with its quantity, actually SAID "
+             "in the captions, and is each used in some step of the method? Optional garnishes may be unused. "
+             "Fail if a main ingredient or a stated quantity is not in the captions, if the cook never says how "
+             "much of a main ingredient to use, or if a main ingredient never appears in a step."))
 
-def check(recipe: dict, transcript: str, description: str, *,
+
+def check(recipe: dict, transcript: str, description: str, *, spoken_only: bool = False,
           create: Optional[Callable[..., Any]] = None, log: Callable[[str], None] = print) -> dict:
     """-> {verdict: 'pass'|'fail'|'error', reason, checks: {name: {ok, note}}, method, model}.
     'error' = the check could not be run (no captions, the call failed, an
     unreadable reply); the caller decides what that means for the seat.
     `create` is llm.create by default (injected in tests)."""
-    base = {"method": METHOD_ID, "model": MODEL}
+    base = {"method": SPOKEN_METHOD_ID if spoken_only else METHOD_ID, "model": MODEL}
     transcript = (transcript or "").strip()
     if not transcript:
         return {**base, "verdict": "error", "reason": "no captions to check the method against", "checks": {}}
@@ -123,7 +146,8 @@ def check(recipe: dict, transcript: str, description: str, *,
         import llm
         create = llm.create
     try:
-        resp = create(operation="video_method_check", model=MODEL, max_tokens=2500, system=_SYSTEM,
+        resp = create(operation="video_method_check", model=MODEL, max_tokens=2500,
+                      system=_SPOKEN_SYSTEM if spoken_only else _SYSTEM,
                       tools=[_TOOL], tool_choice={"type": "tool", "name": _TOOL["name"]},
                       messages=[{"role": "user", "content": user}])
         data = next((b.input for b in resp.content if getattr(b, "type", None) == "tool_use"), None)

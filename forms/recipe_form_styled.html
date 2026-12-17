@@ -2633,6 +2633,26 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             <span class="score-label">Share of site</span>
             <span class="score-value empty" id="score_traffic_pct">—</span>
           </div>
+          <!-- VIDEO LANE (curator 2026-12-17: "display the scoring info both on the
+               recipe page and on the dish page"). Shown only on a row a dish
+               refresh saved from its video lane (_master.video): the traffic
+               that let it in, its score against its own channel
+               (input/pipeline/video_score.py), and where its recipe was read. -->
+          <div class="score-chip hidden" id="score_video_vpd_chip">
+            <span class="score-label">Views a day</span>
+            <span class="score-value empty" id="score_video_vpd">—</span>
+            <span class="exc-chip-basis" id="score_video_vpd_basis"></span>
+          </div>
+          <div class="score-chip hidden" id="score_video_score_chip">
+            <span class="score-label">Vs its channel</span>
+            <span class="score-value empty" id="score_video_score">—</span>
+            <span class="exc-chip-basis" id="score_video_score_basis"></span>
+          </div>
+          <div class="score-chip hidden" id="score_video_how_chip">
+            <span class="score-label">Video recipe</span>
+            <span class="score-value empty" id="score_video_how">—</span>
+            <span class="exc-chip-basis" id="score_video_how_basis"></span>
+          </div>
           <!-- The dish fields, RAW — no interpretive prose (curator call
                2026-08-29: "no nomenclature assigned"). Three independent facts:
                Dish = the record's own dish (_master.dish, set by a dish run;
@@ -3704,6 +3724,43 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       } catch (e) { /* non-fatal — chips just stay hidden */ }
     }
 
+    // The video lane's figures for a row a dish refresh saved from a video.
+    // Absent stays absent: a video kept before the score existed (2026-12-17)
+    // says so rather than showing a zero. -> true when the chips are shown.
+    function fillVideoChips(recipe) {
+      const v = recipe && recipe._master && recipe._master.video;
+      const ids = ['score_video_vpd_chip', 'score_video_score_chip', 'score_video_how_chip'];
+      ids.forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !v); });
+      if (!v) return false;
+      const put = (id, text, empty) => {
+        const el = document.getElementById(id); if (!el) return;
+        el.textContent = text; el.classList.toggle('empty', !!empty);
+      };
+      const n0 = x => Number(x).toLocaleString(undefined, { maximumFractionDigits: x < 10 ? 1 : 0 });
+      const vpd = v.views_per_day;
+      put('score_video_vpd', typeof vpd === 'number' ? n0(vpd) : '—', typeof vpd !== 'number');
+      const bar = v.bar || {};
+      put('score_video_vpd_basis', typeof bar.value === 'number'
+        ? `bar ${n0(bar.value)}` + (typeof bar.typical === 'number' ? ` · dish's typical ${n0(bar.typical)}` : '') : '', false);
+      const sc = v.score || {};
+      if (typeof sc.value === 'number') {
+        put('score_video_score', `${sc.value.toFixed(1)}×`, false);
+        put('score_video_score_basis', `channel's typical ${n0(sc.channel_typical)} a day` +
+          (sc.channel_typical_n ? ` · ${sc.channel_typical_n} uploads` : ''), false);
+      } else {
+        put('score_video_score', '—', true);
+        put('score_video_score_basis', sc.short ? `a Short (${sc.length_s}s): no comparable channel figure`
+          : v.score ? "its channel could not be measured" : 'kept before videos were scored', false);
+      }
+      const how = { description: 'written under the video', ingredients: 'ingredients written, method spoken',
+                    transcript: 'spoken only' }[v.class] || (v.class || '—');
+      put('score_video_how', how, !v.class);
+      const mc = v.method_check;
+      put('score_video_how_basis', mc ? `method check: ${mc.verdict === 'pass' ? 'passed' : mc.verdict}`
+        : (v.method_from === 'captions' ? 'read from the captions' : 'nothing spoken to check'), false);
+      return true;
+    }
+
     function populateScoringStrip(recipe) {
       const sc = (recipe && recipe._scoring) || {};
       setScoreChip('score_pa', sc.pageAuthority);
@@ -3774,8 +3831,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       _setChip('score_nearest_value', 'score_nearest_basis',
                nearest && nearest.dish, nearest ? _dist(nearest.distance) : '');
 
+      const hasVideo = fillVideoChips(recipe);
       const strip = document.getElementById('scoringStrip');
-      const hasAny = (
+      const hasAny = hasVideo || (
         sc.pageAuthority !== undefined ||
         sc.domainAuthority !== undefined ||
         sc.ouScore !== undefined ||

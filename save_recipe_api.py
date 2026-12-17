@@ -6917,6 +6917,52 @@ def book_dish_html(key: str, request: Request):
 # is a junction row, not a stamp on the recipe). See list_dish_top_recipes for how
 # the ranked list reads the ledger, not a label — and returns awards as a separate
 # band beside it.
+@app.get("/dishes/{name}/videos")
+def list_dish_videos(name: str):
+    """The dish's VIDEO winners (`_master.kind = 'video'`, the refresh's video
+    lane), in seat order, with what let each in and how it scored: views a day
+    against the run's bar, the score against its own channel
+    (input/pipeline/video_score.py), the class and the method check. Added
+    2026-12-17: until then the video winners showed on no admin page."""
+    try:
+        with _db() as conn:
+            existing = dishes_lib.get_dish(conn, name)
+            if existing is None:
+                raise HTTPException(status_code=404, detail="Dish not found")
+            dish = existing["name"]
+            rows = conn.execute(db_lib.sql(
+                "SELECT id, recipe_id, data FROM master_recipes WHERE user_id = 0 "
+                "AND json_extract(data,'$._master.kind') = 'video' "
+                "AND json_extract(data,'$._master.dish') = :dish",
+                "SELECT id, recipe_id, data FROM master_recipes WHERE user_id = 0 "
+                "AND master_kind = 'video' AND dish_key = %(dish)s"),
+                {"dish": dish}).fetchall()
+        out = []
+        for rid, ruuid, dj in rows:
+            d = dj if isinstance(dj, dict) else json.loads(dj)
+            m = d.get("_master") or {}
+            v = m.get("video") or {}
+            src = d.get("_source") or {}
+            out.append({
+                "id": rid, "recipe_id": ruuid, "name": d.get("name"),
+                "url": src.get("originalUrl") or src.get("url") or d.get("url"),
+                "rank": m.get("rank"), "refreshed_at": m.get("refreshed_at"),
+                "channel": v.get("channel"), "channel_id": v.get("channel_id"),
+                "class": v.get("class"), "views_per_day": v.get("views_per_day"),
+                "bar": v.get("bar"), "score": v.get("score"),
+                "method_from": v.get("method_from"), "recipe_from": v.get("recipe_from"),
+                "method_check": ({k: (v.get("method_check") or {}).get(k) for k in ("verdict", "reason", "method")}
+                                 if v.get("method_check") else None),
+            })
+        out.sort(key=lambda r: (r["rank"] is None, int(r["rank"] or 0)))
+        return {"dish": dish, "count": len(out), "videos": out}
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[ERROR] list_dish_videos({name!r}) failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Database error: {e}") from e
+
+
 @app.get("/dishes/{name}/editors-choice")
 def list_dish_editors_choice(name: str):
     """Curator pins for a dish (newest first)."""
@@ -10236,14 +10282,15 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     # one that goes further gets its answers listed and a verdict line.
     # Only the wording of the log changed: the reasons stored on the dish's
     # reject list (out["dropped"], out["notes"]) are what they were.
-    _Q = {1: "Is a recipe written under the video?",
+    _Q = {0: "Is it a full video, not a Short?",
+          1: "Is a recipe written under the video?",
           2: "Is it watched enough?",
           3: "Does the title say it is this dish?",
           4: "Is it new to the library?",
           5: "Could the recipe be read?",
           6: "Does the recipe itself fit the dish?",
           7: "Does the spoken method check out?"}
-    _tally = {"nothing written under it": 0, "too few views": 0, "title is another dish": 0,
+    _tally = {"a Short": 0, "nothing written under it": 0, "too few views": 0, "title is another dish": 0,
               "already in the library": 0,
               "recipe could not be read": 0, "not this dish": 0, "spoken method failed its check": 0}
 
@@ -10257,6 +10304,9 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                 f"({channel or 'channel not stated'}, {_views(vpd)})  {url}")
 
     def _written(cls):
+        if cls == "transcript":
+            # admitted since 2026-12-17 (video_admit_spoken_only)
+            return "nothing is written; the whole recipe is spoken and read from the captions"
         return ("the whole recipe is written" if cls == "description"
                 else "the ingredients are written, the method is spoken")
 
@@ -10320,6 +10370,10 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     _VIDEO_BAR_METHOD = "video_bar_v1"
     _MIN_FIELD = 5
     try:
+        _rank_by_channel = bool(_vcfg.get_setting("video_rank_by_channel", True))
+    except Exception:
+        _rank_by_channel = True
+    try:
         _pct = max(0.0, float(_vcfg.get_setting("video_min_views_pct_of_typical", 50) or 0))
     except Exception:
         _pct = 50.0
@@ -10348,7 +10402,8 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     _linked = len(lane.get("link_pages") or [])
     if lane.get("results"):
         print(f"[REFRESH-DISH] VIDEOS for {canonical_name!r}: {lane.get('results')} found by the searches, "
-              f"{lane.get('read', 0)} read. Up to {seats} are kept, the most watched first. Each video is "
+              f"{lane.get('read', 0)} read. Up to {seats} are kept, "
+              f"{'the strongest against its own channel first' if _rank_by_channel else 'the most watched first'}. Each video is "
               f"asked the same questions in order and stops at the first NO.")
         print(f"[REFRESH-DISH] VIDEOS: to be watched enough for this dish a video needs {_bar_txt}.")
         if _linked:
@@ -10370,6 +10425,26 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                 if _spoken_only else
                 "Video not considered: no recipe is written under the video and it has no captions to read.")
         out["notes"].append({"url": nc.get("url"), "title": nc.get("title") or "", "reason": _why})
+
+    # Question 0 NO: a Short (curator 2026-12-17: "no shorts"). A clip of three
+    # minutes or less teaches too little to be a library recipe, whatever is
+    # written under it. `video_allow_shorts` (default off) brings them back.
+    try:
+        _allow_shorts = bool(_vcfg.get_setting("video_allow_shorts", False))
+    except Exception:
+        _allow_shorts = False
+    if not _allow_shorts:
+        from input.pipeline import video_score as _vss
+        _long = []
+        for a in admitted:
+            _av = a.get("_video") or {}
+            if _vss.is_short(_av.get("length_s")):
+                out["dropped"].append({"url": a["url"], "reason": f"a Short ({_av.get('length_s')}s); Shorts are not used"})
+                _early(0, f"it is a Short ({_av.get('length_s')} seconds); Shorts are not used", "a Short",
+                       a.get("title"), _av.get("channel"), _av.get("views_per_day"), a["url"])
+                continue
+            _long.append(a)
+        admitted = _long
 
     # Question 2 NO: too few views a day.
     if bar > 0:
@@ -10416,13 +10491,54 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     if not admitted:
         _summary(" No video passed questions 1 to 3, so the videos kept last time stay.")
         return out
+    # THE VIDEO SCORE (curator 2026-12-17: "yes build the video score"). Views a
+    # day decided who cleared question 2; the ORDER among those is how each video
+    # does against its own channel's typical video (input/pipeline/video_score.py)
+    # - the video counterpart of OU: traffic selects, the score ranks. One free
+    # read of each channel's Videos tab, cached 30 days. A channel that cannot be
+    # measured leaves its video unscored (absent, not zero): it goes after the
+    # scored ones, most watched first among themselves.
+    try:
+        from input.pipeline import video_score as _vsc
+        _typ_by_ch: dict = {}
+        for a in admitted:
+            _av = a.get("_video") or {}
+            _ch = (_av.get("channel_id") or "").strip()
+            if _ch and _ch not in _typ_by_ch:
+                try:
+                    with _db() as _sc:
+                        _typ_by_ch[_ch] = await asyncio.to_thread(_vsc.channel_typical, _sc, _ch)
+                except Exception as _te:
+                    print(f"[REFRESH-DISH] VIDEOS: channel {_ch} could not be measured "
+                          f"({type(_te).__name__}: {_te})")
+                    _typ_by_ch[_ch] = None
+            _av["score"] = _vsc.score(_av.get("views_per_day"), _typ_by_ch.get(_ch) if _ch else None,
+                                      _av.get("length_s"))
+            a["_video"] = _av
+        if _rank_by_channel:
+            admitted.sort(key=lambda a: ((a["_video"]["score"]["value"] is None),
+                                         -(a["_video"]["score"]["value"] or 0.0),
+                                         -((a["_video"].get("views_per_day")) or 0.0)))
+        print(f"[REFRESH-DISH] VIDEOS: {len(admitted)} passed questions 1 to 3. "
+              + ("They are taken in this order, by how each does against its own channel's typical video:"
+                 if _rank_by_channel else "They are taken most watched first (ranking by channel is off):"))
+        for _i, a in enumerate(admitted, 1):
+            _av = a["_video"]; _sv = _av["score"]
+            _st = (f"{_sv['value']:.1f} x its channel's typical {_sv['channel_typical']:,.0f} a day"
+                   if _sv["value"] is not None else
+                   f"a Short ({_sv.get('length_s')}s): no comparable channel figure" if _sv.get("short") else
+                   "its channel could not be measured" if not _sv.get("channel_typical") else "no score")
+            print(f"      {_i}. {_st}  {_who(a.get('title'), _av.get('channel'), _av.get('views_per_day'), a['url'])}")
+    except Exception as _se:
+        print(f"[REFRESH-DISH] VIDEOS: the channel scores could not be worked out "
+              f"({type(_se).__name__}: {_se}); most watched first, as before.")
     # CAPTIONS REFUSED (2026-11-24: YouTube blocked this machine's caption
     # requests after a day of heavy reading). A video classed `ingredients`
     # HAS a caption track, so if the first one's captions cannot be read the
     # refusal is YouTube's, not the video's. Nothing is retired and nothing is
     # seated in that run: last time's videos stay exactly as they are.
     _first_spoken = next((a for a in admitted
-                          if (a.get("_video") or {}).get("class") == "ingredients"), None)
+                          if (a.get("_video") or {}).get("class") in ("ingredients", "transcript")), None)
     if _first_spoken is not None:
         try:
             from intake import youtube_source as _pys
@@ -10479,7 +10595,8 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
             extract_result = await asyncio.to_thread(
                 extract_recipe_from_url, url, user_id=0, force_refresh=True)
         except Exception as e:
-            _reject(a, trail, 5, f"reading the page failed ({type(e).__name__})", "recipe could not be read",
+            _reject(a, trail, 5, f"reading the page failed ({type(e).__name__}"
+                    + (f": {str(e)[:160]}" if str(e).strip() else "") + ")", "recipe could not be read",
                     f"extract-miss: {type(e).__name__}: {str(e)[:120]}")
             continue
         recipe_dict = (extract_result or {}).get("recipe") or {}
@@ -10504,7 +10621,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         # along - there the extractor took the steps from the captions too, and
         # the method check must see it (Dosa 0xyV0q49WrA, 2026-11-27).
         _ws = _vcap.get("written_steps")
-        _spoken = (_rung == "description+transcript"
+        _spoken = (_rung in ("description+transcript", "transcript")
                    or (_rung == "description" and isinstance(_ws, int) and _ws < 2
                        and bool(_vcap.get("transcript_words"))))
         if _vclass == "ingredients" and _rung not in ("description+transcript", "description"):
@@ -10512,10 +10629,18 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                     "recipe could not be read",
                     f"spoken method not read (the captions gave {_rung or 'nothing'})")
             continue
+        if _vclass == "transcript" and _rung != "transcript":
+            # A spoken-only video must have been read from its captions; any other
+            # rung (a stray link, a comment) is not the recipe it was admitted for.
+            _reject(a, trail, 5, "the spoken recipe could not be read from the captions",
+                    "recipe could not be read",
+                    f"spoken recipe not read (the reader gave {_rung or 'nothing'})")
+            continue
         _n_ing = len(recipe_dict.get("recipeIngredient") or [])
         _n_step = len(recipe_dict.get("recipeInstructions") or [])
         trail.append((5, True, f"\"{(recipe_dict.get('name') or '')[:50]}\", {_n_ing} ingredients, {_n_step} steps, "
-                               + ("method taken from the captions" if _spoken else "method as written")))
+                               + ("the whole recipe taken from the captions" if _rung == "transcript"
+                                  else "method taken from the captions" if _spoken else "method as written")))
         # Right-dish guard, as for a web winner: far from the dish AND never names it.
         _guard_note = ""
         try:
@@ -10554,7 +10679,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                 _winfo = await asyncio.to_thread(_vys.fetch_watch, _vid_id, log=_quiet)
                 _mcheck = await asyncio.to_thread(
                     _vmc.check, recipe_dict, _tr.text if _tr else "",
-                    (_winfo.description if _winfo else "") or "")
+                    (_winfo.description if _winfo else "") or "", spoken_only=(_rung == "transcript"))
             except Exception as _ce:
                 _mcheck = {"verdict": "error", "checks": {},
                            "reason": f"the method check could not be run ({type(_ce).__name__})"}
@@ -10588,6 +10713,9 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         if _spoken:
             # the method is OUR reading of what was said, not the creator's written text
             payload["_master"]["video"]["method_from"] = "captions"
+        if _rung == "transcript":
+            # ...and for a spoken-only video, the ingredients are too
+            payload["_master"]["video"]["recipe_from"] = "captions"
         if _mcheck:
             # value + method id + the four answers, on the row
             payload["_master"]["video"]["method_check"] = _mcheck
@@ -10607,7 +10735,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         out["saved"].append(url)
         _block(a, trail, f"ACCEPTED: kept as video {out['seated']} of {seats}")
     _summary(f" {_not_needed} more passed questions 1 to 3 but were not examined: the {seats} places were "
-             f"already filled by more-watched videos." if _not_needed else "")
+             f"already filled by {'higher-ranked' if _rank_by_channel else 'more-watched'} videos." if _not_needed else "")
     return out
 
 
@@ -10966,6 +11094,11 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
 
     now_iso = datetime.now(timezone.utc).isoformat()
     saved_count = 0
+    # Saved pages whose dish label STAYS with another dish (label_holder below):
+    # this run's winners and refreshed, but not filed under this dish. Counted
+    # apart so the summary does not claim them (Kebabs 2026-12-17: "15 of 15
+    # saved" with 13 under Kebabs; one stayed with Kofta, one with Lamb Kabobs).
+    label_elsewhere: list[dict] = []
     # Unified rejects list: every URL that *made it past the batch's
     # front-end pipeline* but then failed extract / save / save-gate.
     # Each entry preserves the original DA/PA/OU/title from the
@@ -11316,6 +11449,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             if exc:
                 master_block["exceptionalism"] = exc
             payload["_master"] = master_block
+            _stays_with = None
             # A recipe ANOTHER dish already holds moves here only if this dish is
             # its nearer neighbour (dish_match.label_holder - the suggested-dish
             # judgment). When the other dish keeps it, its _master block is left
@@ -11339,6 +11473,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                             likely_dish=((recipe_dict.get("_identity") or {}).get("likelyDish") or ""))
                         if _who["holder"] == _prior["dish"]:
                             payload["_master"] = _prior
+                            _stays_with = _prior["dish"]
                             print(f"[REFRESH-DISH] LABEL STAYS with {_prior['dish']!r} "
                                   f"({_who['method']}: {_prior['dish']}={_who['current']} vs "
                                   f"{canonical_name}={_who['challenger']})  {url}")
@@ -11380,6 +11515,8 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                 await asyncio.to_thread(_save_recipe_core, payload)
                 saved_count += 1
                 saved_urls.append(url)
+                if _stays_with:
+                    label_elsewhere.append({"url": url, "dish": _stays_with})
                 # The seat held when this extraction started is now consumed; a
                 # failure anywhere above gave it back (the `finally` below).
                 _won = True
@@ -11395,7 +11532,8 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                           f"{'; no authority figures, taken in search-result order' if entry.get('_authority_absent') else ''}")
                 else:
                     print(f"[REFRESH-DISH] SAVED {saved_count} of {target}: "
-                          f"{(recipe_dict.get('name') or '')[:60]!r}  {url}")
+                          f"{(recipe_dict.get('name') or '')[:60]!r}  {url}"
+                          + (f"  - stays filed under {_stays_with!r}" if _stays_with else ""))
                 if isinstance(entry.get("ou"), (int, float)):
                     last_saved_ou = float(entry["ou"])   # lowest saved = the real cut bar
                 if (entry.get("rank") or 0) > target:
@@ -11495,6 +11633,10 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     _drop_summary = "; ".join(f"{v} - {k}" for k, v in _by_reason.items()) or "none"
     print(f"[REFRESH-DISH] RESULT for {canonical_name!r}: {saved_count} of {target} web recipes saved"
           + (f" ({backfilled} of them taken from the reserve)" if backfilled else "")
+          + (f"; {saved_count - len(label_elsewhere)} filed under {canonical_name!r}, "
+             f"{len(label_elsewhere)} stay filed under the dish that already held them ("
+             + ", ".join(f"{k} {v}" for k, v in Counter(x['dish'] for x in label_elsewhere).items())
+             + ")" if label_elsewhere else "")
           + f". Chosen or considered but not saved: {_drop_summary}. (The dish page lists them under Rejects.)")
 
     # Bar-to-beat for "would have qualified": the OU of the LOWEST WINNER WE
@@ -11509,7 +11651,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     dish_status = "success" if saved_count > 0 else "error:no_saves"
     with _db() as conn:
         dishes_lib.record_run_result(
-            conn, canonical_name, status=dish_status, count=saved_count,
+            conn, canonical_name, status=dish_status, count=saved_count - len(label_elsewhere),
             log_filename=log_filename,
             ou_fit=batch_result.get("ou_fit"),
             rejects=rejects,
@@ -11547,13 +11689,15 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             print(f"[REFRESH-DISH] dish story fill failed (non-fatal): {type(e).__name__}: {e}")
 
     print(f"[REFRESH-DISH] {canonical_name!r} done: "
-          f"saved={saved_count} rejects={len(rejects)} "
+          f"saved={saved_count} filed_here={saved_count - len(label_elsewhere)} rejects={len(rejects)} "
           f"bottom_ou={bottom_ou}")
 
     return {
         "dish": canonical_name,
         "deleted_prior_rows": deleted,
         "saved_count": saved_count,
+        "filed_here_count": saved_count - len(label_elsewhere),
+        "label_elsewhere": label_elsewhere,
         "rejects": rejects,
         "bottom_ou": bottom_ou,
         "ou_fit": batch_result.get("ou_fit"),

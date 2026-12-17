@@ -628,6 +628,12 @@
         </section>
 
         <section class="ed-block">
+          <h3 class="ed-block-label">Videos kept <span class="ed-count" id="vidcount"></span>
+            <button type="button" class="info-dot" data-info-title="Videos kept" data-info="The dish&#39;s video winners, from the refresh&#39;s video lane. They never take a web place.<br><br><b>Views a day</b> decide who gets in: a video needs at least the run&#39;s <i>bar</i> (half the dish&#39;s typical video, never under the fixed minimum).<br><b>Vs its channel</b> decides the order among those that get in: the video&#39;s views a day divided by its own channel&#39;s typical video (the median of the channel&#39;s recent uploads). 3.0&times; = three times what that channel usually gets, so a small cook&#39;s best video can beat a big channel&#39;s ordinary one.<br><b>Recipe</b> says where the recipe was read: written under the video, ingredients written with the method spoken, or spoken only. Anything spoken has passed the method check.">i</button></h3>
+          <ol class="ed-t10" id="vidlist"><li class="ed-empty-fit">Loading…</li></ol>
+        </section>
+
+        <section class="ed-block">
           <details class="ed-accordion" id="ecAcc">
             <summary>Editor's Choice <span class="ed-pill" id="ecCount" style="margin-left:6px"></span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">Hand this dish an award — outside the ranking, survives every Refresh.<button type="button" class="info-dot" data-info-title="Editor&#39;s Choice" data-info="The recipe is ingested immediately and shown as an award above the ranked list — it does <b>not</b> compete: no minimum-score gate, never ranked against the algorithmic winners, and it survives every Refresh. Its PA/DA/OU are still shown, marked <i>not ranked</i>, so the award is measured but not judged. An award is a membership, so the same recipe can be awarded for several dishes.">i</button></p>
@@ -766,6 +772,7 @@
       loadRejects(d.name);
       loadCandidates(d.name);
       loadEditorsChoice(d.name);
+      loadVideos(d.name);
       loadScores(d.name);
       // Lazy: signals fetch only when the accordion first opens — the JSON is
       // 25 terms x example lines and most visits never look.
@@ -818,6 +825,43 @@
         const btn = e.target.closest('[data-unpin]'); if (!btn) return;
         removePin(d.name, btn.getAttribute('data-unpin'));
       });
+    }
+
+    // The dish's video winners (GET /dishes/{name}/videos, 2026-12-17): until
+    // then they were saved but shown on no admin page.
+    async function loadVideos(name){
+      const wrap = $('#vidlist'); if (!wrap) return;
+      try {
+        const r = await fetch(`/dishes/${encodeURIComponent(name)}/videos`);
+        if (!r.ok){ wrap.innerHTML = `<li class="ed-empty-fit">Couldn’t load the videos (HTTP ${r.status}).</li>`; return; }
+        const d = await r.json();
+        if (selected !== name) return;
+        const cnt = $('#vidcount'); if (cnt) cnt.textContent = d.count || '';
+        if (!d.count){ wrap.innerHTML = '<li class="ed-empty-fit">No video kept. The Run section says what the last refresh found.</li>'; return; }
+        const n0 = x => Number(x).toLocaleString(undefined, { maximumFractionDigits: x < 10 ? 1 : 0 });
+        const how = { description: 'written under the video', ingredients: 'ingredients written, method spoken',
+                      transcript: 'spoken only' };
+        wrap.innerHTML = d.videos.map(v => {
+          const sc = v.score || {};
+          const scored = typeof sc.value === 'number';
+          const mc = v.method_check;
+          const sub = [v.channel || 'channel not stated', how[v.class] || v.class || '',
+                       mc ? `method check ${mc.verdict === 'pass' ? 'passed' : escapeHtml(mc.verdict || '')}` : '',
+                       scored ? `channel's typical ${n0(sc.channel_typical)} a day` + (sc.channel_typical_n ? ` over ${sc.channel_typical_n} uploads` : '')
+                              : (sc.short ? `a Short (${sc.length_s}s): no comparable channel figure` : v.score ? 'its channel could not be measured' : 'kept before videos were scored')]
+                      .filter(Boolean).map(escapeHtml).join(' · ');
+          return `<li class="ed-t10-row">
+            <span class="ed-t10-main">
+              <span class="ed-t10-name"><a href="${escapeHtml(v.url || '#')}" target="_blank" rel="noopener">${escapeHtml(v.name || v.url || 'video')}</a></span>
+              <span class="ed-t10-sub">${sub}</span>
+            </span>
+            <span class="ed-t10-stats">
+              <span class="ed-t10-stat score" title="views a day divided by its channel's typical video"><span class="v">${scored ? sc.value.toFixed(1) + '×' : '—'}</span><span class="l">vs channel</span></span>
+              <span class="ed-t10-stat pct" title="views a day${v.bar && typeof v.bar.value === 'number' ? '; the bar was ' + n0(v.bar.value) : ''}"><span class="v">${typeof v.views_per_day === 'number' ? n0(v.views_per_day) : '—'}</span><span class="l">a day</span></span>
+            </span>
+          </li>`;
+        }).join('');
+      } catch (e){ wrap.innerHTML = `<li class="ed-empty-fit">${escapeHtml(String(e.message || e))}</li>`; }
     }
 
     // Candidate ledger for the last run (docs/ai-editor-mediation.md). The Rejects
@@ -1565,14 +1609,21 @@
           </tbody></table>
           <p class="ed-notes-help" style="margin:10px 0 0">${escapeHtml(facts)}</p>
           ${f.video ? (() => {
-            // Video results: read and counted, not seated (video lane, step 3).
+            // Video results: what was read (fetch summary) and what was KEPT (the
+            // job's own video_lane result: seated of seats). The old line here said
+            // "videos are not seated yet", false since the video seats shipped 11-24.
             const c = f.video.classes || {};
+            let vl = last.result; try { if (typeof vl === 'string') vl = JSON.parse(vl); } catch { vl = null; }
+            vl = (vl && vl.video_lane) || null;
+            const keptLine = vl && vl.seats != null
+              ? `Kept ${vl.seated ?? (vl.saved || []).length} of ${vl.seats} video seat${vl.seats === 1 ? '' : 's'}; they are listed under Videos kept in Results.`
+              : 'This run did not report how many videos it kept.';
             const bits = [[c.description, 'with the recipe written under the video'], [c.ingredients, 'with the ingredients written and the method spoken'],
                           [c.link, 'pointing to a written recipe elsewhere'], [c.transcript, 'spoken only'],
                           [c.none, 'with nothing to read'], [c.unreadable, 'that could not be read']]
               .filter(b => b[0]).map(b => `${b[0]} ${b[1]}`).join(' · ');
             return `<h4 style="margin:18px 0 0;font-size:.85em">Videos in the search results</h4>
-              <p class="ed-notes-help" style="margin:6px 0 0">${f.video.results} read: ${escapeHtml(bits)}. Counted only — videos are not seated yet.</p>`;
+              <p class="ed-notes-help" style="margin:6px 0 0">${f.video.results} read: ${escapeHtml(bits)}. ${escapeHtml(keptLine)}</p>`;
           })() : ''}
           ${lost.length ? `<h4 style="margin:18px 0 0;font-size:.85em">Could not be reached</h4>
           <ul class="d-lost">${lost.map(h => `<li><span class="h">${escapeHtml(h.host)}</span>

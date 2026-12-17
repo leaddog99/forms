@@ -394,8 +394,13 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
     try:
         from input.pipeline.system_config import get_setting as _gs
         cap = int(_gs("video_lane_read_max", 40) or 0)
+        # SPOKEN-ONLY (curator 2026-12-17): nothing written, captions exist - the
+        # whole recipe is read from the captions at the seat and must pass the
+        # method check there. Off = the 2026-11-24 rule (not considered).
+        spoken_only = bool(_gs("video_admit_spoken_only", True))
     except Exception:
-        cap = 40
+        cap, spoken_only = 40, True
+    admit = _VIDEO_ADMITTED | ({"transcript"} if spoken_only else frozenset())
     videos = [e for e in entries if (e.get("domain") or "").lower() in _VIDEO_HOSTS]
     out = {"results": len(videos), "read": 0, "classes": {}, "links": [], "admitted": [],
            "link_pages": [], "not_considered": []}
@@ -421,14 +426,15 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
         cls = res.watch_class
         vpd = _ys.views_per_day(res.views, res.published)
         e["_video"] = {"class": cls, "channel": res.channel, "channel_id": res.channel_id,
-                       "views": res.views, "published": res.published, "views_per_day": vpd}
+                       "views": res.views, "published": res.published, "views_per_day": vpd,
+                       "length_s": res.length_s or None}
         notes = {"rank": e.get("google_rank"), "lines": e.get("_lines") or [],
                  "channel": res.channel or None, "channel_id": res.channel_id or None,
                  "views": res.views, "published": res.published or None,
                  "views_per_day": vpd,
                  "views_per_day_method": _ys.VIEWS_PER_DAY_METHOD if vpd is not None else None,
                  "link": res.links[0] if (cls == "link" and res.links) else None}
-        _acq.record_video(url, cls, admitted=(cls in _VIDEO_ADMITTED), ms=t.ms,
+        _acq.record_video(url, cls, admitted=(cls in admit), ms=t.ms,
                           notes=_json.dumps({k: v for k, v in notes.items() if v not in (None, [], "")},
                                             ensure_ascii=False))
         out["read"] += 1
@@ -444,7 +450,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                 "_lines": e.get("_lines") or [], "_queries": e.get("_queries") or [],
                 "video": _ys.canonical_url(res.video_id) if getattr(res, "video_id", "") else url,
                 "channel": res.channel or None, "views_per_day": vpd})
-        if cls in _VIDEO_ADMITTED:
+        if cls in admit:
             # ADMITTED to the video lane (step 4, 2026-11-24): `description`
             # carries a whole written recipe; `ingredients` carries the written
             # ingredient list and a spoken method, which the seat reads from
@@ -459,7 +465,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                 "google_rank": e.get("google_rank"),
                 "_lines": e.get("_lines") or [], "_queries": e.get("_queries") or [],
                 "_video": dict(e["_video"], method=_ys.VIEWS_PER_DAY_METHOD if vpd is not None else None)})
-        if cls in ("transcript", "none"):
+        if cls in ("transcript", "none") and cls not in admit:
             # NOT CONSIDERED (curator decision 2026-11-24: no transcript-only
             # class). Nothing is written under the video, so there is no
             # ingredient list to anchor a recipe on. Carried back so the dish's

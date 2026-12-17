@@ -468,10 +468,50 @@ SYSTEM_DEFAULTS: list[dict] = [
         "label": "Video seats per dish",
         "description": "After a dish refresh has saved its web winners, up to this many videos "
                        "that carry a recipe are extracted and saved as video recipes for the "
-                       "dish, most views per day first. Two kinds qualify: the whole recipe is "
-                       "written under the video, or the ingredient list is written and the method "
-                       "is spoken (read from the captions). They never take a web seat. Each "
-                       "costs one extraction, like a web page. 0 = keep none.",
+                       "dish, the strongest against its own channel first (see 'Video ranking'). "
+                       "Three kinds qualify: the whole recipe is written under the video; the "
+                       "ingredient list is written and the method is spoken; or, when 'Spoken-only "
+                       "videos' is on, nothing is written and the whole recipe is read from the "
+                       "captions. Anything spoken must pass the method check. They never take a "
+                       "web seat. Each costs one extraction, like a web page. 0 = keep none.",
+    },
+    {
+        "key": "video_admit_spoken_only",
+        "value": True,
+        "type": "bool",
+        "category": "Limits",
+        "label": "Spoken-only videos",
+        "description": "On (curator 2026-12-17): a video with nothing written under it but with "
+                       "captions can take a video seat. Its whole recipe, ingredients and method, "
+                       "is read from what the cook says, and it must pass the method check like "
+                       "any spoken method. Off: such videos are not considered (the rule from "
+                       "2026-11-24 to 2026-12-17).",
+    },
+    {
+        "key": "video_allow_shorts",
+        "value": False,
+        "type": "bool",
+        "category": "Limits",
+        "label": "Shorts in the video lane",
+        "description": "Off (curator 2026-12-17: \"no shorts\"): a video of three minutes or less "
+                       "takes no video seat, whatever is written under it - a clip that short "
+                       "teaches too little to be a library recipe. On: Shorts are judged like any "
+                       "other video (they cannot be scored against their channel, so they rank "
+                       "after the scored ones).",
+    },
+    {
+        "key": "video_rank_by_channel",
+        "value": True,
+        "type": "bool",
+        "category": "Limits",
+        "label": "Video ranking: against the video's own channel",
+        "description": "On (curator 2026-12-17): the videos that clear the views bar are taken in "
+                       "order of how each does against its own channel's typical video (its views "
+                       "per day divided by the median views per day of the channel's recent "
+                       "uploads, read free from the channel's Videos tab and kept for 30 days). "
+                       "3.0 = three times what that channel usually gets. A video whose channel "
+                       "cannot be measured goes after the measured ones. Off: most views per day "
+                       "first, as before. Views per day still decide who clears the bar.",
     },
     {
         "key": "video_min_views_per_day",

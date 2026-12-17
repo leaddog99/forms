@@ -9,6 +9,38 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-17 (afternoon) — four family refreshes; video score; spoken-only videos; no Shorts
+
+**Four refreshes** (curator asked; CLI, BAILEY):
+- Kofta: 15/15 web pages and 3 videos.
+- Kebabs: 15 "saved", but only 13 are filed under Kebabs. #7 Mediterranean Dish kofta kebab stayed with Kofta, whose run was going at the same moment. #9 Serious Eats Adana stayed with Lamb Kabobs. Both are correct (label_holder); the count was wrong (fixed below).
+- Souvlaki (Greece): only 8/15. 22 pages were handed on to its children (15 Chicken, 4 Pork, 3 Lamb Souvlaki) and 8 of them were kept in the library as members (option 4 working). Most "souvlaki" pages on the web are chicken, so the general dish ran out of general pages; step 3, the parent's own search lines, is the remedy.
+- Pork Souvlaki: 15/15, cut-off OU -3.6, then -6.4 on the re-run (weak tail).
+
+**Reporting fixes:**
+- Refresh RESULT line, end line, job result and dishes.last_run_count now count pages whose label STAYS with another dish separately (`label_elsewhere`, `filed_here_count`).
+- The dish page Run section said "videos are not seated yet", false since 11-24. It now reads the job's video_lane seated/seats. The curator read it as "kept none".
+
+**Video score** (curator: "build the video score"). New `input/pipeline/video_score.py`:
+- channel_typical_v1 = median views/day of the channel's recent uploads 14+ days old. Read free from the channel's Videos tab (lockupViewModel; "20K", "2w ago" read as the middle of the range) and cached 30 days in `channel_view_baselines` (value, n, method, sample). Too few uploads = absent.
+- video_outperformance_v1 = the video's views/day ÷ its channel's typical. Traffic still SELECTS (question-2 bar); the score RANKS the survivors (two-stage rule).
+- Setting `video_rank_by_channel` (on). Saved on `_master.video.score` with its inputs.
+- Backfill (`python -m input.pipeline.video_score backfill`, blank-only): 414 of 530 video winners scored. Median 0.52×, p90 12×; the max 2,359× is genuine (a tiny channel's viral eggplant video). Shorts are unscored (the Videos tab lists long-form only, the Shorts tab gives no dates; a 17-second gyro Short had scored 1,812×).
+
+**Spoken-only videos** (curator: "allow spoken-only videos"):
+- Setting `video_admit_spoken_only` (on): lane class `transcript` is admitted.
+- The seat requires rung `transcript` and runs the method check with a spoken-only prompt (`video_method_check_v2_spoken`: every ingredient AND quantity must have been SAID). The row gets `recipe_from: captions`.
+- Test: Pork Souvlaki refresh #4260 seated 2 spoken-only videos (Kefi and Kreas; Akis Petretzikis), both passing the check. The top-scored video (73.6×) had no readable captions and was rejected at question 5; the log now gives that reason.
+
+**No Shorts** (curator): setting `video_allow_shorts` (off). A video of 180 s or less is rejected at a new question 0. The 98 Short winners already saved were NOT deleted; each dish's next refresh replaces its videos (only when that run admits at least one).
+
+**Display** (curator: "display the scoring info on the recipe page and the dish page"):
+- Dish page Results: new "Videos kept" list (`GET /dishes/{name}/videos`); video winners had shown on no admin page.
+- Recipe page scoring strip: Views a day / Vs its channel / Video recipe chips, shown only on video-lane rows.
+- NEEDS a BCC restart on BAILEY.
+
+**Style guide** (curator: "we should have a style guide in one of the apps"): it is f2n's Claude Design canvas Foundations boards (memory reference_style_guide). The dish form redesign builds against it: next, not started.
+
 ## Session log — 2026-12-17 — why the lamb souvlaki "moved"; souvlaki, kofta and kebab families; matching-rule proposal
 
 **The lamb souvlaki case.** Row 7956 (Marinated Greek Lamb Souvlaki) was never moved. Every rematch since 11-30 proposed Souvlaki (Greece) → Chicken Souvlaki, and the chapter guard held it each night (Meat → Poultry), which put it in the alert email. The cause was the catalog plus the rule:
