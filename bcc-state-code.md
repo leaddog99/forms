@@ -9,6 +9,26 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-17 — why the lamb souvlaki "moved"; souvlaki, kofta and kebab families; matching-rule proposal
+
+**The lamb souvlaki case.** Row 7956 (Marinated Greek Lamb Souvlaki) was never moved. Every rematch since 11-30 proposed Souvlaki (Greece) → Chicken Souvlaki, and the chapter guard held it each night (Meat → Poultry), which put it in the alert email. The cause was the catalog plus the rule:
+- "Souvlaki (Greece)" was really Pork Souvlaki: display name, card and aliases were all pork. There was no general souvlaki dish.
+- The lamb page sat 0.577 from Chicken and 0.598 from Pork, both under the 0.6 bar, so it took the nearer one. True members sit 0.2–0.3 away. It has been under Lamb Souvlaki (created 12-16) since then, at 0.245.
+- The same coin flip across the library: 3,865 distance-only matches. 180 are far (>0.45) from a dish that has a parent. 58 are far AND within 0.05 of the runner-up (Strawberry Cobbler → Peach, Vegetarian Chili → Chicken Chili, Chicken and Broccoli Stir Fry → Beef and Broccoli).
+- **Proposed rules, NOT built (the curator agreed the direction):**
+  1. A far match to a child goes to its parent.
+  2. A likelyDish that contains a parent's name falls back to that parent.
+  3. A far near-tie with no parent gets no dish and is flagged.
+  4. The rematch moves a confident match only by at least move_margin.
+  5. A page whose title lists several proteins doesn't get a single-protein likelyDish via name-exact. This came from "Oven Kabobs (Beef, Chicken, Shrimp or Veggie!)", #30010, which name-exact keeps on Chicken Kabobs.
+  - Dry run first.
+
+**Souvlaki family** (curator). "Souvlaki (Greece)" is now the parent: display name Souvlaki, family card, aliases Souvlakia / Greek Souvlaki / Souvlaki Skewers, manual refresh, search lines Souvlaki / Souvlaki Recipe / Greek Souvlaki Skewers. New child **Pork Souvlaki** took the old pork card, aliases and search lines (TTL 180). Children: Pork, Chicken, Lamb, Xifias. The old parent row is in `logs/souvlaki_parent_snapshot_2026-12-17.json`. The pork dry run moved 13 of the parent's 15 winners (each labelled Pork Souvlaki, 0.20–0.44 from Pork vs 0.59–0.67 from the parent). "Souvlaki" and "Souvlaki-Inspired Pork Skewers" stay on the parent (0.37/0.41). Rollback: `logs/pork_souvlaki_move_rollback_2026-12-17.json`. Rematch #4254 put all 13 plus the loose #1868 under Pork Souvlaki. #21096 "Souvlakia – Greek Style Meat on Skewers" went Lamb Souvlaki → the parent, by the alias Souvlakia.
+
+**Kofta** (new; manual refresh), with Greek Kebab (kebapia) under it. **Kebabs** (new parent; manual refresh; aliases Kabobs/Kebab/Kabob/Shish Kebab/Shish Kabob/Skewers), with Lamb Kabobs and Chicken Kabobs under it. #30010 got a dish_handoffs row to Kebabs. Rematch nearest-guesses now point at the new dishes: Kofta is the loose guess for a chicken tagine, a lamb tikka masala and a keema curry (the nearest rung, unconfident). Kebabs took Koobideh, Joojeh, and the Turkish chicken shish kebab. **None of the four new dishes has been refreshed** (no paid search run yet). Kebabs' card says cuisine Middle Eastern; it's meant as an international catch-all.
+
+**Curator asks, open:** the dish form redesign. An editable parent⇄children relationship with search; every button in a bottom bar, not scattered through the content; a full design makeover.
+
 ## Session log — 2026-12-14 — dish parents step 5: 69 misplaced winners released to their child dishes
 
 **Dry run** over all 12,217 top winners. A winner was flagged when its own `_identity.likelyDish` names a more specific dish: by the refresh's name rule (`dish_handoff.better_home`), by the parent links, or by both. 73 were flagged (66 by both rules, 6 by name only, 1 by parent link only).
