@@ -41,6 +41,24 @@ Running state log for the recipe forms project. Append-only style; prune as item
 - An extra "a child wins when the page is within T" rule added nothing (T 0.40) or hurt slightly (0.45/0.50); dropped.
 - NOT adopted yet; the curator reviews before the other families.
 
+**Blend test, 10 more families** (labelled pages; right homes today → blend; hold-out → parent today → blend):
+- Pasta 264 → 264, hold-out 36 → 160/264.
+- Eggplant 78 → 78, 38 → 77/78.
+- Stir Fry 70 → 70, 34 → 62/70.
+- Zucchini 34 → 34, 22 → 39/40.
+- Cauliflower 54 → 54, 36 → 55/55.
+- Pancakes 81 → 81, 25 → 28/28.
+- Muffins 52 → 52, 45 → 47/47.
+- Chili 74 → 79, 35 → 38/38.
+- **Pizza 70 → 62:** the 10 Sicilian Pizza-labelled pages sit 0.59–0.67 from Sicilian Pizza. Its card doesn't fit its pages, and it is a near-twin of Sfincione.
+- **Cabbage 38 → 34:** sautéed cabbage ×2, bbcgoodfood's guide and a vegetarian stuffed cabbage go to the parent, all far from their labelled child.
+
+**Family detection prototype** (read-only, the curator's question "shouldn't we detect the need for a parent?"). It looks for dish pairs within 0.60 of each other that are not in one family and that share a name word or have coin-flip recipes (top two candidates both >0.45 and within 0.05). Result: 56 close pairs, 43 clusters, ranked by coin flips.
+- **Need a parent:** Chicken Thighs Bone-In/Boneless (30 flips), Pork Shoulder/Pulled Pork (13), Banana/Chocolate/Coconut Cream Pie + Cream Pie (4), Marinara/Pizza/Tomato Sauce (5), Beef/Chicken Stock, Buffalo/Chicken Wings, Cottage/Shepherds Pie, Manhattan/New England Clam Chowder.
+- **Duplicates or twins:** Matzo Ball Soup / Matzoh Ball Soup (merge); Sfincione / Sicilian Pizza.
+- **Close but not one family:** Chocolate Cake / Coffee Cake (19 flips: a catalog hole, there's no general Cake), Cinnamon Roll / Dinner Rolls, Chilean Sea Bass / Halibut, Cranberry Jam / Sauce.
+- So detection is a PROPOSAL source for `dish_parents propose/decide`, never an auto-link.
+
 **Alias collisions fixed.** Enchiladas Verdes carried the alias "Enchiladas Suizas", a separate dish (created 12-13), so name-exact sent 18 Suizas pages to Verdes, at 0.66–0.73 from it. The alias was removed and Enchiladas Suizas linked under Enchiladas. A catalog scan found one more: White Chicken Chili had the alias "Chicken Chili", a separate dish; removed. 0 collisions now. A guard against aliases that equal another dish's name/display/alias belongs in update_dish (not built).
 
 **Curator asks, open:** the dish form redesign. An editable parent⇄children relationship with search; every button in a bottom bar, not scattered through the content; a full design makeover.
