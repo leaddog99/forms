@@ -60,6 +60,18 @@ Running state log for the recipe forms project. Append-only style; prune as item
   - Rewrite, Measure, Propose and Draft sit beside their headings.
 - Checked in headless Chromium at 1280 and 390 wide, with writes blocked: every state is correct and there are no page errors.
 
+**Family panel reworked** (curator: "why do i need a separate put under another parent instead of just editing the parent in place... and what does children mean"):
+- "Parent dish" is ONE search box holding the current parent. Pick another dish, press Enter or leave the box to move it; it saves at once. The × clears it. "Open <parent>" link under it.
+- "Children" is now "More specific dishes", with Remove on each and a search box to add one. The info dot explains both.
+- Each change sends one request (Enter and the change event had sent two). Guard messages use display names. An emptied parent box never unlinks.
+
+**OPEN, for tomorrow:**
+1. The live click-through of Save / Refresh / Delete is NOT done. "Bar Test Dish" was created by the curator from their own tab (it works; Create takes ~1 minute because it writes the description and profile first) and still EXISTS: finish the test on it, then Delete it.
+   - Chrome: admin pages are on https://recipes.tbotb.com/forms/... (bestcooksclub.com 404s all admin pages by host_gate). The Claude Chrome tab group was a separate window that was never signed in. The curator signed in in their own tab.
+2. BUG, all admin pages: library-shell.js `_sessionLapsed()` removes `app:master_token` on ANY 401. localStorage is shared by every tab of the site, so one stale signed-out tab signs out the others. Fix: drop only on a 401 for /auth/me, or re-check /auth/me before wiping.
+3. Create gives no sign of its ~1 minute wait beyond "Creating…"; say what it is doing.
+4. My javascript_tool checks of /auth/me run outside the page's patched fetch (no sign-in headers), so "anonymous" there proves nothing; read the server log (uvicorn_stdout.log) instead.
+
 ## Session log — 2026-12-17 — why the lamb souvlaki "moved"; souvlaki, kofta and kebab families; matching-rule proposal
 
 **The lamb souvlaki case.** Row 7956 (Marinated Greek Lamb Souvlaki) was never moved. Every rematch since 11-30 proposed Souvlaki (Greece) → Chicken Souvlaki, and the chapter guard held it each night (Meat → Poultry), which put it in the alert email. The cause was the catalog plus the rule:

@@ -86,6 +86,7 @@
     .d-fam-sub{ font-size:.8rem; color:var(--muted); }
     .d-fam-none{ margin:0; padding:12px 0; color:var(--muted); font-size:.9rem; border-top:1px solid var(--line); }
     .d-fam-pick{ display:flex; gap:8px; }
+    .d-fam-x{ min-width:40px; font-size:1.2rem; padding:0 10px; }
     .d-fam-pick input{ flex:1 1 auto; min-width:0; min-height:40px; padding:0 12px; border:1px solid var(--line);
       border-radius:10px; font:inherit; font-size:1rem; background:var(--card); color:var(--ink); }
     .ed-btn.sm{ min-height:40px; padding:4px 14px; border-radius:10px; font-size:.88rem; }
@@ -648,8 +649,9 @@
     }
     // Why `child` may not go under `parent`, or '' when it may (the server checks again).
     function famBlocked(child, parent){
+      const lab = (n) => { const x = famDish(n); return x ? famLabel(x) : n; };
       if (_lc(child) === _lc(parent)) return 'a dish cannot be its own parent';
-      if (famDescendants(child).has(_lc(parent))) return `${parent} is already under ${child}, so that would be a loop`;
+      if (famDescendants(child).has(_lc(parent))) return `${lab(parent)} is already under ${lab(child)}, so that would be a loop`;
       const depth = famAncestors(parent).length + 1 + famHeight(child) + 1;
       if (depth > FAM_MAX_DEPTH) return `the family would be ${depth} levels deep (at most ${FAM_MAX_DEPTH})`;
       return '';
@@ -677,37 +679,37 @@
     function renderFamily(d){
       const box = $('#famBlock'); if (!box) return;
       const parent = famDish(d.parent), kids = famChildren(d.name);
+      // Curator 2026-12-17: edit the parent IN PLACE (one box, not a separate
+      // "move under another parent" picker), and say "more specific dishes"
+      // rather than "children".
+      const kidWord = `${kids.length} more specific dish${kids.length === 1 ? '' : 'es'}`;
       box.innerHTML = `
         <h3 class="ed-block-label" id="famTitle">Family
-          <button type="button" class="info-dot" data-info-title="Family" data-info="A <b>parent</b> is the general dish (Souvlaki); its <b>children</b> are the specific ones (Pork Souvlaki, Chicken Souvlaki).<br><br>When a parent&#39;s refresh finds a page that names one of its children, the page is handed on to the child instead of being kept as the parent&#39;s winner.<br><br>Links save the moment you make them; they are not part of Save. A family is at most ${FAM_MAX_DEPTH} levels deep, and a dish cannot sit under its own child.">i</button></h3>
+          <button type="button" class="info-dot" data-info-title="Family" data-info="Dishes can sit in a family: a general dish with more specific dishes under it, such as <b>Souvlaki</b> with Pork Souvlaki and Chicken Souvlaki.<br><br><b>Parent dish</b> is the general dish this one is a kind of. Type over it to move this dish; the × makes it the top of its own family.<br><br><b>More specific dishes</b> are the kinds of this dish. When this dish&#39;s refresh finds a page about one of them, the page goes to that dish instead.<br><br>Changes here save the moment you make them; they are not part of Save. A family is at most ${FAM_MAX_DEPTH} levels deep, and a dish cannot sit under one of its own kinds.">i</button></h3>
         <div class="d-fam-grid">
           <div class="d-fam-col">
-            <span class="d-lbl">Parent</span>
-            ${parent ? `<ul class="d-fam-list"><li class="d-fam-item">
-                <span class="d-fam-main"><button type="button" class="d-link" data-go="${escapeHtml(parent.name)}">${escapeHtml(famLabel(parent))}</button>
-                  <span class="d-fam-sub">${escapeHtml(famSub(parent))}</span></span>
-                <button type="button" class="ed-btn sm quiet" data-unparent="${escapeHtml(d.name)}" aria-label="Take ${escapeHtml(famLabel(d))} out of ${escapeHtml(famLabel(parent))}'s family">Remove</button>
-              </li></ul>`
-              : d.parent ? `<p class="d-fam-none">Its parent “${escapeHtml(d.parent)}” is not in the catalogue.</p>`
-              : `<p class="d-fam-none">None. This dish is the top of its family.</p>`}
-            <label class="d-lbl-sm" for="famParentIn">${parent ? 'Move under another parent' : 'Put it under a parent'}</label>
+            <label class="d-lbl" for="famParentIn">Parent dish</label>
             <div class="d-fam-pick">
-              <input id="famParentIn" list="famDishList" autocomplete="off" spellcheck="false" placeholder="Search dishes…" aria-describedby="famStatus">
-              <button type="button" class="ed-btn sm" id="famParentBtn">Set parent</button>
+              <input id="famParentIn" list="famDishList" autocomplete="off" spellcheck="false"
+                     value="${escapeHtml(parent ? famLabel(parent) : (d.parent || ''))}"
+                     placeholder="Search dishes…" aria-describedby="famStatus">
+              ${d.parent ? `<button type="button" class="ed-btn sm quiet d-fam-x" data-unparent="${escapeHtml(d.name)}" aria-label="Clear the parent: make ${escapeHtml(famLabel(d))} the top of its own family" title="Clear the parent">×</button>` : ''}
             </div>
+            ${parent ? `<span class="d-fam-sub">${escapeHtml(famSub(parent))} · <button type="button" class="d-link" data-go="${escapeHtml(parent.name)}">Open ${escapeHtml(famLabel(parent))}</button></span>`
+              : d.parent ? `<span class="d-fam-sub">“${escapeHtml(d.parent)}” is not in the catalogue.</span>`
+              : `<span class="d-fam-sub">None: this dish is the top of its family.</span>`}
           </div>
           <div class="d-fam-col">
-            <span class="d-lbl">Children <span class="d-count">${kids.length || ''}</span></span>
-            ${kids.length ? `<ul class="d-fam-list">${kids.map(k => `<li class="d-fam-item">
+            <span class="d-lbl">More specific dishes <span class="d-count">${kids.length ? kids.length : ''}</span></span>
+            ${kids.length ? `<ul class="d-fam-list" aria-label="${escapeHtml(kidWord)}">${kids.map(k => `<li class="d-fam-item">
                 <span class="d-fam-main"><button type="button" class="d-link" data-go="${escapeHtml(k.name)}">${escapeHtml(famLabel(k))}</button>
                   <span class="d-fam-sub">${escapeHtml(famSub(k))}</span></span>
-                <button type="button" class="ed-btn sm quiet" data-unchild="${escapeHtml(k.name)}" aria-label="Take ${escapeHtml(famLabel(k))} out of this family">Remove</button>
+                <button type="button" class="ed-btn sm quiet" data-unchild="${escapeHtml(k.name)}" aria-label="Take ${escapeHtml(famLabel(k))} out from under ${escapeHtml(famLabel(d))}">Remove</button>
               </li>`).join('')}</ul>`
-              : `<p class="d-fam-none">No children.</p>`}
-            <label class="d-lbl-sm" for="famChildIn">Add a child</label>
+              : `<p class="d-fam-none">None yet.</p>`}
             <div class="d-fam-pick">
-              <input id="famChildIn" list="famDishList" autocomplete="off" spellcheck="false" placeholder="Search dishes…" aria-describedby="famStatus">
-              <button type="button" class="ed-btn sm" id="famChildBtn">Add child</button>
+              <input id="famChildIn" list="famDishList" autocomplete="off" spellcheck="false"
+                     placeholder="Add one: search dishes…" aria-label="Add a more specific dish" aria-describedby="famStatus">
             </div>
           </div>
         </div>
@@ -736,29 +738,42 @@
         const up = e.target.closest('[data-unparent]');
         if (up){ link(d.name, null, `${famLabel(d)} is now the top of its own family.`); return; }
         const uc = e.target.closest('[data-unchild]');
-        if (uc){ const k = famDish(uc.dataset.unchild); link(uc.dataset.unchild, null, `${k ? famLabel(k) : uc.dataset.unchild} is no longer under ${famLabel(d)}.`); return; }
+        if (uc){ const k = famDish(uc.dataset.unchild); link(uc.dataset.unchild, null, `${k ? famLabel(k) : uc.dataset.unchild} is no longer under ${famLabel(d)}; it is now the top of its own family.`); return; }
       });
-      const pick = (inputSel, act) => {
+      // Both boxes act when a dish is chosen: picked from the list, Enter, or
+      // leaving the box. Nothing happens for an unchanged or empty parent box
+      // (the × clears a parent, so a stray delete never unlinks by accident).
+      const pick = (inputSel, act, { keepEmpty } = {}) => {
         const inp = $(inputSel); if (!inp) return;
+        const start = inp.value;
+        let last = start;          // Enter and the box's own change event both arrive: act once
         const run = () => {
-          const x = famResolve(inp.value);
-          if (!x){ say(inp.value.trim() ? `No dish is called “${inp.value.trim()}”. Pick one from the list.` : 'Type a dish name first.', true); return; }
-          act(x);
+          const v = inp.value.trim();
+          if (!v){ if (keepEmpty) inp.value = start; last = start; return; }
+          if (v === last) return;
+          last = v;
+          const x = famResolve(v);
+          if (!x){ say(`No dish is called “${v}”. Pick one from the list.`, true); return; }
+          act(x, inp);
         };
-        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter'){ e.preventDefault(); run(); } });
-        return run;
+        inp.addEventListener('change', run);
+        inp.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter'){ e.preventDefault(); run(); }
+          if (e.key === 'Escape'){ inp.value = start; say(''); }
+        });
       };
-      const setP = pick('#famParentIn', (x) => {
-        const why = famBlocked(d.name, x.name); if (why){ say(`Not changed: ${why}.`, true); return; }
+      pick('#famParentIn', (x, inp) => {
+        if (_lc(x.name) === _lc(d.parent)) return;
+        const why = famBlocked(d.name, x.name);
+        if (why){ say(`Not changed: ${why}.`, true); inp.value = parent ? famLabel(parent) : ''; return; }
         link(d.name, x.name, `${famLabel(d)} is now under ${famLabel(x)}.`);
-      });
-      const addC = pick('#famChildIn', (x) => {
+      }, { keepEmpty: true });
+      pick('#famChildIn', (x, inp) => {
         const why = famBlocked(x.name, d.name); if (why){ say(`Not changed: ${why}.`, true); return; }
         const from = x.parent && _lc(x.parent) !== _lc(d.name) ? famDish(x.parent) : null;
-        link(x.name, d.name, `${famLabel(x)} is now under ${famLabel(d)}` + (from ? ` (moved from ${famLabel(from)}).` : '.'));
+        inp.value = '';
+        link(x.name, d.name, `${famLabel(x)} is now a more specific kind of ${famLabel(d)}` + (from ? ` (moved from under ${famLabel(from)}).` : '.'));
       });
-      $('#famParentBtn')?.addEventListener('click', () => setP && setP());
-      $('#famChildBtn')?.addEventListener('click', () => addC && addC());
     }
 
     /* ----------------------------- action bar -----------------------------
