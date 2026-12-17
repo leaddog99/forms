@@ -398,8 +398,12 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
         # whole recipe is read from the captions at the seat and must pass the
         # method check there. Off = the 2026-11-24 rule (not considered).
         spoken_only = bool(_gs("video_admit_spoken_only", True))
+        # NO SHORTS (curator 2026-12-17): a video of three minutes or less takes
+        # no seat, whatever is written under it. Decided HERE, with the other
+        # admission rules, so a Short is never admitted, read or scored.
+        allow_shorts = bool(_gs("video_allow_shorts", False))
     except Exception:
-        cap, spoken_only = 40, True
+        cap, spoken_only, allow_shorts = 40, True, False
     admit = _VIDEO_ADMITTED | ({"transcript"} if spoken_only else frozenset())
     videos = [e for e in entries if (e.get("domain") or "").lower() in _VIDEO_HOSTS]
     out = {"results": len(videos), "read": 0, "classes": {}, "links": [], "admitted": [],
@@ -409,6 +413,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
     import json as _json
     from intake import youtube_source as _ys
     from input.pipeline import acquisition as _acq
+    from input.pipeline.video_score import is_short as _is_short
     videos.sort(key=lambda e: (e.get("google_rank") is None, e.get("google_rank") or 0))
     quiet = lambda *_a, **_k: None                                   # noqa: E731
     for e in videos[:cap]:
@@ -434,7 +439,9 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                  "views_per_day": vpd,
                  "views_per_day_method": _ys.VIEWS_PER_DAY_METHOD if vpd is not None else None,
                  "link": res.links[0] if (cls == "link" and res.links) else None}
-        _acq.record_video(url, cls, admitted=(cls in admit), ms=t.ms,
+        short = not allow_shorts and _is_short(res.length_s)
+        admitted = cls in admit and not short
+        _acq.record_video(url, cls, admitted=admitted, ms=t.ms,
                           notes=_json.dumps({k: v for k, v in notes.items() if v not in (None, [], "")},
                                             ensure_ascii=False))
         out["read"] += 1
@@ -450,7 +457,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                 "_lines": e.get("_lines") or [], "_queries": e.get("_queries") or [],
                 "video": _ys.canonical_url(res.video_id) if getattr(res, "video_id", "") else url,
                 "channel": res.channel or None, "views_per_day": vpd})
-        if cls in admit:
+        if admitted:
             # ADMITTED to the video lane (step 4, 2026-11-24): `description`
             # carries a whole written recipe; `ingredients` carries the written
             # ingredient list and a spoken method, which the seat reads from
@@ -465,7 +472,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                 "google_rank": e.get("google_rank"),
                 "_lines": e.get("_lines") or [], "_queries": e.get("_queries") or [],
                 "_video": dict(e["_video"], method=_ys.VIEWS_PER_DAY_METHOD if vpd is not None else None)})
-        if cls in ("transcript", "none") and cls not in admit:
+        if not admitted and (short or cls in ("transcript", "none")):
             # NOT CONSIDERED (curator decision 2026-11-24: no transcript-only
             # class). Nothing is written under the video, so there is no
             # ingredient list to anchor a recipe on. Carried back so the dish's
@@ -474,7 +481,8 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                 "url": _ys.canonical_url(res.video_id) if getattr(res, "video_id", "") else url,
                 "title": res.title or e.get("title") or "", "class": cls,
                 "channel": res.channel or None, "views_per_day": vpd,
-                "google_rank": e.get("google_rank")})
+                "google_rank": e.get("google_rank"),
+                **({"short": True, "length_s": res.length_s} if short else {})})
         vtxt = (f"{vpd:,.0f} views/day" if vpd >= 10 else f"{vpd:.1f} views/day") if vpd is not None else "views not stated"
         # Plain words for what is written under the video (the stored class
         # name is unchanged; this is the log only).

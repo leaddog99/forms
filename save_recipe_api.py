@@ -10454,6 +10454,12 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     # note goes on the dish's reject list for the ones that are watched enough.
     for nc in (lane.get("not_considered") or []):
         _nv = nc.get("views_per_day")
+        if nc.get("short"):
+            # Question 0 NO: a Short (curator 2026-12-17: "no shorts"); the lane
+            # reader kept it out (setting `video_allow_shorts`).
+            _early(0, f"it is a Short ({nc.get('length_s')} seconds); Shorts are not used", "a Short",
+                   nc.get("title"), nc.get("channel"), _nv, nc.get("url"))
+            continue
         _spoken_only = nc.get("class") == "transcript"
         _early(1, "the recipe is only spoken" if _spoken_only else "nothing is written and there are no captions",
                "nothing written under it", nc.get("title"), nc.get("channel"), _nv, nc.get("url"))
@@ -10464,26 +10470,6 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                 if _spoken_only else
                 "Video not considered: no recipe is written under the video and it has no captions to read.")
         out["notes"].append({"url": nc.get("url"), "title": nc.get("title") or "", "reason": _why})
-
-    # Question 0 NO: a Short (curator 2026-12-17: "no shorts"). A clip of three
-    # minutes or less teaches too little to be a library recipe, whatever is
-    # written under it. `video_allow_shorts` (default off) brings them back.
-    try:
-        _allow_shorts = bool(_vcfg.get_setting("video_allow_shorts", False))
-    except Exception:
-        _allow_shorts = False
-    if not _allow_shorts:
-        from input.pipeline import video_score as _vss
-        _long = []
-        for a in admitted:
-            _av = a.get("_video") or {}
-            if _vss.is_short(_av.get("length_s")):
-                out["dropped"].append({"url": a["url"], "reason": f"a Short ({_av.get('length_s')}s); Shorts are not used"})
-                _early(0, f"it is a Short ({_av.get('length_s')} seconds); Shorts are not used", "a Short",
-                       a.get("title"), _av.get("channel"), _av.get("views_per_day"), a["url"])
-                continue
-            _long.append(a)
-        admitted = _long
 
     # Question 2 NO: too few views a day.
     if bar > 0:
@@ -10539,18 +10525,13 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     # scored ones, most watched first among themselves.
     try:
         from input.pipeline import video_score as _vsc
-        _typ_by_ch: dict = {}
+        # Every channel at once: cached ones from the table, the rest read a few
+        # at a time (video_score.channel_typicals, the path the backfill uses).
+        _typ_by_ch = await asyncio.to_thread(
+            _vsc.channel_typicals, _db, [(a.get("_video") or {}).get("channel_id") for a in admitted])
         for a in admitted:
             _av = a.get("_video") or {}
             _ch = (_av.get("channel_id") or "").strip()
-            if _ch and _ch not in _typ_by_ch:
-                try:
-                    with _db() as _sc:
-                        _typ_by_ch[_ch] = await asyncio.to_thread(_vsc.channel_typical, _sc, _ch)
-                except Exception as _te:
-                    print(f"[REFRESH-DISH] VIDEOS: channel {_ch} could not be measured "
-                          f"({type(_te).__name__}: {_te})")
-                    _typ_by_ch[_ch] = None
             _av["score"] = _vsc.score(_av.get("views_per_day"), _typ_by_ch.get(_ch) if _ch else None,
                                       _av.get("length_s"))
             a["_video"] = _av
@@ -11138,6 +11119,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     # apart so the summary does not claim them (Kebabs 2026-12-17: "15 of 15
     # saved" with 13 under Kebabs; one stayed with Kofta, one with Lamb Kabobs).
     label_elsewhere: list[dict] = []
+    filed_here = 0     # saved AND filed under this dish (saved_count minus label_elsewhere)
     # Unified rejects list: every URL that *made it past the batch's
     # front-end pipeline* but then failed extract / save / save-gate.
     # Each entry preserves the original DA/PA/OU/title from the
@@ -11556,6 +11538,8 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                 saved_urls.append(url)
                 if _stays_with:
                     label_elsewhere.append({"url": url, "dish": _stays_with})
+                else:
+                    filed_here += 1
                 # The seat held when this extraction started is now consumed; a
                 # failure anywhere above gave it back (the `finally` below).
                 _won = True
@@ -11672,7 +11656,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     _drop_summary = "; ".join(f"{v} - {k}" for k, v in _by_reason.items()) or "none"
     print(f"[REFRESH-DISH] RESULT for {canonical_name!r}: {saved_count} of {target} web recipes saved"
           + (f" ({backfilled} of them taken from the reserve)" if backfilled else "")
-          + (f"; {saved_count - len(label_elsewhere)} filed under {canonical_name!r}, "
+          + (f"; {filed_here} filed under {canonical_name!r}, "
              f"{len(label_elsewhere)} stay filed under the dish that already held them ("
              + ", ".join(f"{k} {v}" for k, v in Counter(x['dish'] for x in label_elsewhere).items())
              + ")" if label_elsewhere else "")
@@ -11690,7 +11674,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     dish_status = "success" if saved_count > 0 else "error:no_saves"
     with _db() as conn:
         dishes_lib.record_run_result(
-            conn, canonical_name, status=dish_status, count=saved_count - len(label_elsewhere),
+            conn, canonical_name, status=dish_status, count=filed_here,
             log_filename=log_filename,
             ou_fit=batch_result.get("ou_fit"),
             rejects=rejects,
@@ -11728,14 +11712,14 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             print(f"[REFRESH-DISH] dish story fill failed (non-fatal): {type(e).__name__}: {e}")
 
     print(f"[REFRESH-DISH] {canonical_name!r} done: "
-          f"saved={saved_count} filed_here={saved_count - len(label_elsewhere)} rejects={len(rejects)} "
+          f"saved={saved_count} filed_here={filed_here} rejects={len(rejects)} "
           f"bottom_ou={bottom_ou}")
 
     return {
         "dish": canonical_name,
         "deleted_prior_rows": deleted,
         "saved_count": saved_count,
-        "filed_here_count": saved_count - len(label_elsewhere),
+        "filed_here_count": filed_here,
         "label_elsewhere": label_elsewhere,
         "rejects": rejects,
         "bottom_ou": bottom_ou,

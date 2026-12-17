@@ -111,10 +111,22 @@ class VideoInfo:
         return thumbnail_url(self.video_id)
 
 
-def _player_response(html_text: str) -> Optional[dict]:
-    """ytInitialPlayerResponse as a dict. raw_decode from the first brace,
-    so a '};' inside a string cannot end the match early."""
-    m = re.search(r"ytInitialPlayerResponse\s*=\s*\{", html_text)
+def yt_get(url: str, *, params: Optional[dict] = None, timeout: float = _WATCH_TIMEOUT_S):
+    """GET a public YouTube page the way every reader here does: English, an
+    ordinary browser's user agent, and the consent cookies that skip the EU
+    consent wall. Raises requests.RequestException; callers handle status.
+    (One place: the watch page, the channel resolver and the Videos-tab read
+    each carried their own copy, and their user agents had drifted.)"""
+    return requests.get(url, params={"hl": "en", **(params or {})},
+                        headers={"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9"},
+                        cookies={"CONSENT": "YES+1", "SOCS": "CAI"}, timeout=timeout)
+
+
+def initial_json(html_text: str, var: str) -> Optional[dict]:
+    """A page's `var <name> = {...}` data (ytInitialPlayerResponse,
+    ytInitialData) as a dict. raw_decode from the first brace, so a '};'
+    inside a string cannot end the match early."""
+    m = re.search(re.escape(var) + r"\s*=\s*\{", html_text or "")
     if not m:
         return None
     try:
@@ -124,6 +136,10 @@ def _player_response(html_text: str) -> Optional[dict]:
     return obj if isinstance(obj, dict) else None
 
 
+def _player_response(html_text: str) -> Optional[dict]:
+    return initial_json(html_text, "ytInitialPlayerResponse")
+
+
 def fetch_watch(video_id: str, *, timeout: float = _WATCH_TIMEOUT_S,
                 log: Callable[[str], None] = print) -> Optional[VideoInfo]:
     """The watch page's own player data: title, channel, full description,
@@ -131,9 +147,7 @@ def fetch_watch(video_id: str, *, timeout: float = _WATCH_TIMEOUT_S,
     (network, consent wall, a playability block) — the caller falls back to
     whatever the browser captured."""
     try:
-        r = requests.get(canonical_url(video_id), params={"hl": "en"},
-                         headers={"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9"},
-                         cookies={"CONSENT": "YES+1", "SOCS": "CAI"}, timeout=timeout)
+        r = yt_get(canonical_url(video_id), timeout=timeout)
     except requests.RequestException as e:
         log(f"[YOUTUBE] watch page fetch failed for {video_id}: {type(e).__name__}: {e}")
         return None

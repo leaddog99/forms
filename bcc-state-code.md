@@ -9,6 +9,18 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-17 (evening) — cleanup of the day's code
+
+No behaviour change intended, except the Shorts rule now sits where the other admission rules are. **Needs a BCC restart** (save_recipe_api.py and the pipeline changed; the dish page is live on reload).
+
+- **Shorts are decided in the lane reader** (`intake/build_query_batch._read_video_results`), next to spoken-only: a Short is recorded `admitted=False` in the acquisition ledger and comes back in `not_considered` with `short: true`; the seat reports it as question 0 as before. Setting `video_allow_shorts` unchanged.
+- **Channel figures on one shared path**: `video_score.channel_typicals(connect, ids)` reads the cache in one go and reads the uncached Videos tabs 4 at a time, with no database connection held during the network reads. The refresh and the backfill both use it; `channel_typical` is a one-channel wrapper. The cache table is created once per process.
+- **One YouTube fetch**: `youtube_source.yt_get` (language, user agent, consent cookies) and `initial_json(html, var)` (the raw_decode reader). The watch page, the channel resolver (channels_lib) and the Videos-tab read all use them; three drifted user-agent strings became one.
+- Refresh counting: `filed_here` is counted at the save site, not recomputed in four places.
+- `dish_parents`: one `_record()` for the proposals ledger (decide + unlink).
+- Dish page: the unreachable save-before-refresh branch is gone; one `setRunning` (cancel lives on `_run`); family clicks via `goDish()`; the family index and the pickers' dish list are built once per catalogue change instead of on each lookup/render; dead CSS removed.
+- Not done (noted): sharing the video wording between the dish page and the recipe form (would touch library-shell.js for ~10 lines); channel figures as columns on `channels` (schema change); serving MAX_DEPTH from the API (the page hard-codes 3).
+
 ## Session log — 2026-12-17 (afternoon) — four family refreshes; video score; spoken-only videos; no Shorts
 
 **Four refreshes** (curator asked; CLI, BAILEY):

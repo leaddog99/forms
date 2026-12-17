@@ -328,8 +328,6 @@ def recount_channels(conn: sqlite3.Connection) -> int:
 # URL, the @handle, a watch URL, or the UC… id itself. One read of the public
 # page gives the id (no API key, no quota); a watch URL yields its channel.
 
-_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36")
 _UC_IN_PAGE_RE = re.compile(r'"(?:externalId|channelId)":"(UC[0-9A-Za-z_-]{22})"')
 # A channel page's canonical link is the /channel/UC… form; the handle is in
 # the page data ("canonicalBaseUrl":"/@FallowChefs", 2026-10-17 probe).
@@ -364,9 +362,8 @@ def resolve_youtube_channel(ref: str, *, timeout: float = 12.0) -> Optional[dict
     else:
         url = f"https://www.youtube.com/@{ref}"
     try:
-        r = requests.get(url, params={"hl": "en"},
-                         headers={"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9"},
-                         cookies={"CONSENT": "YES+1", "SOCS": "CAI"}, timeout=timeout)
+        from intake.youtube_source import yt_get
+        r = yt_get(url, timeout=timeout)
     except requests.RequestException:
         return None
     if r.status_code != 200:

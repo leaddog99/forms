@@ -77,7 +77,6 @@
     .d-fam-grid{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:24px; }
     .d-fam-col{ display:flex; flex-direction:column; gap:6px; min-width:0; }
     .d-lbl{ font-size:.8rem; font-weight:600; color:var(--ed-ink-soft, var(--ink)); }
-    .d-lbl-sm{ font-size:.8rem; font-weight:600; color:var(--ed-ink-soft, var(--ink)); margin-top:10px; }
     .d-count{ color:var(--muted); font-weight:400; }
     .d-fam-list{ list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
     .d-fam-item{ display:flex; align-items:center; gap:10px; min-height:52px; padding:4px 0; border-bottom:1px solid var(--line); }
@@ -477,6 +476,7 @@
 
     /* ----------------------------- list ----------------------------- */
     function renderList(){
+      famInvalidate();
       const rows = sortedDishes();
       $('#count').textContent = `(${rows.length})`;
       const attn = Object.values(dishes).filter(needsAttention).length;
@@ -627,9 +627,20 @@
     const FAM_MAX_DEPTH = 3;
     const _lc = (x) => String(x || '').toLowerCase();
     function famDish(name){ if (!name) return null; return dishes[name] || Object.values(dishes).find(x => _lc(x.name) === _lc(name)) || null; }
+    // Who sits under whom, worked out once per catalogue state instead of a scan
+    // of every dish per lookup. renderList() runs after every change to `dishes`
+    // and drops it (famInvalidate).
+    let _famKids = null, _famOptsStale = true;
+    function famInvalidate(){ _famKids = null; _famOptsStale = true; }
     function famChildren(name){
-      return Object.values(dishes).filter(x => x.parent && _lc(x.parent) === _lc(name))
-        .sort((a, b) => (a.display_name || a.name).localeCompare(b.display_name || b.name));
+      if (!_famKids){
+        _famKids = new Map();
+        for (const x of Object.values(dishes)) if (x.parent){
+          const k = _lc(x.parent); if (!_famKids.has(k)) _famKids.set(k, []); _famKids.get(k).push(x);
+        }
+        for (const v of _famKids.values()) v.sort((a, b) => famLabel(a).localeCompare(famLabel(b)));
+      }
+      return _famKids.get(_lc(name)) || [];
     }
     function famAncestors(name){
       const out = [], seen = new Set([_lc(name)]); let cur = famDish(name);
@@ -666,15 +677,23 @@
       return [x.chapter, x.last_run_count != null ? `${x.last_run_count} kept` : 'never run',
               kids ? `${kids} ${kids === 1 ? 'child' : 'children'}` : ''].filter(Boolean).join(' · ');
     }
+    // Open another dish from a family link (asks first if there are unsaved edits).
+    function goDish(n){ if (dishes[n] && n !== selected && okToLeave()){ selected = n; renderList(); renderMain(); nav.afterSelect(); } }
     function famCrumbHtml(d){
       const up = famAncestors(d.name);
       if (!up.length) return '';
       return up.map(a => `<button type="button" class="d-link" data-go="${escapeHtml(a.name)}">${escapeHtml(famLabel(a))}</button>`).join('<span aria-hidden="true"> › </span>')
         + `<span aria-hidden="true"> › </span><span aria-current="page">${escapeHtml(famLabel(d))}</span>`;
     }
-    function famOptions(){
-      return Object.values(dishes).sort((a, b) => famLabel(a).localeCompare(famLabel(b)))
+    // The pickers' list of every dish: one <datalist> for the page, rebuilt only
+    // when the catalogue has changed since it was last built.
+    function famDatalist(){
+      let dl = document.getElementById('famDishList');
+      if (!dl){ dl = document.createElement('datalist'); dl.id = 'famDishList'; document.body.appendChild(dl); _famOptsStale = true; }
+      if (!_famOptsStale) return;
+      dl.innerHTML = Object.values(dishes).sort((a, b) => famLabel(a).localeCompare(famLabel(b)))
         .map(x => `<option value="${escapeHtml(famLabel(x))}">${escapeHtml([x.display_name !== x.name ? x.name : '', x.chapter].filter(Boolean).join(' · '))}</option>`).join('');
+      _famOptsStale = false;
     }
     function renderFamily(d){
       const box = $('#famBlock'); if (!box) return;
@@ -713,8 +732,8 @@
             </div>
           </div>
         </div>
-        <datalist id="famDishList">${famOptions()}</datalist>
         <p class="d-note" id="famStatus" role="status"></p>`;
+      famDatalist();
       const say = (msg, bad) => { const st = $('#famStatus'); if (st){ st.textContent = msg; st.classList.toggle('bad', !!bad); } };
       async function link(child, parentName, okMsg){
         try {
@@ -723,23 +742,22 @@
           const j = await r.json().catch(() => ({}));
           if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
           const cd = famDish(child); if (cd) cd.parent = j.parent ?? null;
+          _famKids = null;      // the family changed; the dish names did not
           renderFamily(dishes[d.name] || d);
           const cr = $('#famCrumb'); if (cr) cr.innerHTML = famCrumbHtml(dishes[d.name] || d);
           renderList();
           say(okMsg);
         } catch (e){ say(`Not changed: ${e.message || e}`, true); }
       }
-      // The block re-renders in place after each link: wire its clicks once.
-      box._famLink = link;
-      if (!box.dataset.wired) box.dataset.wired = '1', box.addEventListener('click', (e) => {
-        const link = box._famLink;
+      // Assigned, not added: the block re-renders in place after each link.
+      box.onclick = (e) => {
         const go = e.target.closest('[data-go]');
-        if (go){ const n = go.dataset.go; if (dishes[n] && n !== selected && okToLeave()){ selected = n; renderList(); renderMain(); nav.afterSelect(); } return; }
+        if (go){ goDish(go.dataset.go); return; }
         const up = e.target.closest('[data-unparent]');
         if (up){ link(d.name, null, `${famLabel(d)} is now the top of its own family.`); return; }
         const uc = e.target.closest('[data-unchild]');
         if (uc){ const k = famDish(uc.dataset.unchild); link(uc.dataset.unchild, null, `${k ? famLabel(k) : uc.dataset.unchild} is no longer under ${famLabel(d)}; it is now the top of its own family.`); return; }
-      });
+      };
       // Both boxes act when a dish is chosen: picked from the list, Enter, or
       // leaving the box. Nothing happens for an unchanged or empty parent box
       // (the × clears a parent, so a stray delete never unlinks by accident).
@@ -779,7 +797,7 @@
     /* ----------------------------- action bar -----------------------------
        State lives here, not on the buttons; updateBar() paints it. */
     let _dirty = false, _saveState = 'idle', _queuing = false, _deleting = false, _delArmed = false;
-    let _run = null, _cancelRun = null;    // _run = { jobId, dish, cancelling } for the live refresh
+    let _run = null;    // the live refresh: { jobId, dish, cancelling, cancel() }
     const BAR_TIPS = {
       backBtn: 'Show the dish list. On a phone it slides in over the form; on a wide screen it moves to the list and its search box.',
       refreshBtn: 'Run this dish’s saved search lines, check and score the recipes, and keep the winners and up to 3 videos. Takes a few minutes; the button turns into Cancel while it runs.',
@@ -791,11 +809,7 @@
     function _paint(id, label, kind, why, tip){
       const b = $('#' + id); if (!b) return;
       b.textContent = label;
-      b.classList.toggle('primary', kind === 'primary');
-      b.classList.toggle('danger', kind === 'danger');
-      b.classList.toggle('danger-solid', kind === 'danger-solid');
-      b.classList.toggle('busy', kind === 'busy');
-      b.classList.toggle('done', kind === 'done');
+      for (const k of ['primary', 'danger', 'danger-solid', 'busy', 'done']) b.classList.toggle(k, kind === k);
       const off = !!why || kind === 'busy' || kind === 'done';
       b.setAttribute('aria-disabled', String(off));
       b.dataset.tip = why || tip || '';
@@ -861,7 +875,7 @@
       bar.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideBarTip(); });
       $('#backBtn').addEventListener('click', () => { hideBarTip(); nav.open_(); setTimeout(() => $('#search')?.focus(), 0); });
       $('#refreshBtn').addEventListener('click', () => {
-        if (_run && _run.dish === d.name){ if (_cancelRun) _cancelRun(); return; }
+        if (_run && _run.dish === d.name){ _run.cancel(); return; }
         showTab('run'); doRefresh(d);
       });
       $('#saveBtn').addEventListener('click', () => doSave(d));
@@ -903,7 +917,7 @@
           <span class="ed-pill ${d.is_due ? 'warn' : ''}"><i class="d"></i>${nextRunLabel}</span>
           <span class="ed-pill"><i class="d"></i>top ${d.top_n_final} · TTL ${ttlLabel}</span>
           ${d.chapter ? `<span class="ed-pill"><i class="d"></i>${escapeHtml(d.chapter)}</span>` : ''}
-          ${famChildren(d.name).length ? `<span class="ed-pill"><i class="d"></i>parent of ${famChildren(d.name).length}</span>` : ''}
+          ${(n => n ? `<span class="ed-pill"><i class="d"></i>parent of ${n}</span>` : '')(famChildren(d.name).length)}
         </div>
         <div class="d-tabs" role="tablist" aria-label="Dish sections" id="dTabs">
           ${DISH_TABS.map(([k, t]) => `<button type="button" role="tab" id="tab_${k}" data-tab="${k}"
@@ -969,9 +983,8 @@
         </div>
         <div role="tabpanel" class="d-panel" id="p_run" aria-labelledby="tab_run"><p class="d-panel-note">Search, fetch, verify, score and keep the winners. Start a run with Refresh in the bar below.</p>
         <section class="ed-block">
-          <!-- ONE place for a run: start it, watch it, read how it ended. Cancel is
-               hidden when idle (no-surprise rule) — setCancel(true) reveals it for
-               the life of a run, including the attach-to-running path. -->
+          <!-- ONE place to watch a run and read how it ended. Refresh in the bar
+               starts it and turns into Cancel for the life of the run. -->
           <p class="d-note" id="dishTopHint" role="status"></p>
           <pre id="dishLog" style="display:none;max-height:340px;overflow:auto;margin:0 0 10px;padding:12px 14px;background:#1c1813;color:#e9e1d4;border-radius:10px;font-size:.76rem;line-height:1.45;white-space:pre-wrap;word-break:break-word"></pre>
           <div class="ed-kv d-runfacts">
@@ -1192,10 +1205,7 @@
       loadLastRun(d.name);
       initTabs();
       renderFamily(d);
-      $('#famCrumb')?.addEventListener('click', (e) => {
-        const go = e.target.closest('[data-go]'); if (!go) return;
-        const n = go.dataset.go; if (dishes[n] && n !== selected && okToLeave()){ selected = n; renderList(); renderMain(); nav.afterSelect(); }
-      });
+      $('#famCrumb')?.addEventListener('click', (e) => { const go = e.target.closest('[data-go]'); if (go) goDish(go.dataset.go); });
       $('#ecAddBtn').addEventListener('click', () => addPin(d.name));
       $('#ecUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPin(d.name); } });
       $('#eclist').addEventListener('click', (e) => {
@@ -2011,16 +2021,10 @@
     }
 
     async function doRefresh(d){
-      // A run reads the SAVED dish. Unsaved edits (a changed search line above
-      // all) are saved first; if the save is refused, nothing runs.
-      if (isDirty()){
-        if (!(await doSave(d))) { flash('Not refreshed — the changes could not be saved (see the note by Save).', true); return; }
-        flash('Changes saved — starting the refresh.');
-      }
+      // A run reads the SAVED dish, so the bar keeps Refresh off while there are
+      // unsaved edits (updateBar). "Starting…" until a stream takes over; the
+      // stream turns the button into Cancel and back (streamDishLog).
       _queuing = true; updateBar();
-      // Re-arm the button ONLY on paths where no stream took over — a live
-      // stream keeps it disabled so a second click (and a duplicate tail)
-      // can't happen; streamDishLog restores it when the run ends.
       const rearm = () => { _queuing = false; updateBar(); };
       try {
         const r = await fetch(`/dishes/${encodeURIComponent(d.name)}/refresh`, { method: 'POST' });
@@ -2084,23 +2088,21 @@
       // The bar's Refresh button turns into Cancel for the life of the run
       // (curator 2026-12-17) and back into Refresh when it ends. The state is
       // _run; updateBar() paints it on whichever detail is showing.
-      const setRefreshBusy = (on) => {
-        _run = on ? { jobId, dish: dishName, cancelling: !!(_run && _run.jobId === jobId && _run.cancelling) } : null;
-        updateBar();
-      };
-      const setCancel = (on) => {
-        _cancelRun = on ? async () => {
-          if (!_run || _run.cancelling) return;
+      const setRunning = (on) => {
+        if (!on){ _run = null; updateBar(); return; }
+        if (_run && _run.jobId === jobId){ updateBar(); return; }   // resync keeps "Stopping…"
+        _run = { jobId, dish: dishName, cancelling: false, cancel: async () => {
+          if (!_run || _run.jobId !== jobId || _run.cancelling) return;
           _run.cancelling = true; updateBar();
           add('✋ Cancel requested — stops after the current search page or candidate…');
           try { await fetch(`/jobs/${jobId}/cancel`, { method: 'POST' }); } catch (_){}
-        } : null;
+        } };
+        updateBar();
       };
-      setCancel(true);
-      setRefreshBusy(true);
+      setRunning(true);
       add(`▶ Running job #${jobId} for “${dishName}” (out-of-process)…`);
       const es = new EventSource('/jobs/' + jobId + '/stream');
-      _stream = { jobId, es, resync: () => { paint(); setCancel(true); setRefreshBusy(true); } };
+      _stream = { jobId, es, resync: () => { paint(); setRunning(true); } };
       // EventSource retries forever by default — fine for a blip mid-run, but a
       // stream that only errors (server bounced, job gone) must eventually stop
       // reconnecting in the background. Any successful event resets the count.
@@ -2110,8 +2112,7 @@
       es.addEventListener('done', async (e) => {
         let st = 'done'; try { st = JSON.parse(e.data).status; } catch (_) {}
         add(`■ ${st}.`);
-        setCancel(false);
-        setRefreshBusy(false);
+        setRunning(false);
         const _wasCancel = st === 'cancelled';
         es.close();
         if (_stream && _stream.es === es) _stream = null;
@@ -2137,8 +2138,7 @@
         if (++errs < 5) return;   // transient — let EventSource auto-reconnect
         es.close();
         if (_stream && _stream.es === es) _stream = null;
-        setCancel(false);
-        setRefreshBusy(false);
+        setRunning(false);
         add('⚠ Log stream disconnected (server restart?) — the job runs in its OWN process and is likely still going or already finished. Reopen this dish to re-attach, or see “view log” under Run.');
       });
     }

@@ -256,6 +256,20 @@ def propose(conn, parent: str, children: Optional[list] = None, *, store: bool =
 
 
 # ------------------------------------------------------------------ decide
+def _record(conn, child: str, parent: str, status: str, note: str = "") -> None:
+    """The proposals ledger: one row per (child, parent), the latest call on it."""
+    ensure_table(conn)
+    conn.execute(_db.sql(
+        "INSERT INTO dish_parent_proposals (child, parent, status, created_at, decided_at, note) "
+        "VALUES (?,?,?,?,?,?) ON CONFLICT(child, parent) DO UPDATE SET status = excluded.status, "
+        "decided_at = excluded.decided_at, note = excluded.note",
+        "INSERT INTO dish_parent_proposals (child, parent, status, created_at, decided_at, note) "
+        "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (child, parent) DO UPDATE SET status = excluded.status, "
+        "decided_at = excluded.decided_at, note = excluded.note"),
+        (child, parent, status, _now(), _now(), note or None))
+    conn.commit()
+
+
 def decide(conn, child: str, parent: str, approve: bool, note: str = "") -> dict:
     """The curator's call on one proposal. Approve writes dishes.parent (guarded:
     both dishes exist, no self-link, no cycle, family depth <= MAX_DEPTH)."""
@@ -274,17 +288,8 @@ def decide(conn, child: str, parent: str, approve: bool, note: str = "") -> dict
         conn.execute(_db.sql("UPDATE dishes SET parent = ?, updated_at = ? WHERE name = ? COLLATE NOCASE",
                              "UPDATE dishes SET parent = %s, updated_at = %s WHERE lower(name) = lower(%s)"),
                      (parent, _now(), child))
-    ensure_table(conn)
     status = "approved" if approve else "rejected"
-    conn.execute(_db.sql(
-        "INSERT INTO dish_parent_proposals (child, parent, status, created_at, decided_at, note) "
-        "VALUES (?,?,?,?,?,?) ON CONFLICT(child, parent) DO UPDATE SET status = excluded.status, "
-        "decided_at = excluded.decided_at, note = excluded.note",
-        "INSERT INTO dish_parent_proposals (child, parent, status, created_at, decided_at, note) "
-        "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT (child, parent) DO UPDATE SET status = excluded.status, "
-        "decided_at = excluded.decided_at, note = excluded.note"),
-        (child, parent, status, _now(), _now(), note or None))
-    conn.commit()
+    _record(conn, child, parent, status, note)
     return {"child": child, "parent": parent, "status": status}
 
 
@@ -301,16 +306,9 @@ def unlink(conn, child: str, note: str = "") -> dict:
     conn.execute(_db.sql("UPDATE dishes SET parent = NULL, updated_at = ? WHERE name = ? COLLATE NOCASE",
                          "UPDATE dishes SET parent = NULL, updated_at = %s WHERE lower(name) = lower(%s)"),
                  (_now(), C["name"]))
-    ensure_table(conn)
-    conn.execute(_db.sql(
-        "INSERT INTO dish_parent_proposals (child, parent, status, created_at, decided_at, note) "
-        "VALUES (?,?,'rejected',?,?,?) ON CONFLICT(child, parent) DO UPDATE SET status = 'rejected', "
-        "decided_at = excluded.decided_at, note = excluded.note",
-        "INSERT INTO dish_parent_proposals (child, parent, status, created_at, decided_at, note) "
-        "VALUES (%s,%s,'rejected',%s,%s,%s) ON CONFLICT (child, parent) DO UPDATE SET status = 'rejected', "
-        "decided_at = excluded.decided_at, note = excluded.note"),
-        (C["name"], old, _now(), _now(), note or "unlinked in the dish form"))
-    conn.commit()
+    # Recorded straight, not through decide(): the old parent may itself have
+    # been deleted, and decide() refuses an unknown dish.
+    _record(conn, C["name"], old, "rejected", note or "unlinked in the dish form")
     return {"child": C["name"], "parent": None, "was": old, "status": "unlinked"}
 
 

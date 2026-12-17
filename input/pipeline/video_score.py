@@ -46,14 +46,11 @@ CACHE_DAYS = 30
 # comparable channel figure: it is left unscored, with the reason.
 SHORT_MAX_S = 180
 
-_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-       "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
-_INITIAL_RE = re.compile(r"var ytInitialData\s*=\s*(\{.*?\});</script>", re.S)
 _COUNT_RE = re.compile(r"^\s*([\d.,]+)\s*([KMB]?)\s*(?:views?)?\s*$", re.I)
 _AGE_RE = re.compile(r"^\s*(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|"
                      r"d|day|days|w|wk|wks|week|weeks|mo|mos|month|months|y|yr|yrs|year|years)\s+ago\s*$", re.I)
-# days per unit, and the middle of what "N <unit> ago" can mean for the coarse units
-_UNIT_DAYS = {"s": 0, "m": 0, "h": 0, "d": 1, "w": 7, "mo": 30.4, "y": 365.25}
+# days per unit (seconds, minutes and hours ago all read as half a day)
+_UNIT_DAYS = {"d": 1, "w": 7, "mo": 30.4, "y": 365.25}
 
 
 def _unit(u: str) -> str:
@@ -105,12 +102,9 @@ def _strings(o, acc: list) -> None:
 def parse_uploads(html_text: str) -> list[dict]:
     """The Videos tab's uploads as [{video_id, views, age_days}] (either may be
     None when the tile does not state it)."""
-    m = _INITIAL_RE.search(html_text or "")
-    if not m:
-        return []
-    try:
-        data = json.loads(m.group(1))
-    except ValueError:
+    from intake.youtube_source import initial_json
+    data = initial_json(html_text, "ytInitialData")
+    if not data:
         return []
     out: list[dict] = []
 
@@ -126,7 +120,7 @@ def parse_uploads(html_text: str) -> list[dict]:
                 return
             if "videoRenderer" in o:                     # the older layout
                 v = o["videoRenderer"] or {}
-                vc = ((v.get("viewCountText") or {}).get("simpleText") or "").replace(" views", "")
+                vc = (v.get("viewCountText") or {}).get("simpleText") or ""
                 pt = (v.get("publishedTimeText") or {}).get("simpleText") or ""
                 out.append({"video_id": v.get("videoId"), "views": parse_count(vc),
                             "age_days": parse_age_days(pt.replace("Streamed ", ""))})
@@ -143,11 +137,9 @@ def parse_uploads(html_text: str) -> list[dict]:
 def fetch_uploads(channel_id: str, timeout: float = 15.0) -> Optional[list[dict]]:
     """The channel's Videos tab, parsed. None when the page could not be read."""
     import requests
+    from intake.youtube_source import yt_get
     try:
-        r = requests.get(f"https://www.youtube.com/channel/{channel_id}/videos",
-                         params={"hl": "en", "gl": "US"},
-                         headers={"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9"},
-                         cookies={"CONSENT": "YES+1", "SOCS": "CAI"}, timeout=timeout)
+        r = yt_get(f"https://www.youtube.com/channel/{channel_id}/videos", params={"gl": "US"}, timeout=timeout)
     except requests.RequestException:
         return None
     if r.status_code != 200:
@@ -165,7 +157,14 @@ def typical_from_uploads(uploads: list[dict]) -> dict:
 
 
 # ------------------------------------------------------------------ cache
+_table_ready = False
+
+
 def ensure_table(conn) -> None:
+    """Create the cache table once per process (not on every lookup)."""
+    global _table_ready
+    if _table_ready:
+        return
     conn.execute(_db.sql(
         """CREATE TABLE IF NOT EXISTS channel_view_baselines (
             channel_id   TEXT PRIMARY KEY,
@@ -183,36 +182,40 @@ def ensure_table(conn) -> None:
             method       text NOT NULL,
             sample       jsonb,
             measured_at  text NOT NULL)"""))
+    conn.commit()
+    _table_ready = True
 
 
-def channel_typical(conn, channel_id: str, *, refresh: bool = False) -> Optional[dict]:
-    """The channel's typical views a day, from the cache when it is under
-    CACHE_DAYS old and was measured by the current method, else measured now.
-    -> {value, n, method, uploads_seen, measured_at, cached} or None when the
-    Videos tab could not be read (nothing is cached for a failed read)."""
-    channel_id = (channel_id or "").strip()
-    if not channel_id:
+def _cached(conn, channel_id: str) -> Optional[dict]:
+    """The cached figure when it is under CACHE_DAYS old and was measured by the
+    current method, else None."""
+    row = conn.execute(_db.sql(
+        "SELECT typical_vpd, n, uploads_seen, method, measured_at FROM channel_view_baselines WHERE channel_id = ?",
+        "SELECT typical_vpd, n, uploads_seen, method, measured_at FROM channel_view_baselines WHERE channel_id = %s"),
+        (channel_id,)).fetchone()
+    if not row or row[3] != TYPICAL_METHOD:
         return None
-    ensure_table(conn)
-    if not refresh:
-        row = conn.execute(_db.sql(
-            "SELECT typical_vpd, n, uploads_seen, method, measured_at FROM channel_view_baselines WHERE channel_id = ?",
-            "SELECT typical_vpd, n, uploads_seen, method, measured_at FROM channel_view_baselines WHERE channel_id = %s"),
-            (channel_id,)).fetchone()
-        if row and row[3] == TYPICAL_METHOD:
-            try:
-                age = datetime.now(timezone.utc) - datetime.fromisoformat(row[4])
-            except ValueError:
-                age = timedelta(days=CACHE_DAYS + 1)
-            if age < timedelta(days=CACHE_DAYS):
-                return {"value": row[0], "n": row[1], "uploads_seen": row[2], "method": row[3],
-                        "measured_at": row[4], "cached": True}
+    try:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(row[4])
+    except ValueError:
+        return None
+    if age >= timedelta(days=CACHE_DAYS):
+        return None
+    return {"value": row[0], "n": row[1], "uploads_seen": row[2], "method": row[3],
+            "measured_at": row[4], "cached": True}
+
+
+def _measure(channel_id: str) -> Optional[tuple[dict, list]]:
+    """Read the channel's Videos tab (network only, no database). None when it
+    could not be read."""
     uploads = fetch_uploads(channel_id)
     if uploads is None:
         return None
-    t = typical_from_uploads(uploads)
+    return typical_from_uploads(uploads), uploads
+
+
+def _store(conn, channel_id: str, t: dict, uploads: list) -> dict:
     now = datetime.now(timezone.utc).isoformat()
-    sample = json.dumps(uploads[:30])
     conn.execute(_db.sql(
         "INSERT INTO channel_view_baselines (channel_id, typical_vpd, n, uploads_seen, method, sample, measured_at) "
         "VALUES (?,?,?,?,?,?,?) ON CONFLICT(channel_id) DO UPDATE SET typical_vpd = excluded.typical_vpd, "
@@ -222,9 +225,48 @@ def channel_typical(conn, channel_id: str, *, refresh: bool = False) -> Optional
         "VALUES (%s,%s,%s,%s,%s,%s::jsonb,%s) ON CONFLICT (channel_id) DO UPDATE SET typical_vpd = excluded.typical_vpd, "
         "n = excluded.n, uploads_seen = excluded.uploads_seen, method = excluded.method, "
         "sample = excluded.sample, measured_at = excluded.measured_at"),
-        (channel_id, t["value"], t["n"], t["uploads_seen"], t["method"], sample, now))
-    conn.commit()
+        (channel_id, t["value"], t["n"], t["uploads_seen"], t["method"], json.dumps(uploads[:30]), now))
     return dict(t, measured_at=now, cached=False)
+
+
+def channel_typical(conn, channel_id: str, *, refresh: bool = False) -> Optional[dict]:
+    """One channel's typical views a day, from the cache when it is fresh, else
+    measured now. -> {value, n, method, uploads_seen, measured_at, cached} or
+    None when the Videos tab could not be read (nothing is cached for that)."""
+    return channel_typicals(lambda: _nullctx(conn), [channel_id], refresh=refresh).get(
+        (channel_id or "").strip())
+
+
+class _nullctx:
+    """Lend an open connection to code that expects `with connect() as conn`."""
+    def __init__(self, conn): self.conn = conn
+    def __enter__(self): return self.conn
+    def __exit__(self, *exc): return False
+
+
+def channel_typicals(connect, channel_ids, *, refresh: bool = False, workers: int = 4) -> dict:
+    """{channel_id: typical or None} for several channels at once - the one path
+    both the dish refresh and the backfill use. `connect()` must give a
+    `with`-able connection; one is held only to read the cache and to write the
+    new figures, never while the Videos tabs are being read. The channels not
+    cached are read `workers` at a time."""
+    from concurrent.futures import ThreadPoolExecutor
+    ids = list(dict.fromkeys(c for c in ((x or "").strip() for x in channel_ids) if c))
+    out: dict = {}
+    with connect() as conn:
+        ensure_table(conn)
+        for ch in ids:
+            out[ch] = None if refresh else _cached(conn, ch)
+    todo = [ch for ch in ids if out[ch] is None]
+    if not todo:
+        return out
+    with ThreadPoolExecutor(max_workers=max(1, min(workers, len(todo)))) as pool:
+        measured = dict(zip(todo, pool.map(_measure, todo)))
+    with connect() as conn:
+        for ch, m in measured.items():
+            out[ch] = _store(conn, ch, *m) if m else None
+        conn.commit()
+    return out
 
 
 def is_short(length_s) -> bool:
@@ -251,12 +293,11 @@ def score(views_per_day: Optional[float], typical: Optional[dict], length_s=None
 
 
 # ------------------------------------------------------------------ backfill
-def backfill(conn, *, pause_s: float = 1.0, log=print) -> dict:
+def backfill(conn, *, log=print) -> dict:
     """Score the saved video winners that have no score yet (kept before
     2026-12-17). Only a BLANK `_master.video.score` is written; a row that has
-    one is left alone. One Videos-tab read per channel (cached), a pause between
-    reads. Postgres only. -> {rows, scored, unscored, channels, unreadable}."""
-    import time
+    one is left alone. One Videos-tab read per channel (cached). Postgres only.
+    -> {rows, scored, unscored, channels, unreadable}."""
     if not _db.is_pg():
         raise RuntimeError("video_score.backfill is written for Postgres")
     rows = conn.execute(_db.sql("SELECT 1 WHERE 0",
@@ -266,20 +307,12 @@ def backfill(conn, *, pause_s: float = 1.0, log=print) -> dict:
         "AND (data #> '{_master,video,score}' IS NULL "
         "     OR (data #>> '{_master,video,score,method}' = %s AND data #> '{_master,video,score,short}' IS NULL)) "
         "ORDER BY id"), (SCORE_METHOD,)).fetchall()
-    typ: dict = {}
     out = {"rows": len(rows), "scored": 0, "unscored": 0, "channels": 0, "unreadable": 0}
+    typ = channel_typicals(lambda: _nullctx(conn), [r[1] for r in rows])
+    out["channels"] = len(typ)
+    out["unreadable"] = sum(1 for t in typ.values() if t is None)
     for rid, ch, vpd, length_s in rows:
         ch = (ch or "").strip()
-        if ch and ch not in typ:
-            ensure_table(conn)
-            had_cache = conn.execute(_db.sql("SELECT 1 WHERE 0",
-                "SELECT 1 FROM channel_view_baselines WHERE channel_id = %s"), (ch,)).fetchone()
-            typ[ch] = channel_typical(conn, ch)
-            out["channels"] += 1
-            if typ[ch] is None:
-                out["unreadable"] += 1
-            if not had_cache:
-                time.sleep(pause_s)
         s = score(vpd, typ.get(ch) if ch else None, int(length_s) if (length_s or "").isdigit() else None)
         # blank, or written by this method before Shorts were known (no `short` key)
         conn.execute(_db.sql("SELECT 1 WHERE 0",
