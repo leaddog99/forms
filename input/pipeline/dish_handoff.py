@@ -28,9 +28,15 @@ a Thai YELLOW curry to Thai Red Curry. The label rule's margin was measured on
 pages BOTH dishes had already picked - a far stronger prior than "the search
 for the general name returned it". Distance is still computed and logged.
 
-A page a challenger wins is not saved here:
+A page a challenger wins is not saved AS A WINNER here:
 the general dish takes its next candidate (the slot backfills like any other
 reject), and the page is recorded here for the winner.
+
+KEPT IN THE LIBRARY (curator "option 4", 2026-12-17). The extraction was paid for,
+so the refresh also saves the page as an ordinary library row with no winner
+block. The save path matches it (its likelyDish names the child), so it shows at
+once as a MEMBER of the child, not a winner; the child's next refresh decides
+whether it wins. A page already in the library is left exactly as it is.
 
 THE HAND-OFF. The page does not go straight into the sibling's winners: each
 dish ranks its own cohort. It joins the sibling's NEXT refresh as an ordinary
@@ -91,9 +97,10 @@ def _words(name: str) -> set:
             if w not in dish_match._GENERIC_DISH_WORDS}
 
 
-def more_specific_dishes(conn: sqlite3.Connection, dish_name: str) -> list[str]:
+def name_word_dishes(conn: sqlite3.Connection, dish_name: str) -> list[str]:
     """Catalog dishes whose name holds every distinctive word of `dish_name`, and
-    more. Roasted Cauliflower and Cauliflower Soup for Cauliflower."""
+    more. Roasted Cauliflower and Cauliflower Soup for Cauliflower. A GUESS from
+    wording; dish_parents uses it to raise family proposals."""
     mine = _words(dish_name)
     if not mine:
         return []
@@ -104,6 +111,54 @@ def more_specific_dishes(conn: sqlite3.Connection, dish_name: str) -> list[str]:
         if mine < w:
             out.append(name)
     return out
+
+
+def _family(conn: sqlite3.Connection) -> dict:
+    """{dish: parent} over the curator's links (dishes.parent)."""
+    return {n: p for n, p in conn.execute("SELECT name, parent FROM dishes WHERE parent IS NOT NULL")}
+
+
+def descendants(conn: sqlite3.Connection, dish_name: str, *, links: Optional[dict] = None) -> set:
+    """Every dish under `dish_name` by the parent links, at any depth."""
+    links = links if links is not None else _family(conn)
+    kids: dict = {}
+    for c, p in links.items():
+        kids.setdefault(p, set()).add(c)
+    out, stack = set(), [dish_name]
+    while stack:
+        for c in kids.get(stack.pop(), ()):
+            if c not in out:
+                out.add(c)
+                stack.append(c)
+    return out
+
+
+def ancestors(conn: sqlite3.Connection, dish_name: str, *, links: Optional[dict] = None) -> set:
+    links = links if links is not None else _family(conn)
+    out, n = set(), dish_name
+    while links.get(n) and links[n] not in out:
+        n = links[n]
+        out.add(n)
+    return out
+
+
+def more_specific_dishes(conn: sqlite3.Connection, dish_name: str) -> list[str]:
+    """The dishes a page found by `dish_name`'s refresh may be handed on to.
+
+    DISH PARENTS STEP 4 (2026-12-17). The curator's parent links come first: every
+    descendant of this dish. Before this, only the name-word guess decided, so a
+    Souvlaki ("Souvlaki (Greece)") refresh could not hand a page to Pork Souvlaki,
+    nor Ragù to Bolognese, and would seat those pages on the parent.
+    The name-word guess is KEPT for dishes not yet linked (Roasted Broccoli is not
+    under Broccoli): a hand-on still needs the page's own likelyDish to NAME the
+    challenger (better_home), so a wrong guess about lineage cannot move a page
+    the page itself doesn't claim. An ANCESTOR is never a challenger: a page in a
+    child's run is not handed UP to its parent."""
+    links = _family(conn)
+    down = descendants(conn, dish_name, links=links)
+    up = ancestors(conn, dish_name, links=links)
+    guess = [n for n in name_word_dishes(conn, dish_name) if n not in up and n not in down]
+    return sorted(down) + guess
 
 
 def better_home(conn: sqlite3.Connection, rec_vec, dish_name: str, *,

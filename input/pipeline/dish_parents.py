@@ -8,7 +8,7 @@ link is `dishes.parent` (the parent's immutable `name`; NULL = top of its family
 THE RULE: a link is never inferred. `propose()` gathers evidence for a candidate
 parent and stores one proposal per child in `dish_parent_proposals`; only
 `decide(..., approve=True)` writes `dishes.parent`, and only the curator calls it.
-The candidates come from the name-word guess (dish_handoff.more_specific_dishes),
+The candidates come from the name-word guess (dish_handoff.name_word_dishes),
 which is exactly what the parent links replace: wording is not lineage (Peanut
 Butter Cookies is not a Butter Cookies), so every candidate is a QUESTION.
 
@@ -158,7 +158,7 @@ def propose(conn, parent: str, children: Optional[list] = None, *, store: bool =
     if not P:
         raise ValueError(f"no dish named {parent!r}")
     parent = P["name"]
-    cands = children if children is not None else dish_handoff.more_specific_dishes(conn, parent)
+    cands = children if children is not None else dish_handoff.name_word_dishes(conn, parent)
     cands = [(_dish(conn, c) or {"name": c})["name"] for c in cands]
     names = dish_match.name_index(conn)
     pwords = dish_handoff._words(parent)

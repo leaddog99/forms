@@ -11246,9 +11246,37 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                 _why = (f"{_home['method']}: {canonical_name}={_home.get('current')} vs "
                         f"{_home['to']}={_home.get('challenger')}")
                 if _ho_mode == "drop":
-                    print(f"[REFRESH-DISH] NOT SAVED - handed on to {_home['to']!r}, the more specific "
-                          f"dish it belongs to ({_why})  {(recipe_dict.get('name') or '')[:60]!r}  {url}")
+                    print(f"[REFRESH-DISH] NOT SAVED as a winner - handed on to {_home['to']!r}, the more "
+                          f"specific dish it belongs to ({_why})  {(recipe_dict.get('name') or '')[:60]!r}  {url}")
                     _record_reject(entry, f"handed-on: belongs to {_home['to']} ({_why})")
+                    # OPTION 4 (curator 2026-12-17): keep the paid extraction in the
+                    # library as a plain row with NO winner block. The save path
+                    # matches it to the child (its own likelyDish names it), so it is
+                    # a member of the child at once; the child's next refresh decides
+                    # whether it wins. A page already in the library is left alone:
+                    # this save carries no _master and must not strip anyone's.
+                    try:
+                        _ho_norm = normalize_url(url) or url
+                        with _db() as _hoc2:
+                            _ho_have = _hoc2.execute(
+                                "SELECT 1 FROM master_recipes WHERE url_normalized = ? AND user_id = 0",
+                                (_ho_norm,)).fetchone()
+                        if _ho_have:
+                            print(f"[REFRESH-DISH]   already in the library; left as it is  {url}")
+                        else:
+                            _lib = dict(recipe_dict)
+                            _lib.pop("_master", None)
+                            _lib["recipe_id"] = extract_result.get("recipe_id") or recipe_dict.get("id")
+                            _lib["user_id"] = 0
+                            _lib["_skip_auto_enrich"] = True
+                            await asyncio.to_thread(_save_recipe_core, _lib)
+                            print(f"[REFRESH-DISH]   kept in the library as a member of {_home['to']!r} "
+                                  f"(not a winner)  {url}")
+                    except Exception as _hle:
+                        if type(_hle).__name__ == "JobCancelled":
+                            raise
+                        print(f"[REFRESH-DISH]   could not keep it in the library "
+                              f"({type(_hle).__name__}: {_hle}); it is still queued for {_home['to']!r}")
                     continue
                 print(f"[REFRESH-DISH] (report) would hand on to {_home['to']!r} ({_why})  {url}")
 
