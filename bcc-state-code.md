@@ -27,6 +27,22 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 **Kofta** (new; manual refresh), with Greek Kebab (kebapia) under it. **Kebabs** (new parent; manual refresh; aliases Kabobs/Kebab/Kabob/Shish Kebab/Shish Kabob/Skewers), with Lamb Kabobs and Chicken Kabobs under it. #30010 got a dish_handoffs row to Kebabs. Rematch nearest-guesses now point at the new dishes: Kofta is the loose guess for a chicken tagine, a lamb tikka masala and a keema curry (the nearest rung, unconfident). Kebabs took Koobideh, Joojeh, and the Turkish chicken shish kebab. **None of the four new dishes has been refreshed** (no paid search run yet). Kebabs' card says cuisine Middle Eastern; it's meant as an international catch-all.
 
+**Parent vector experiment** (read-only; scripts in the session scratchpad). The question: can the parent sit closer to its children than they sit to each other?
+- **Rewording the cards alone does NOT work.** On souvlaki, a shared template with only the protein changed moved parent→child from 0.59 to 0.57 (child↔child 0.63), and with Lamb removed all 13 lamb pages went to Pork.
+- **What works is a blend, E: parent vector = normalize(its own family-card vector + mean of its children's vectors).**
+  - Souvlaki: 58/58 right homes; with Lamb removed, 13/13 lamb pages fall to the parent (today 9 Pork, 2 Chicken, 2 parent).
+  - A pure centroid also centres the parent but loses the parent's own pages (3 swordfish, Meatballs 2/11).
+- **Five families, labelled pages (right homes today → blend; hold-out = a child removed, do its pages fall to the parent):**
+  - Cobbler 50/50 → 50/50; hold-out 0/50 → 50/50.
+  - Cheesecake 80/80 → 80/80; hold-out 44/44 both.
+  - Enchiladas 31/31 → 31/31; hold-out 14/30 → 30/30 (after the alias fix below).
+  - Potatoes 177 → 174; hold-out 44 → 162/178. The 3 lost are pages labelled Roast Potatoes but 0.57–0.68 from it (Melting Potatoes, Patate al forno, Restaurant Style Roasted), which now go to Potatoes; by the curator's rule that's arguably correct.
+  - Meatballs 49 → 51; hold-out 7 → 43/43. "Homemade Meatballs" and "Meatballs With Any Meat" move from Turkey Meatballs to Meatballs.
+- An extra "a child wins when the page is within T" rule added nothing (T 0.40) or hurt slightly (0.45/0.50); dropped.
+- NOT adopted yet; the curator reviews before the other families.
+
+**Alias collisions fixed.** Enchiladas Verdes carried the alias "Enchiladas Suizas", a separate dish (created 12-13), so name-exact sent 18 Suizas pages to Verdes, at 0.66–0.73 from it. The alias was removed and Enchiladas Suizas linked under Enchiladas. A catalog scan found one more: White Chicken Chili had the alias "Chicken Chili", a separate dish; removed. 0 collisions now. A guard against aliases that equal another dish's name/display/alias belongs in update_dish (not built).
+
 **Curator asks, open:** the dish form redesign. An editable parent⇄children relationship with search; every button in a bottom bar, not scattered through the content; a full design makeover.
 
 ## Session log — 2026-12-14 — dish parents step 5: 69 misplaced winners released to their child dishes
