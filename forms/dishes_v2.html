@@ -32,13 +32,6 @@
     .qr-q{ resize:none; overflow:hidden; line-height:1.45; }
     /* Section groups: the page follows the work — dish, search, run, results,
        analysis, editorial — and each group names what Save does there. */
-    .d-jump{ display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 4px; }
-    .d-jump button{ font:inherit; font-size:.8em; cursor:pointer; padding:5px 12px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--ed-key); }
-    .d-jump button:hover{ border-color:var(--accent); color:var(--accent-dark); }
-    .d-group{ margin:38px 0 0; padding:0 0 12px; scroll-margin-top:14px; }
-    .d-group h2{ margin:0; font-size:1.18rem; font-weight:500; color:var(--ink); }
-    .d-group p{ margin:3px 0 0; font-size:.84em; color:var(--muted); }
-    .d-runbar{ display:flex; gap:10px; align-items:center; margin:0 0 12px; flex-wrap:wrap; }
     .d-runfacts{ margin:4px 0 6px; row-gap:9px; }
     .d-fetch{ margin-top:18px; }
     .d-fetch table{ border-collapse:collapse; font-size:.88em; font-variant-numeric:tabular-nums; }
@@ -57,6 +50,92 @@
     .d-check-status{ margin-top:8px; font-size:.78em; line-height:1.4; color:var(--muted); }
     .d-check-status a{ color:var(--accent-dark); }
     /* Sortable stat header over the winners/cohort lists */
+    /* ---- 2026-12-17 redesign, built to the style guide (f2n foundations, in this
+       app's tokens): 44 px primary controls, 40 secondary, radius 10, labels 13 px
+       semibold above fields, the unsaved state on the Save button, every page
+       action in one bar at the bottom. ---- */
+    .d-crumb{ font-size:.86rem; color:var(--muted); margin:2px 0 2px; overflow-wrap:anywhere; min-height:0; }
+    .d-crumb:empty{ display:none; }
+    .d-link{ border:0; background:none; padding:0 2px; font:inherit; color:var(--accent); cursor:pointer;
+      text-align:left; min-height:40px; display:inline-flex; align-items:center; }
+    .d-crumb .d-link{ min-height:32px; }
+    .d-link:hover{ color:var(--accent-dark); text-decoration:underline; }
+    /* Tabs: one row, scrolls sideways when narrow; selected = underline + colour, never colour alone. */
+    .d-tabs{ display:flex; gap:4px; margin:18px 0 0; border-bottom:1px solid var(--line); overflow-x:auto;
+      scrollbar-width:none; scroll-snap-type:inline proximity; }
+    .d-tabs [role="tab"]{ flex:none; position:relative; min-height:44px; padding:0 16px; border:0; background:none;
+      font:inherit; font-size:.92rem; font-weight:600; color:var(--muted); cursor:pointer; scroll-snap-align:start; border-radius:10px 10px 0 0; }
+    .d-tabs [role="tab"]:hover{ color:var(--ink); background:var(--card); }
+    .d-tabs [aria-selected="true"]{ color:var(--accent-dark); }
+    .d-tabs [aria-selected="true"]::after{ content:""; position:absolute; inset:auto 8px 0; border-block-end:3px solid var(--accent); }
+    .d-tabs [role="tab"]:focus-visible{ outline:3px solid var(--accent); outline-offset:-3px; }
+    .d-panel-note{ margin:16px 0 4px; font-size:.86rem; color:var(--muted); }
+    .d-note{ margin:6px 0 0; font-size:.84rem; color:var(--muted); min-height:0; }
+    .d-note:empty{ display:none; }
+    .d-note.bad{ color:var(--danger); }
+    /* Family */
+    .d-fam-grid{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:24px; }
+    .d-fam-col{ display:flex; flex-direction:column; gap:6px; min-width:0; }
+    .d-lbl{ font-size:.8rem; font-weight:600; color:var(--ed-ink-soft, var(--ink)); }
+    .d-lbl-sm{ font-size:.8rem; font-weight:600; color:var(--ed-ink-soft, var(--ink)); margin-top:10px; }
+    .d-count{ color:var(--muted); font-weight:400; }
+    .d-fam-list{ list-style:none; margin:0; padding:0; border-top:1px solid var(--line); }
+    .d-fam-item{ display:flex; align-items:center; gap:10px; min-height:52px; padding:4px 0; border-bottom:1px solid var(--line); }
+    .d-fam-main{ flex:1 1 auto; min-width:0; display:flex; flex-direction:column; }
+    .d-fam-main .d-link{ min-height:28px; font-size:1rem; overflow-wrap:anywhere; }
+    .d-fam-sub{ font-size:.8rem; color:var(--muted); }
+    .d-fam-none{ margin:0; padding:12px 0; color:var(--muted); font-size:.9rem; border-top:1px solid var(--line); }
+    .d-fam-pick{ display:flex; gap:8px; }
+    .d-fam-pick input{ flex:1 1 auto; min-width:0; min-height:40px; padding:0 12px; border:1px solid var(--line);
+      border-radius:10px; font:inherit; font-size:1rem; background:var(--card); color:var(--ink); }
+    .ed-btn.sm{ min-height:40px; padding:4px 14px; border-radius:10px; font-size:.88rem; }
+    .ed-btn.quiet{ border-color:transparent; background:transparent; color:var(--accent); }
+    .ed-btn.quiet:hover{ color:var(--accent-dark); text-decoration:underline; }
+    /* The action bar: stays in reach at the bottom of the window.
+       Back | Refresh | Save Delete (curator 2026-12-17). */
+    .d-bar{ position:sticky; bottom:0; z-index:5; display:flex; flex-wrap:wrap; gap:8px 10px; align-items:center;
+      margin:28px 0 0; padding:12px 0 calc(12px + env(safe-area-inset-bottom)); background:var(--bg, #f8f4ed);
+      border-top:1px solid var(--line); box-shadow:0 -8px 16px -12px rgba(42,33,27,.25); }
+    .d-bar .d-bb{ position:relative; min-height:44px; min-width:88px; padding:0 20px; border-radius:10px; font-weight:600;
+      font-size:.95rem; display:inline-flex; align-items:center; justify-content:center; white-space:nowrap; }
+    .d-bar .d-bb:focus-visible{ outline:3px solid var(--accent); outline-offset:2px; }
+    .d-sep{ width:1px; align-self:stretch; margin:6px 4px; background:var(--line); }
+    .d-bar .d-bb.danger-solid{ background:var(--ed-warn, #a5281b); border-color:var(--ed-warn, #a5281b); color:#fff; }
+    .d-bar .d-bb.busy{ background:var(--accent-soft); border-color:var(--accent-soft); color:var(--accent-dark); cursor:progress; }
+    .d-bar .d-bb.done{ background:#e3eedd; border-color:#c4dbb8; color:#2f5a22; cursor:default; }
+    /* OFF: greyed, dashed edge, no-entry cursor. Never colour alone. */
+    .d-bar .d-bb[aria-disabled="true"]:not(.busy):not(.done){ background:#f1ebe2; border:1px dashed #cfc3b5; color:#8a7e72; cursor:not-allowed; }
+    .d-bar .d-bb[aria-disabled="true"]:hover{ text-decoration:none; }
+    .d-tip{ position:absolute; bottom:calc(100% + 8px); z-index:6; padding:10px 12px; border-radius:10px;
+      background:var(--ink); color:#fffaf2; font-size:.84rem; line-height:1.45; box-shadow:0 6px 20px rgba(40,30,20,.2); }
+    .d-bar-status{ flex:1 1 100%; order:9; margin:0; font-size:.84rem; color:var(--muted); }
+    .d-bar-status:empty{ display:none; }
+    /* Field buttons: beside the label or heading of what they change. */
+    .d-fhead{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:0 0 8px; }
+    .d-fhead label{ margin:0; }
+    .d-fhead .d-note{ margin:0; }
+    .d-fbtn{ display:inline-flex; align-items:center; min-height:32px; padding:0 14px; border:1px solid var(--line);
+      border-radius:999px; background:var(--card); color:var(--accent); font:inherit; font-size:.84rem; font-weight:600; cursor:pointer; }
+    .d-fbtn:hover{ border-color:var(--accent); color:var(--accent-dark); }
+    .d-fbtn:focus-visible{ outline:3px solid var(--accent); outline-offset:2px; }
+    .d-fbtn:disabled, .d-fbtn[data-hold]{ background:#f1ebe2; border:1px dashed #cfc3b5; color:#8a7e72; cursor:not-allowed; }
+    .d-fbtn[data-hold]{ pointer-events:none; }
+    /* The page's fading confirmations rise above the bar instead of covering it. */
+    #ls-flash{ bottom:96px !important; }
+    @media (max-width: 700px){
+      .d-fam-grid{ grid-template-columns:1fr; }
+      .ed-btn.sm, .d-fam-pick input{ min-height:44px; }
+      .d-fbtn{ min-height:40px; }
+    }
+    /* Phone: the four buttons share the width equally on one row. */
+    @media (max-width: 560px){
+      .d-bar{ flex-wrap:wrap; gap:6px; padding:10px 0 calc(10px + env(safe-area-inset-bottom)); }
+      .d-bar .d-bb{ flex:1 1 0; min-width:0; padding:0 4px; font-size:.9rem; }
+      .d-sep{ margin:6px 1px; }
+    }
+    @media (prefers-reduced-motion: no-preference){
+      .d-tabs [role="tab"]{ transition:color .15s, background-color .15s; }
+    }
   </style>
 </head>
 <body>
@@ -310,7 +389,7 @@
       let before = null;
       btn.addEventListener('click', async () => {
         if (btn.dataset.undo === '1'){            // second role: put the old text back
-          box.value = before ?? ''; btn.dataset.undo = ''; btn.textContent = 'Retry';
+          box.value = before ?? ''; btn.dataset.undo = ''; btn.textContent = 'Rewrite';
           note.textContent = 'Put back.';
           box.dispatchEvent(new Event('input', {bubbles: true}));
           return;
@@ -335,7 +414,7 @@
         } finally { btn.disabled = false; }
       });
       // Typing after a rewrite ends the Undo offer: the box is the curator's again.
-      box.addEventListener('keydown', () => { if (btn.dataset.undo === '1'){ btn.dataset.undo = ''; btn.textContent = 'Retry'; } });
+      box.addEventListener('keydown', () => { if (btn.dataset.undo === '1'){ btn.dataset.undo = ''; btn.textContent = 'Rewrite'; } });
     }
 
     /* ----------------------------- derivations ----------------------------- */
@@ -499,6 +578,282 @@
         </section>`;
     }
 
+    /* ------------------------------ tabs ------------------------------
+       The six groups are tab panels (curator 2026-12-17 redesign). The open tab
+       survives picking another dish (same session), so a curator working
+       through results stays on Results. Hidden panels use hidden="until-found":
+       find-in-page still reaches them and opens their tab (beforematch). */
+    const DISH_TABS = [['dish', 'Dish'], ['search', 'Search'], ['run', 'Run'],
+                       ['results', 'Results'], ['analysis', 'Analysis'], ['editorial', 'Commerce & editorial']];
+    let _tab = (() => { try { const t = sessionStorage.getItem('dishTab'); return DISH_TABS.some(x => x[0] === t) ? t : 'dish'; } catch { return 'dish'; } })();
+    function showTab(k, focus){
+      if (!DISH_TABS.some(x => x[0] === k)) return;
+      _tab = k; try { sessionStorage.setItem('dishTab', k); } catch {}
+      for (const [t] of DISH_TABS){
+        const b = $('#tab_' + t), p = $('#p_' + t);
+        if (b){ b.setAttribute('aria-selected', String(t === k)); b.tabIndex = t === k ? 0 : -1; }
+        if (p){ if (t === k) p.removeAttribute('hidden'); else p.hidden = 'until-found'; }
+      }
+      const sel = $('#tab_' + k);
+      if (sel){ sel.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' }); if (focus) sel.focus(); }
+      // A panel that was hidden measured its auto-grow boxes at zero height.
+      $('#p_' + k)?.querySelectorAll('textarea.auto-grow').forEach(autoGrow);
+    }
+    function initTabs(){
+      const list = $('#dTabs'); if (!list) return;
+      list.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
+      list.addEventListener('keydown', (e) => {
+        const keys = DISH_TABS.map(x => x[0]); let i = keys.indexOf(_tab);
+        if (e.key === 'ArrowRight') i = (i + 1) % keys.length;
+        else if (e.key === 'ArrowLeft') i = (i - 1 + keys.length) % keys.length;
+        else if (e.key === 'Home') i = 0;
+        else if (e.key === 'End') i = keys.length - 1;
+        else return;
+        e.preventDefault(); showTab(keys[i], true);
+      });
+      for (const [t] of DISH_TABS){
+        $('#p_' + t)?.addEventListener('beforematch', () => showTab(t));
+      }
+      showTab(_tab);
+    }
+
+    /* ----------------------------- family -----------------------------
+       Parent <-> children, editable here (curator 2026-12-17). The links are
+       dishes.parent, written through PUT /dishes/{name}/parent, which runs the
+       same guards as the CLI (dish_parents.decide: no self-link, no cycle,
+       at most 3 levels). They save as they are made - they are not part of the
+       form's Save. Pickers are native <input list> over the loaded catalogue. */
+    const FAM_MAX_DEPTH = 3;
+    const _lc = (x) => String(x || '').toLowerCase();
+    function famDish(name){ if (!name) return null; return dishes[name] || Object.values(dishes).find(x => _lc(x.name) === _lc(name)) || null; }
+    function famChildren(name){
+      return Object.values(dishes).filter(x => x.parent && _lc(x.parent) === _lc(name))
+        .sort((a, b) => (a.display_name || a.name).localeCompare(b.display_name || b.name));
+    }
+    function famAncestors(name){
+      const out = [], seen = new Set([_lc(name)]); let cur = famDish(name);
+      while (cur && cur.parent && !seen.has(_lc(cur.parent))){
+        seen.add(_lc(cur.parent)); const p = famDish(cur.parent); if (!p) break; out.unshift(p); cur = p;
+      }
+      return out;
+    }
+    function famDescendants(name){
+      const out = new Set(), todo = [name];
+      while (todo.length){ for (const k of famChildren(todo.pop())) if (!out.has(_lc(k.name))){ out.add(_lc(k.name)); todo.push(k.name); } }
+      return out;
+    }
+    function famHeight(name, seen = new Set()){
+      if (seen.has(_lc(name))) return 0; seen.add(_lc(name));
+      const kids = famChildren(name); return kids.length ? 1 + Math.max(...kids.map(k => famHeight(k.name, seen))) : 0;
+    }
+    // Why `child` may not go under `parent`, or '' when it may (the server checks again).
+    function famBlocked(child, parent){
+      if (_lc(child) === _lc(parent)) return 'a dish cannot be its own parent';
+      if (famDescendants(child).has(_lc(parent))) return `${parent} is already under ${child}, so that would be a loop`;
+      const depth = famAncestors(parent).length + 1 + famHeight(child) + 1;
+      if (depth > FAM_MAX_DEPTH) return `the family would be ${depth} levels deep (at most ${FAM_MAX_DEPTH})`;
+      return '';
+    }
+    function famResolve(text){
+      const t = _lc(String(text || '').trim()); if (!t) return null;
+      return Object.values(dishes).find(x => _lc(x.name) === t) || Object.values(dishes).find(x => _lc(x.display_name) === t) || null;
+    }
+    const famLabel = (x) => x.display_name || x.name;
+    function famSub(x){
+      const kids = famChildren(x.name).length;
+      return [x.chapter, x.last_run_count != null ? `${x.last_run_count} kept` : 'never run',
+              kids ? `${kids} ${kids === 1 ? 'child' : 'children'}` : ''].filter(Boolean).join(' · ');
+    }
+    function famCrumbHtml(d){
+      const up = famAncestors(d.name);
+      if (!up.length) return '';
+      return up.map(a => `<button type="button" class="d-link" data-go="${escapeHtml(a.name)}">${escapeHtml(famLabel(a))}</button>`).join('<span aria-hidden="true"> › </span>')
+        + `<span aria-hidden="true"> › </span><span aria-current="page">${escapeHtml(famLabel(d))}</span>`;
+    }
+    function famOptions(){
+      return Object.values(dishes).sort((a, b) => famLabel(a).localeCompare(famLabel(b)))
+        .map(x => `<option value="${escapeHtml(famLabel(x))}">${escapeHtml([x.display_name !== x.name ? x.name : '', x.chapter].filter(Boolean).join(' · '))}</option>`).join('');
+    }
+    function renderFamily(d){
+      const box = $('#famBlock'); if (!box) return;
+      const parent = famDish(d.parent), kids = famChildren(d.name);
+      box.innerHTML = `
+        <h3 class="ed-block-label" id="famTitle">Family
+          <button type="button" class="info-dot" data-info-title="Family" data-info="A <b>parent</b> is the general dish (Souvlaki); its <b>children</b> are the specific ones (Pork Souvlaki, Chicken Souvlaki).<br><br>When a parent&#39;s refresh finds a page that names one of its children, the page is handed on to the child instead of being kept as the parent&#39;s winner.<br><br>Links save the moment you make them; they are not part of Save. A family is at most ${FAM_MAX_DEPTH} levels deep, and a dish cannot sit under its own child.">i</button></h3>
+        <div class="d-fam-grid">
+          <div class="d-fam-col">
+            <span class="d-lbl">Parent</span>
+            ${parent ? `<ul class="d-fam-list"><li class="d-fam-item">
+                <span class="d-fam-main"><button type="button" class="d-link" data-go="${escapeHtml(parent.name)}">${escapeHtml(famLabel(parent))}</button>
+                  <span class="d-fam-sub">${escapeHtml(famSub(parent))}</span></span>
+                <button type="button" class="ed-btn sm quiet" data-unparent="${escapeHtml(d.name)}" aria-label="Take ${escapeHtml(famLabel(d))} out of ${escapeHtml(famLabel(parent))}'s family">Remove</button>
+              </li></ul>`
+              : d.parent ? `<p class="d-fam-none">Its parent “${escapeHtml(d.parent)}” is not in the catalogue.</p>`
+              : `<p class="d-fam-none">None. This dish is the top of its family.</p>`}
+            <label class="d-lbl-sm" for="famParentIn">${parent ? 'Move under another parent' : 'Put it under a parent'}</label>
+            <div class="d-fam-pick">
+              <input id="famParentIn" list="famDishList" autocomplete="off" spellcheck="false" placeholder="Search dishes…" aria-describedby="famStatus">
+              <button type="button" class="ed-btn sm" id="famParentBtn">Set parent</button>
+            </div>
+          </div>
+          <div class="d-fam-col">
+            <span class="d-lbl">Children <span class="d-count">${kids.length || ''}</span></span>
+            ${kids.length ? `<ul class="d-fam-list">${kids.map(k => `<li class="d-fam-item">
+                <span class="d-fam-main"><button type="button" class="d-link" data-go="${escapeHtml(k.name)}">${escapeHtml(famLabel(k))}</button>
+                  <span class="d-fam-sub">${escapeHtml(famSub(k))}</span></span>
+                <button type="button" class="ed-btn sm quiet" data-unchild="${escapeHtml(k.name)}" aria-label="Take ${escapeHtml(famLabel(k))} out of this family">Remove</button>
+              </li>`).join('')}</ul>`
+              : `<p class="d-fam-none">No children.</p>`}
+            <label class="d-lbl-sm" for="famChildIn">Add a child</label>
+            <div class="d-fam-pick">
+              <input id="famChildIn" list="famDishList" autocomplete="off" spellcheck="false" placeholder="Search dishes…" aria-describedby="famStatus">
+              <button type="button" class="ed-btn sm" id="famChildBtn">Add child</button>
+            </div>
+          </div>
+        </div>
+        <datalist id="famDishList">${famOptions()}</datalist>
+        <p class="d-note" id="famStatus" role="status"></p>`;
+      const say = (msg, bad) => { const st = $('#famStatus'); if (st){ st.textContent = msg; st.classList.toggle('bad', !!bad); } };
+      async function link(child, parentName, okMsg){
+        try {
+          const r = await fetch(`/dishes/${encodeURIComponent(child)}/parent`, {
+            method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ parent: parentName }) });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
+          const cd = famDish(child); if (cd) cd.parent = j.parent ?? null;
+          renderFamily(dishes[d.name] || d);
+          const cr = $('#famCrumb'); if (cr) cr.innerHTML = famCrumbHtml(dishes[d.name] || d);
+          renderList();
+          say(okMsg);
+        } catch (e){ say(`Not changed: ${e.message || e}`, true); }
+      }
+      // The block re-renders in place after each link: wire its clicks once.
+      box._famLink = link;
+      if (!box.dataset.wired) box.dataset.wired = '1', box.addEventListener('click', (e) => {
+        const link = box._famLink;
+        const go = e.target.closest('[data-go]');
+        if (go){ const n = go.dataset.go; if (dishes[n] && n !== selected && okToLeave()){ selected = n; renderList(); renderMain(); nav.afterSelect(); } return; }
+        const up = e.target.closest('[data-unparent]');
+        if (up){ link(d.name, null, `${famLabel(d)} is now the top of its own family.`); return; }
+        const uc = e.target.closest('[data-unchild]');
+        if (uc){ const k = famDish(uc.dataset.unchild); link(uc.dataset.unchild, null, `${k ? famLabel(k) : uc.dataset.unchild} is no longer under ${famLabel(d)}.`); return; }
+      });
+      const pick = (inputSel, act) => {
+        const inp = $(inputSel); if (!inp) return;
+        const run = () => {
+          const x = famResolve(inp.value);
+          if (!x){ say(inp.value.trim() ? `No dish is called “${inp.value.trim()}”. Pick one from the list.` : 'Type a dish name first.', true); return; }
+          act(x);
+        };
+        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter'){ e.preventDefault(); run(); } });
+        return run;
+      };
+      const setP = pick('#famParentIn', (x) => {
+        const why = famBlocked(d.name, x.name); if (why){ say(`Not changed: ${why}.`, true); return; }
+        link(d.name, x.name, `${famLabel(d)} is now under ${famLabel(x)}.`);
+      });
+      const addC = pick('#famChildIn', (x) => {
+        const why = famBlocked(x.name, d.name); if (why){ say(`Not changed: ${why}.`, true); return; }
+        const from = x.parent && _lc(x.parent) !== _lc(d.name) ? famDish(x.parent) : null;
+        link(x.name, d.name, `${famLabel(x)} is now under ${famLabel(d)}` + (from ? ` (moved from ${famLabel(from)}).` : '.'));
+      });
+      $('#famParentBtn')?.addEventListener('click', () => setP && setP());
+      $('#famChildBtn')?.addEventListener('click', () => addC && addC());
+    }
+
+    /* ----------------------------- action bar -----------------------------
+       State lives here, not on the buttons; updateBar() paints it. */
+    let _dirty = false, _saveState = 'idle', _queuing = false, _deleting = false, _delArmed = false;
+    let _run = null, _cancelRun = null;    // _run = { jobId, dish, cancelling } for the live refresh
+    const BAR_TIPS = {
+      backBtn: 'Show the dish list. On a phone it slides in over the form; on a wide screen it moves to the list and its search box.',
+      refreshBtn: 'Run this dish’s saved search lines, check and score the recipes, and keep the winners and up to 3 videos. Takes a few minutes; the button turns into Cancel while it runs.',
+      cancel: 'A refresh is running. Cancel stops it after the current search page or candidate; what it already saved stays.',
+      saveBtn: 'Save your changes to this dish. Family links and product classes save on their own as you make them.',
+      deleteBtn: 'Delete this dish. Press twice to be sure. Its recipes stay in the library and move to the nearest remaining dish.',
+      armed: 'Press again within 4 seconds to delete. The note below says what happens to its recipes.',
+    };
+    function _paint(id, label, kind, why, tip){
+      const b = $('#' + id); if (!b) return;
+      b.textContent = label;
+      b.classList.toggle('primary', kind === 'primary');
+      b.classList.toggle('danger', kind === 'danger');
+      b.classList.toggle('danger-solid', kind === 'danger-solid');
+      b.classList.toggle('busy', kind === 'busy');
+      b.classList.toggle('done', kind === 'done');
+      const off = !!why || kind === 'busy' || kind === 'done';
+      b.setAttribute('aria-disabled', String(off));
+      b.dataset.tip = why || tip || '';
+    }
+    function updateBar(){
+      if (!$('#dBar')) return;
+      const writing = _saveState === 'saving' || _deleting;
+      const wait = 'Wait a moment: a save or delete is still going through.';
+      const runHere = _run && _run.dish === selected;
+      _paint('backBtn', 'Back', '', writing ? wait : '', BAR_TIPS.backBtn);
+      if (runHere && _run.cancelling) _paint('refreshBtn', 'Stopping…', 'busy', '', 'Stopping after the current search page or candidate.');
+      else if (runHere) _paint('refreshBtn', 'Cancel', 'danger', '', BAR_TIPS.cancel);
+      else if (_queuing) _paint('refreshBtn', 'Starting…', 'busy', '', 'Queuing the refresh.');
+      else _paint('refreshBtn', 'Refresh', '',
+        writing ? wait : _dirty ? 'Off until you Save: a refresh runs the saved search lines, so your unsaved changes would not be used.' : '',
+        BAR_TIPS.refreshBtn);
+      if (_saveState === 'saving') _paint('saveBtn', 'Saving…', 'busy', '', 'Saving your changes.');
+      else if (_saveState === 'saved') _paint('saveBtn', 'Saved', 'done', '', 'Saved.');
+      else _paint('saveBtn', 'Save', 'primary',
+        _deleting ? 'The dish is being deleted.' : !_dirty ? 'Nothing to save yet. It switches on when you change a field.' : '',
+        BAR_TIPS.saveBtn);
+      if (_deleting) _paint('deleteBtn', 'Deleting…', 'busy', '', 'Deleting this dish.');
+      else if (_delArmed) _paint('deleteBtn', 'Sure?', 'danger-solid', '', BAR_TIPS.armed);
+      else _paint('deleteBtn', 'Delete', 'danger',
+        runHere ? 'Off while a refresh runs. Cancel it or wait for it to finish.' : _saveState === 'saving' ? 'Wait a moment: a save is going through.' : '',
+        BAR_TIPS.deleteBtn);
+      // Field buttons follow the same rule: off while a save or delete is going through.
+      for (const id of ['descRetryBtn', 'sigMeasureBtn', 'dpcProposeBtn', 'storyDraftBtn'])
+        $('#' + id)?.toggleAttribute('data-hold', writing);
+      const open = document.querySelector('.d-bar [aria-describedby="barTip"]');
+      if (open) showBarTip(open);
+    }
+    function showBarTip(b){
+      const tip = $('#barTip'), bar = $('#dBar'); if (!tip || !bar || !b.dataset.tip) return hideBarTip();
+      document.querySelectorAll('.d-bar [aria-describedby="barTip"]').forEach(x => x !== b && x.removeAttribute('aria-describedby'));
+      tip.textContent = b.dataset.tip; tip.hidden = false;
+      b.setAttribute('aria-describedby', 'barTip');
+      const br = bar.getBoundingClientRect(), r = b.getBoundingClientRect();
+      const w = Math.min(260, br.width - 16);
+      tip.style.width = w + 'px';
+      tip.style.left = Math.max(8, Math.min(r.left - br.left, br.width - w - 8)) + 'px';
+    }
+    function hideBarTip(){
+      const tip = $('#barTip'); if (tip) tip.hidden = true;
+      document.querySelectorAll('.d-bar [aria-describedby="barTip"]').forEach(x => x.removeAttribute('aria-describedby'));
+    }
+    function initBar(d){
+      const bar = $('#dBar'); if (!bar) return;
+      // An off button swallows the press (capture phase, before its own handler)
+      // and shows why it is off instead.
+      bar.addEventListener('click', (e) => {
+        const b = e.target.closest('button'); if (!b) return;
+        if (b.getAttribute('aria-disabled') === 'true'){ e.preventDefault(); e.stopImmediatePropagation(); showBarTip(b); }
+      }, true);
+      for (const b of bar.querySelectorAll('button')){
+        b.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') showBarTip(b); });
+        b.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hideBarTip(); });
+        b.addEventListener('focus', () => { if (b.matches(':focus-visible')) showBarTip(b); });
+        b.addEventListener('blur', hideBarTip);
+        // Touch: press and hold shows the explainer for a moment instead of acting.
+        b.addEventListener('contextmenu', (e) => { e.preventDefault(); showBarTip(b); setTimeout(hideBarTip, 2600); });
+      }
+      bar.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideBarTip(); });
+      $('#backBtn').addEventListener('click', () => { hideBarTip(); nav.open_(); setTimeout(() => $('#search')?.focus(), 0); });
+      $('#refreshBtn').addEventListener('click', () => {
+        if (_run && _run.dish === d.name){ if (_cancelRun) _cancelRun(); return; }
+        showTab('run'); doRefresh(d);
+      });
+      $('#saveBtn').addEventListener('click', () => doSave(d));
+      $('#deleteBtn').addEventListener('click', () => doDelete(d));
+      updateBar();
+    }
+
     function renderDetail(d){
       // Next scheduled auto-refresh (derived server-side as
       // last_refreshed + refresh_ttl_days). Manual-only dishes (no TTL) have
@@ -525,6 +880,7 @@
           </div>
         </div>
 
+        <nav class="d-crumb" id="famCrumb" aria-label="Family">${famCrumbHtml(d)}</nav>
         <h1 class="ed-title">${escapeHtml(d.display_name || d.name)}</h1>
         ${d.display_name_set ? `<p class="ed-submeta" style="margin:-2px 0 0">join key: <code>${escapeHtml(d.name)}</code> · immutable</p>` : ''}
         <div class="ed-status-strip">
@@ -532,13 +888,14 @@
           <span class="ed-pill ${d.is_due ? 'warn' : ''}"><i class="d"></i>${nextRunLabel}</span>
           <span class="ed-pill"><i class="d"></i>top ${d.top_n_final} · TTL ${ttlLabel}</span>
           ${d.chapter ? `<span class="ed-pill"><i class="d"></i>${escapeHtml(d.chapter)}</span>` : ''}
+          ${famChildren(d.name).length ? `<span class="ed-pill"><i class="d"></i>parent of ${famChildren(d.name).length}</span>` : ''}
         </div>
-        <nav class="d-jump" id="dJump" aria-label="Sections">
-          ${[['dish','Dish'],['search','Search'],['run','Run'],['results','Results'],['analysis','Analysis'],['editorial','Commerce and editorial']]
-            .map(([k, t]) => `<button type="button" data-jump="g_${k}">${t}</button>`).join('')}
-        </nav>
+        <div class="d-tabs" role="tablist" aria-label="Dish sections" id="dTabs">
+          ${DISH_TABS.map(([k, t]) => `<button type="button" role="tab" id="tab_${k}" data-tab="${k}"
+             aria-selected="${k === _tab}" tabindex="${k === _tab ? 0 : -1}">${t}</button>`).join('')}
+        </div>
 
-        <header class="d-group" id="g_dish"><h2>Dish</h2><p>What it is called and what you know about it. Saved with the Save button.</p></header>
+        <div role="tabpanel" class="d-panel" id="p_dish" aria-labelledby="tab_dish"><p class="d-panel-note">What it is called, where it sits in its family, and what you know about it. Family links save as you make them; the rest saves with Save.</p>
         <section class="ed-block d-first">
           <h3 class="ed-block-label">Names</h3>
         <div class="ed-field full" style="margin:0 0 16px">
@@ -554,16 +911,15 @@
 
         </section>
 
+        <section class="ed-block d-fam" id="famBlock" aria-labelledby="famTitle"></section>
+
         <section class="ed-block">
           <h3 class="ed-block-label">Curator notes</h3>
           <textarea id="f_notes" class="ed-notes" style="min-height:90px" placeholder="Scope, query tuning rationale, known issues…">${escapeHtml(d.notes || '')}</textarea>
           <div class="ed-field full" style="margin:14px 0 0">
-            <label for="f_description">Description <button type="button" class="info-dot" data-info-title="Dish description" data-info="One line saying what this dish is. It was written automatically and can be wrong.<br><br><b>It matters:</b> recipes are matched to this dish using a profile (cuisine, main ingredients, technique) that is built from this description.<br><br><b>To correct it</b>, rewrite it in your own words and Save. The profile is rebuilt from what you wrote.<br><b>Retry</b> has it rewritten for you by our strongest model. It runs this dish\u2019s first search line and reads the results, the recipes filed under this dish and your curator notes, instead of guessing from the name. Put anything it should know in Curator notes first (for example: not a brown sauce). Nothing is stored until you Save.">i</button></label>
-            <textarea id="f_description" class="ed-notes" style="min-height:64px" placeholder="Press Retry to have it written for you">${escapeHtml(d.description || '')}</textarea>
-            <div style="margin-top:6px">
-              <button type="button" class="ed-btn" id="descRetryBtn" style="padding:3px 11px">Retry</button>
-              <span id="descRetryNote" style="color:var(--muted);margin-left:8px"></span>
-            </div>
+            <div class="d-fhead"><label for="f_description">Description <button type="button" class="info-dot" data-info-title="Dish description" data-info="One line saying what this dish is. It was written automatically and can be wrong.<br><br><b>It matters:</b> recipes are matched to this dish using a profile (cuisine, main ingredients, technique) that is built from this description.<br><br><b>To correct it</b>, rewrite it in your own words and Save. The profile is rebuilt from what you wrote.<br><b>Rewrite</b>, beside this label, has it rewritten for you by our strongest model. It runs this dish\u2019s first search line and reads the results, the recipes filed under this dish and your curator notes, instead of guessing from the name. Put anything it should know in Curator notes first (for example: not a brown sauce). Nothing is stored until you Save.">i</button></label><button type="button" class="d-fbtn" id="descRetryBtn">Rewrite</button></div>
+            <textarea id="f_description" class="ed-notes" style="min-height:64px" placeholder="Press Rewrite to have it written for you">${escapeHtml(d.description || '')}</textarea>
+            <p class="d-note" id="descRetryNote" role="status"></p>
             ${d.description_suggestion ? `<div id="descSuggest" style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;background:var(--card)">
               <div style="font-weight:600;margin-bottom:4px">After the last refresh, this description does not match the dish\u2019s ${d.description_suggestion.recipes || ''} recipes.</div>
               ${d.description_suggestion.why ? `<div style="color:var(--muted);margin-bottom:6px">${escapeHtml(d.description_suggestion.why)}</div>` : ''}
@@ -574,7 +930,8 @@
           </div>
         </section>
 
-        <header class="d-group" id="g_search"><h2>Search</h2><p>Where a run looks for this dish. Saved with the Save button.</p></header>
+        </div>
+        <div role="tabpanel" class="d-panel" id="p_search" aria-labelledby="tab_search"><p class="d-panel-note">Where a run looks for this dish. Saved with the Save button.</p>
         <section class="ed-block">
           <h3 class="ed-block-label">Search lines and sizes</h3>
           <div class="ed-field full" style="margin-bottom:16px">
@@ -594,17 +951,13 @@
           </div>
         </section>
 
-        <header class="d-group" id="g_run"><h2>Run</h2><p>Search, fetch, verify, score and keep the winners.</p></header>
+        </div>
+        <div role="tabpanel" class="d-panel" id="p_run" aria-labelledby="tab_run"><p class="d-panel-note">Search, fetch, verify, score and keep the winners. Start a run with Refresh in the bar below.</p>
         <section class="ed-block">
           <!-- ONE place for a run: start it, watch it, read how it ended. Cancel is
                hidden when idle (no-surprise rule) — setCancel(true) reveals it for
                the life of a run, including the attach-to-running path. -->
-          <div class="d-runbar">
-            <button type="button" class="ed-btn" id="refreshBtn" title="Run the dish query, verify recipes, score + keep the top N">🔄 Refresh top recipes</button>
-            <button type="button" class="ed-btn danger" id="cancelRefreshBtn" hidden
-                    title="Stop the running refresh — aborts after the current search page or candidate">✋ Cancel</button>
-            <span class="ed-save-hint" id="dishTopHint"></span>
-          </div>
+          <p class="d-note" id="dishTopHint" role="status"></p>
           <pre id="dishLog" style="display:none;max-height:340px;overflow:auto;margin:0 0 10px;padding:12px 14px;background:#1c1813;color:#e9e1d4;border-radius:10px;font-size:.76rem;line-height:1.45;white-space:pre-wrap;word-break:break-word"></pre>
           <div class="ed-kv d-runfacts">
             <div class="k">Last run</div><div class="v">${neverRun(d) ? 'never run' : escapeHtml(d.last_run_status || '—') + ' <span class="sub">· ' + fmtDate(d.last_refreshed) + '</span>'}</div>
@@ -620,7 +973,8 @@
           </details>
         </section>
 
-        <header class="d-group" id="g_results"><h2>Results</h2><p>What the last run kept, what it scored, and what it dropped.</p></header>
+        </div>
+        <div role="tabpanel" class="d-panel" id="p_results" aria-labelledby="tab_results"><p class="d-panel-note">What the last run kept, what it scored, and what it dropped.</p>
         <section class="ed-block">
           <h3 class="ed-block-label">Top recipes <span class="ed-count" id="topcount"></span></h3>
           <p class="ed-notes-help" style="margin:0 0 12px">The curated winners kept from the last refresh, ranked by the OU/power blend.</p>
@@ -678,13 +1032,14 @@
           </details>
         </section>
 
-        <header class="d-group" id="g_analysis"><h2>Analysis</h2><p>How this dish’s recipes score and what they have in common.</p></header>
+        </div>
+        <div role="tabpanel" class="d-panel" id="p_analysis" aria-labelledby="tab_analysis"><p class="d-panel-note">How this dish’s recipes score and what they have in common.</p>
         ${fitBlock(d)}
 
         <section class="ed-block">
           <details class="ed-accordion" open id="scoresAcc">
             <summary>Cohort scores <span class="ed-pill" id="scoresPill" style="margin-left:6px"></span></summary>
-            <p class="ed-notes-help" style="margin:10px 0 12px">Where this dish's recipes live — the cohort's authority profile.<button type="button" class="info-dot" data-info-title="Cohort scores" data-info="<b>DA/PA are cross-dish comparable</b> (absolute Moz scales): a high-DA dish is covered by the big sites, a low-DA dish lives on long-tail blogs. <b>OU is not</b> — each cohort was selected from its own traffic pool, so read cross-dish OU deltas as an echo of the DA/PA mix, not a quality ranking. Stamped with the cohort signals (📊 Measure re-stamps both).">i</button></p>
+            <p class="ed-notes-help" style="margin:10px 0 12px">Where this dish's recipes live — the cohort's authority profile.<button type="button" class="info-dot" data-info-title="Cohort scores" data-info="<b>DA/PA are cross-dish comparable</b> (absolute Moz scales): a high-DA dish is covered by the big sites, a low-DA dish lives on long-tail blogs. <b>OU is not</b> — each cohort was selected from its own traffic pool, so read cross-dish OU deltas as an echo of the DA/PA mix, not a quality ranking. Stamped with the cohort signals (Measure re-stamps both).">i</button></p>
             <div id="scoresBody"><p class="ed-empty-fit">Loading&hellip;</p></div>
           </details>
         </section>
@@ -693,23 +1048,18 @@
           <details class="ed-accordion" id="sigAcc">
             <summary>Cohort signals <span class="ed-pill" id="sigPill" style="margin-left:6px"></span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">What this dish's recipes <b>use, measured</b> — term share and lift against the corpus.<button type="button" class="info-dot" data-info-title="Cohort signals" data-info="Each term shows the share of the cohort containing it and its <b>lift</b>: how many times more often it appears here than across the whole corpus. Near 1&ndash;3&times; = commodity (sugar, a whisk — same as everything); 10&times;+ = part of this dish&#39;s identity, and a product-class candidate. Stamped by the <code>dish_signals</code> job; the evidence layer for the dish&rarr;product-class proposals.">i</button></p>
-            <div style="display:flex;gap:8px;align-items:center;margin:0 0 10px">
-              <button type="button" class="ed-btn" id="sigMeasureBtn" title="(Re-)measure this dish's cohort signals — one corpus scan, nothing billable">📊 Measure</button>
-              <span class="ed-save-hint" id="sigHint"></span>
-            </div>
+            <div class="d-fhead"><button type="button" class="d-fbtn" id="sigMeasureBtn" title="Measure this dish&#39;s cohort signals again: one scan of the library, nothing billable">Measure</button><p class="d-note" id="sigHint" role="status"></p></div>
             <div id="sigBody"><p class="ed-empty-fit">Loading&hellip;</p></div>
           </details>
         </section>
 
-        <header class="d-group" id="g_editorial"><h2>Commerce and editorial</h2><p>Product classes save as you click; the story saves with the Save button.</p></header>
+        </div>
+        <div role="tabpanel" class="d-panel" id="p_editorial" aria-labelledby="tab_editorial"><p class="d-panel-note">Product classes save as you click; the story saves with the Save button.</p>
         <section class="ed-block">
           <details class="ed-accordion" id="dpcAcc">
             <summary>Product classes <span class="ed-pill" id="dpcPill" style="margin-left:6px"></span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">The classes worth advertising beside this dish's recipes — <b>only what you approve can ever render</b>, and decisions save instantly.<button type="button" class="info-dot" data-info-title="Product classes" data-info="<b>✨ Propose</b> interprets the measured cohort signals (one model call); every proposal cites its evidence. Approved and rejected decisions survive re-proposal. Tier: 1 = the dish&#39;s differentiators (lead the block), 2 = core gear, 3 = optional/implied. <b>Decisions save instantly</b> on click — the form&#39;s Save button is for search config only and stays quiet here.">i</button></p>
-            <div style="display:flex;gap:8px;align-items:center;margin:0 0 10px">
-              <button type="button" class="ed-btn" id="dpcProposeBtn" title="Run the proposal job for this dish (~one Sonnet call)">✨ Propose</button>
-              <span class="ed-save-hint" id="dpcHint"></span>
-            </div>
+            <div class="d-fhead"><button type="button" class="d-fbtn" id="dpcProposeBtn" title="Propose product classes from the measured signals (one model call)">Propose</button><p class="d-note" id="dpcHint" role="status"></p></div>
             <div id="dpcBody"><p class="ed-empty-fit">Loading&hellip;</p></div>
           </details>
         </section>
@@ -718,8 +1068,7 @@
           <details class="ed-accordion" id="storyAcc" ${d.story || (d.cook_notes && Object.keys(d.cook_notes).length) ? 'open' : ''}>
             <summary>Story &amp; cook's notes <span class="ed-pill" style="margin-left:6px">${d.story ? (d.story_source === 'enrich' ? 'enriched' : 'written') : 'empty'}</span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">Dish-level editorial — recipes will inherit it unless they override.<button type="button" class="info-dot" data-info-title="Story &amp; cook's notes" data-info="<b>✨ Draft</b> writes a grounded first pass from the dish&#39;s OWN cohort — the measured signals and the top winners&#39; method text — so tips and landmines come from where the recipes actually agree and disagree, not model folklore. Nothing saves until YOU press Save. Landmines = the ways this dish goes wrong; techniques = what it turns on.">i</button></p>
-            <div style="display:flex;gap:8px;align-items:center;margin:0 0 10px">
-              <button type="button" class="ed-btn" id="storyDraftBtn" title="${d.story ? 'Regenerate' : 'Draft'} story + notes from the cohort (~one Sonnet call); fills the fields for review — nothing saves until you Save. Blank fields also fill themselves after each refresh.">✨ ${d.story ? 'Regenerate' : 'Draft'}</button>
+            <div class="d-fhead"><button type="button" class="d-fbtn" id="storyDraftBtn" title="${d.story ? 'Rewrite' : 'Write'} the story and cook&#39;s notes from this dish&#39;s recipes (one model call). It fills the fields for you to review; nothing saves until you Save.">${d.story ? 'Redraft' : 'Draft'}</button>
               ${d.editorial_enriched_at ? `<span class="muted" style="font-size:.78rem">enriched ${fmtDate(d.editorial_enriched_at)}${['story','ethnicity','origin_region','cook_notes'].some(k => d[k + '_source'] === 'curator') ? ' · curator edits kept' : ''}</span>` : ''}
               <span class="ed-save-hint" id="storyHint"></span>
             </div>
@@ -749,10 +1098,23 @@
           </details>
         </section>
 
-        <div class="ed-actions">
-          <button type="button" class="ed-btn primary" id="saveBtn">Save</button>
-          <button type="button" class="ed-btn danger" id="deleteBtn">Delete</button>
-          <span class="ed-save-hint" id="hint"></span>
+        </div>
+
+        <!-- THE ACTION BAR (curator 2026-12-17). Rule: a button that changes ONE field
+             sits with that field; a button that acts on the WHOLE dish lives here.
+             One-word labels; the explainer pops up on hover, focus or press-and-hold.
+             Order: Back | Refresh | Save Delete. A button is usable only when it is OK
+             to use; otherwise it is visibly off (aria-disabled, so it stays focusable and
+             its explainer says why). updateBar() owns every label and on/off state. -->
+        <div class="d-bar" role="toolbar" aria-label="Dish actions" id="dBar">
+          <button type="button" class="ed-btn d-bb" id="backBtn">Back</button>
+          <span class="d-sep" aria-hidden="true"></span>
+          <button type="button" class="ed-btn d-bb" id="refreshBtn">Refresh</button>
+          <span class="d-sep" aria-hidden="true"></span>
+          <button type="button" class="ed-btn d-bb primary" id="saveBtn">Save</button>
+          <button type="button" class="ed-btn d-bb danger" id="deleteBtn">Delete</button>
+          <div class="d-tip" id="barTip" role="tooltip" hidden></div>
+          <p class="d-bar-status" id="hint" role="status"></p>
         </div>`;
 
       $('#purposeToggle').addEventListener('click', () => {
@@ -763,10 +1125,8 @@
       paintFetchTotal('qrows_edit', 'f_serp', 'fetchTotal_edit');
       initAliasChips(d);
       initDescRetry(d);
-      $('#saveBtn').addEventListener('click', () => doSave(d));
-      $('#refreshBtn').addEventListener('click', () => doRefresh(d));
-      $('#deleteBtn').addEventListener('click', () => doDelete(d));
-      $('#saveBtn').disabled = true;   // enabled by the dirty-tracker on first edit
+      _dirty = false; _saveState = 'idle'; _delArmed = false;
+      initBar(d);
       loadTopRecipes(d.name);
       loadCohort(d.name);
       loadRejects(d.name);
@@ -809,15 +1169,17 @@
             if (((dr.cook_notes || {})[k] || []).length) $('#f_cn_' + k).value = dr.cook_notes[k].join('\n');
           _growAll();   // filled programmatically — no input event fires
           hint.textContent = 'drafted — review, edit, then Save';
-          const sb = $('#saveBtn'); if (sb) sb.disabled = false;   // drafts arm Save
+          _dirty = true; updateBar();   // drafts arm Save
         } catch (e) { hint.textContent = 'failed: ' + (e.message || e); }
         btn.disabled = false;
       });
       attachRunningRefresh(d.name);   // a job already running must be VISIBLE on open
       loadLastRun(d.name);
-      $('#dJump').addEventListener('click', (e) => {
-        const b = e.target.closest('[data-jump]'); if (!b) return;
-        document.getElementById(b.getAttribute('data-jump'))?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      initTabs();
+      renderFamily(d);
+      $('#famCrumb')?.addEventListener('click', (e) => {
+        const go = e.target.closest('[data-go]'); if (!go) return;
+        const n = go.dataset.go; if (dishes[n] && n !== selected && okToLeave()){ selected = n; renderList(); renderMain(); nav.afterSelect(); }
       });
       $('#ecAddBtn').addEventListener('click', () => addPin(d.name));
       $('#ecUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPin(d.name); } });
@@ -959,7 +1321,7 @@
         return;
       }
       if (!sig || !sig.method){
-        body.innerHTML = '<p class="ed-empty-fit">Not measured yet — click <b>📊 Measure</b> above.</p>';
+        body.innerHTML = '<p class="ed-empty-fit">Not measured yet — click <b>Measure</b>.</p>';
         return;
       }
       if (!sig.cohort_n){
@@ -1489,7 +1851,7 @@
     }
 
     async function doSave(d){
-      const hint = $('#hint'); const btn = $('#saveBtn');
+      const hint = $('#hint');
       const qr = collectQueryRows('qrows_edit');
       if (qr.error) { warnHint(qr.error); return false; }
       const serp = parseInt($('#f_serp').value, 10);
@@ -1521,7 +1883,7 @@
           return Object.keys(cn).length ? cn : null;
         })(),
       };
-      hint.style.color = ''; btn.disabled = true; btn.textContent = 'Saving…'; btn.classList.remove('done');
+      hint.style.color = ''; hint.textContent = ''; _saveState = 'saving'; updateBar();
       try {
         const r = await fetch(`/dishes/${encodeURIComponent(d.name)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const data = await r.json().catch(() => ({}));
@@ -1532,13 +1894,13 @@
         // reflect the saved values — renderList alone left them stale. renderDetail
         // re-wires the buttons and disables Save (clean post-save state).
         renderDetail(data);
-        const sb = $('#saveBtn'), sh = $('#hint');
-        if (sb){ sb.textContent = 'Saved ✓'; sb.classList.add('done'); }
-        if (sh) sh.textContent = 'Saved';
-        setTimeout(() => { const b = $('#saveBtn'); if (b){ b.textContent = 'Save'; b.classList.remove('done'); } }, 1900);  // stays disabled until next edit
+        // renderDetail reset the bar; show Saved, then back to a resting (off) Save.
+        _saveState = 'saved'; updateBar();
+        flash(`“${data.display_name || data.name}” saved`);
+        setTimeout(() => { if (_saveState === 'saved'){ _saveState = 'idle'; updateBar(); } }, 1900);
         return true;
       } catch (e) {
-        btn.disabled = false; btn.textContent = 'Save';
+        _saveState = 'idle'; updateBar();
         warnHint(String(e.message || e));
         return false;
       }
@@ -1640,12 +2002,11 @@
         if (!(await doSave(d))) { flash('Not refreshed — the changes could not be saved (see the note by Save).', true); return; }
         flash('Changes saved — starting the refresh.');
       }
-      const btn = $('#refreshBtn');
-      btn.disabled = true; btn.textContent = 'Queuing…';
+      _queuing = true; updateBar();
       // Re-arm the button ONLY on paths where no stream took over — a live
       // stream keeps it disabled so a second click (and a duplicate tail)
       // can't happen; streamDishLog restores it when the run ends.
-      const rearm = () => { const b = $('#refreshBtn'); if (b){ b.disabled = false; b.textContent = '🔄 Refresh top recipes'; } };
+      const rearm = () => { _queuing = false; updateBar(); };
       try {
         const r = await fetch(`/dishes/${encodeURIComponent(d.name)}/refresh`, { method: 'POST' });
         const data = await r.json().catch(() => ({}));
@@ -1656,6 +2017,7 @@
         // it run, and it IS running.
         if (r.status === 409 && data.job_id) {
           flash(`“${d.name}” is already refreshing (job #${data.job_id}) — attaching to it.`);
+          _queuing = false;
           streamDishLog(data.job_id, d.name);
           return;
         }
@@ -1674,7 +2036,8 @@
           if (LibraryShell.runQueuedJobs) LibraryShell.runQueuedJobs();
           rearm();   // no stream on this path, so nothing else re-arms the button
         } else {
-          flash(`Refreshing “${d.name}” out-of-process (job #${data.job_id})…`);
+          flash(`Refreshing “${d.name}” (job #${data.job_id})…`);
+          _queuing = false;
           streamDishLog(data.job_id, d.name);   // live log INLINE in the dish page
         }
       } catch (e) {
@@ -1703,19 +2066,17 @@
         pre.style.display = ''; pre.innerHTML = LibraryShell.linkifyLog(buf); pre.scrollTop = pre.scrollHeight;
       };
       const add = (line) => { buf += (buf ? '\n' : '') + line; paint(); };
+      // The bar's Refresh button turns into Cancel for the life of the run
+      // (curator 2026-12-17) and back into Refresh when it ends. The state is
+      // _run; updateBar() paints it on whichever detail is showing.
       const setRefreshBusy = (on) => {
-        const b = $('#refreshBtn'); if (!b) return;
-        b.disabled = on; b.textContent = on ? '🔄 Refreshing…' : '🔄 Refresh top recipes';
+        _run = on ? { jobId, dish: dishName, cancelling: !!(_run && _run.jobId === jobId && _run.cancelling) } : null;
+        updateBar();
       };
-      // Cancel follows the stream, exactly like the domains form: enabled for
-      // the life of the run, POSTs the cooperative cancel (the job aborts
-      // after the current candidate), disabled again on done. Wired HERE, not
-      // at render time, so the already-running attach path gets it too.
       const setCancel = (on) => {
-        const b = $('#cancelRefreshBtn'); if (!b) return;
-        b.hidden = !on; b.disabled = !on; b.innerHTML = '&#9995; Cancel';
-        b.onclick = on ? async () => {
-          b.disabled = true; b.textContent = 'Cancelling…';
+        _cancelRun = on ? async () => {
+          if (!_run || _run.cancelling) return;
+          _run.cancelling = true; updateBar();
           add('✋ Cancel requested — stops after the current search page or candidate…');
           try { await fetch(`/jobs/${jobId}/cancel`, { method: 'POST' }); } catch (_){}
         } : null;
@@ -1736,6 +2097,7 @@
         add(`■ ${st}.`);
         setCancel(false);
         setRefreshBusy(false);
+        const _wasCancel = st === 'cancelled';
         es.close();
         if (_stream && _stream.es === es) _stream = null;
         try {
@@ -1754,7 +2116,7 @@
             else renderList();
           }
         } catch (_) {}
-        flash(`“${dishName}” refresh ${st}.`);
+        flash(_wasCancel ? `“${dishName}” refresh cancelled.` : `“${dishName}” refresh ${st}.`);
       });
       es.addEventListener('error', () => {
         if (++errs < 5) return;   // transient — let EventSource auto-reconnect
@@ -1766,33 +2128,45 @@
       });
     }
 
+    // Delete in two presses (curator 2026-12-17 bar): the first press fetches the
+    // honest preflight (no recipes are deleted; what happens to them) into the bar's
+    // note and turns the button into "Sure?" for 4 seconds; the second deletes.
+    // While it runs: "Deleting…"; then a fading confirmation and the dish list.
+    let _delTimer = null;
     async function doDelete(d){
-      // Honest preflight: no recipes are deleted (2026-08-30) — stamped
-      // dish-only rows are RELEASED to re-match, publisher-claimed rows just
-      // lose the dish stamp, matcher-resolved rows re-match on the next
-      // sweep. Falls back to a generic line if the preflight can't be fetched.
-      let msg = `Delete dish “${d.name}”?\n\nIts recipes are NOT deleted — they re-home to the nearest remaining dish on the next rematch.`;
-      try {
-        const p = await fetch(`/dishes/${encodeURIComponent(d.name)}/delete-preflight`).then(r => r.ok ? r.json() : null);
-        if (p) {
-          const bits = [];
-          if (p.will_release) bits.push(`• ${p.will_release} released — kept in master, re-homed to the nearest remaining dish by the next rematch`);
-          if (p.kept_publisher) bits.push(`• ${p.kept_publisher} kept (also on a publisher's list — only the dish stamp is cleared)`);
-          if (p.will_rematch) bits.push(`• ${p.will_rematch} untouched — they re-match on the next sweep`);
-          if (!bits.length) bits.push('• No recipes are affected');
-          msg = `Delete dish “${d.name}”?\n\nNo recipes are deleted.\n${bits.join('\n')}`;
-        }
-      } catch (e) { /* keep generic message */ }
-      if (!confirm(msg)) return;
+      const hint = $('#hint');
+      if (!_delArmed){
+        _delArmed = true; updateBar();
+        clearTimeout(_delTimer);
+        _delTimer = setTimeout(() => { _delArmed = false; updateBar(); if (hint) hint.textContent = ''; }, 4000);
+        let msg = 'Its recipes are not deleted; they move to the nearest remaining dish on the next rematch.';
+        try {
+          const p = await fetch(`/dishes/${encodeURIComponent(d.name)}/delete-preflight`).then(r => r.ok ? r.json() : null);
+          if (p) {
+            const bits = [];
+            if (p.will_release) bits.push(`${p.will_release} released to the nearest remaining dish at the next rematch`);
+            if (p.kept_publisher) bits.push(`${p.kept_publisher} kept (also on a publisher's list; only the dish label is cleared)`);
+            if (p.will_rematch) bits.push(`${p.will_rematch} re-matched on the next sweep`);
+            msg = 'No recipes are deleted' + (bits.length ? ': ' + bits.join('; ') + '.' : ', and none are affected.');
+          }
+        } catch (_) { /* keep the general line */ }
+        if (_delArmed && hint){ hint.style.color = ''; hint.textContent = `Press Sure? to delete “${d.name}”. ${msg}`; }
+        return;
+      }
+      clearTimeout(_delTimer); _delArmed = false;
+      _deleting = true; updateBar();
+      if (hint) hint.textContent = '';
       try {
         const r = await fetch(`/dishes/${encodeURIComponent(d.name)}`, { method: 'DELETE' });
         const data = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(data.detail || `Delete failed (HTTP ${r.status})`);
         delete dishes[d.name];
+        _deleting = false;
         const first = sortedDishes()[0]; selected = first ? first.name : null;
         renderList(); renderMain();
-        flash('Dish deleted');
-      } catch (e) { flash(String(e.message || e), true); }
+        flash(`“${d.display_name || d.name}” deleted`);
+        nav.open_(); $('#search')?.focus();          // show the list
+      } catch (e) { _deleting = false; updateBar(); flash(String(e.message || e), true); }
     }
 
     function renderCreate(){
@@ -1970,12 +2344,12 @@
     // button). Three things used to throw them away without a word
     // (2026-11-21): Refresh ran the STORED search lines, a finishing run
     // re-rendered the form, and picking another dish replaced it.
-    function isDirty(){ const b = $('#saveBtn'); return !!b && !b.disabled && b.textContent.trim() === 'Save'; }
+    function isDirty(){ return _dirty; }
     function okToLeave(){ return !isDirty() || confirm('This dish has unsaved changes. Leave without saving?'); }
     const _markDirty = (e) => {
       const t = e.target;
       if (!t || !(/^f_/.test(t.id || '') || (t.closest && t.closest('#qrows_edit')))) return;
-      const b = $('#saveBtn'); if (b) b.disabled = false;
+      if (!_dirty){ _dirty = true; updateBar(); }
     };
     // Grow-to-fit: height follows content so the box never scrolls inside
     // itself (min-height still applies via the inline style; resize handle

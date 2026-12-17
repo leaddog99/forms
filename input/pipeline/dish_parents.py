@@ -288,6 +288,32 @@ def decide(conn, child: str, parent: str, approve: bool, note: str = "") -> dict
     return {"child": child, "parent": parent, "status": status}
 
 
+def unlink(conn, child: str, note: str = "") -> dict:
+    """Take a dish out of its family (curator, from the dish form, 2026-12-17):
+    dishes.parent = NULL, and the (child, old parent) proposal is marked rejected
+    so a later `propose` does not offer the same link again unasked."""
+    C = _dish(conn, child)
+    if not C:
+        raise ValueError(f"unknown dish: {child!r}")
+    old = C["parent"]
+    if not old:
+        return {"child": C["name"], "parent": None, "status": "unchanged"}
+    conn.execute(_db.sql("UPDATE dishes SET parent = NULL, updated_at = ? WHERE name = ? COLLATE NOCASE",
+                         "UPDATE dishes SET parent = NULL, updated_at = %s WHERE lower(name) = lower(%s)"),
+                 (_now(), C["name"]))
+    ensure_table(conn)
+    conn.execute(_db.sql(
+        "INSERT INTO dish_parent_proposals (child, parent, status, created_at, decided_at, note) "
+        "VALUES (?,?,'rejected',?,?,?) ON CONFLICT(child, parent) DO UPDATE SET status = 'rejected', "
+        "decided_at = excluded.decided_at, note = excluded.note",
+        "INSERT INTO dish_parent_proposals (child, parent, status, created_at, decided_at, note) "
+        "VALUES (%s,%s,'rejected',%s,%s,%s) ON CONFLICT (child, parent) DO UPDATE SET status = 'rejected', "
+        "decided_at = excluded.decided_at, note = excluded.note"),
+        (C["name"], old, _now(), _now(), note or "unlinked in the dish form"))
+    conn.commit()
+    return {"child": C["name"], "parent": None, "was": old, "status": "unlinked"}
+
+
 def proposals(conn, parent: Optional[str] = None) -> list[dict]:
     ensure_table(conn)
     q = _db.sql("SELECT child, parent, status, evidence, decided_at, note FROM dish_parent_proposals"

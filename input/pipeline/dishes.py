@@ -802,7 +802,7 @@ def row_to_dict(row: tuple) -> dict:
      identity_card_json, competitiveness_pct, field_clout, display_name,
      source_language, aliases_json, story, ethnicity, origin_region,
      cook_notes_json, preview_image, story_source, ethnicity_source,
-     origin_region_source, cook_notes_source, editorial_enriched_at) = row
+     origin_region_source, cook_notes_source, editorial_enriched_at, parent) = row
     try:
         queries_raw = json.loads(queries_json) if queries_json else []
     except Exception:
@@ -878,6 +878,9 @@ def row_to_dict(row: tuple) -> dict:
         "cook_notes_source": cook_notes_source,
         "editorial_enriched_at": editorial_enriched_at,
         "preview_image": preview_image,
+        # PARENT DISH (dish parent plan, 2026-12-05): the parent's immutable `name`,
+        # None = top of its family. Written only through dish_parents.decide()/unlink().
+        "parent": parent,
         # rejects fetched on-demand via /dishes/<name>/rejects
     }
 
@@ -899,7 +902,7 @@ _SELECT_ALL_COLS = (
     "competitiveness_pct, field_clout, display_name, source_language, aliases, "
     "story, ethnicity, origin_region, cook_notes, preview_image, "
     "story_source, ethnicity_source, origin_region_source, cook_notes_source, "
-    "editorial_enriched_at"
+    "editorial_enriched_at, parent"
 )
 
 

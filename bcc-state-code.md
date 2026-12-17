@@ -39,7 +39,26 @@ Running state log for the recipe forms project. Append-only style; prune as item
 - Recipe page scoring strip: Views a day / Vs its channel / Video recipe chips, shown only on video-lane rows.
 - NEEDS a BCC restart on BAILEY.
 
-**Style guide** (curator: "we should have a style guide in one of the apps"): it is f2n's Claude Design canvas Foundations boards (memory reference_style_guide). The dish form redesign builds against it: next, not started.
+**Style guide** (curator: "we should have a style guide in one of the apps"): it is f2n's Claude Design canvas Foundations boards (memory reference_style_guide).
+
+**Dish form redesign** (curator; mockup claude.ai/artifact/UFjyw3WC51M4SsX5Tx2dVa):
+- Six tabs (Dish, Search, Run, Results, Analysis, Commerce & editorial). The open tab is kept across dishes. Find-in-page still reaches hidden tabs.
+- Family panel on the Dish tab:
+  - The parent, with Remove or a search to move it under another parent.
+  - The children, with Remove or a search to add one.
+  - Links save at once through the new PUT /dishes/{name}/parent, which uses dish_parents.decide (no self-link, no cycle, depth at most 3) or the new dish_parents.unlink (marks the old link rejected so propose doesn't re-offer it).
+  - A breadcrumb above the title and a "parent of N" pill.
+  - Test: test_dish_parent_links.py.
+- `parent` is now on GET /dishes/{name} and on the slim GET /dishes list, which had left it out, so the panel undercounted children.
+- **Rules (memory feedback_button_placement):**
+  - A button that changes one field sits with that field; a whole-record action goes in the bottom bar.
+  - Bar: Back | Refresh | Save Delete, one-word labels with a popup explainer (hover, focus, press-and-hold).
+  - A button is usable only when OK; otherwise visibly off (aria-disabled, dashed, says why).
+  - Refresh is off while there are unsaved edits; it no longer auto-saves first. It becomes Cancel while a run goes.
+  - Save shows Saving… then Saved with a fading note.
+  - Delete takes two presses: "Sure?" plus the recipe preflight in the bar note, then Deleting…, a fading note, and the list.
+  - Rewrite, Measure, Propose and Draft sit beside their headings.
+- Checked in headless Chromium at 1280 and 390 wide, with writes blocked: every state is correct and there are no page errors.
 
 ## Session log — 2026-12-17 — why the lamb souvlaki "moved"; souvlaki, kofta and kebab families; matching-rule proposal
 

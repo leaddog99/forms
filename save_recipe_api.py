@@ -4375,6 +4375,9 @@ def list_dishes_endpoint():
                 "name": d.get("name"),
                 "display_name": d.get("display_name"),
                 "chapter": d.get("chapter"),
+                # The family (dish form Family panel, breadcrumb, "parent of N" pill,
+                # the parent/child pickers' guards) is worked out from the list.
+                "parent": d.get("parent"),
                 "last_refreshed": d.get("last_refreshed"),
                 "last_run_status": d.get("last_run_status"),
                 "last_run_count": d.get("last_run_count"),
@@ -5569,6 +5572,42 @@ async def update_dish_endpoint(name: str, request: Request):
         raise
     except Exception as e:
         print(f"[ERROR] update_dish({name!r}) failed: {e}")
+        raise HTTPException(status_code=500, detail=f"Database error: {e}") from e
+
+
+@app.put("/dishes/{name}/parent")
+async def set_dish_parent(name: str, request: Request):
+    """Set or clear a dish's PARENT from the dish form (2026-12-17). Body
+    {"parent": "<dish name>"} links it (dish_parents.decide: both dishes exist,
+    no self-link, no cycle, family depth <= 3); {"parent": null} takes it out
+    of its family (dish_parents.unlink). Adding a CHILD from the parent's form
+    is the same call made on the child. Returns the dish as GET /dishes/{name}."""
+    _require_perm(request, "manage_dishes")
+    try:
+        body = await request.json()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
+    if not isinstance(body, dict) or "parent" not in body:
+        raise HTTPException(status_code=400, detail='Send {"parent": "<dish name>"} or {"parent": null}.')
+    parent = body.get("parent")
+    note = str(body.get("note") or "").strip()[:300]
+    from input.pipeline import dish_parents
+    try:
+        with _db() as conn:
+            if dishes_lib.get_dish(conn, name) is None:
+                raise HTTPException(status_code=404, detail="Dish not found")
+            try:
+                if parent in (None, ""):
+                    dish_parents.unlink(conn, name, note=note)
+                else:
+                    dish_parents.decide(conn, name, str(parent), True, note=note or "linked in the dish form")
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e)) from e
+            return dishes_lib.get_dish(conn, name)
+    except HTTPException:
+        raise
+    except Exception as e:
+        print(f"[ERROR] set_dish_parent({name!r}) failed: {e}")
         raise HTTPException(status_code=500, detail=f"Database error: {e}") from e
 
 
