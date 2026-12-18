@@ -148,20 +148,49 @@
       // failure. Previously this arrived as a permissions 403 that claimed an
       // owner account's role was 'anonymous', which reads as a contradiction
       // rather than "sign in again".
+      //
+      // A 401 is a SUSPICION, not a verdict (2026-12-18). localStorage is shared
+      // by every tab of the site, so wiping the token on any 401 let one stale
+      // tab sign every other tab out, and a mistyped password on /auth/master
+      // or /auth/login (also 401) threw away a good token. Now the sign-in
+      // endpoints' 401s are left to their callers, and any other 401 asks
+      // /auth/me (with the CURRENT stored credentials) before anything is wiped.
+      let sentMaster = null;
+      try { sentMaster = localStorage.getItem('app:master_token'); } catch (e) { /* private mode */ }
+      const url = (typeof input === 'string') ? input : ((input && input.url) || '');
       return _origFetch(input, init).then(function (resp) {
-        if (resp && resp.status === 401) _sessionLapsed();
+        if (resp && resp.status === 401 && !_AUTH_ENTRY.test(url)) _confirmLapse(sentMaster);
         return resp;
       });
     };
   })();
 
+  // 401s that mean "wrong password", not "session gone".
+  const _AUTH_ENTRY = /\/auth\/(master|login|signup)(\?|$)/;
+  // One confirming /auth/me at a time; several in-flight 401s share it.
+  let _confirming = null;
+  function _confirmLapse(sentMaster) {
+    if (_confirming) return;
+    _confirming = window.fetch('/auth/me')
+      .then(r => r.ok ? r.json() : null)
+      .then(d => { if (d && !d.user) _sessionLapsed(sentMaster); })
+      .catch(() => { /* network blip: no verdict */ })
+      .finally(() => { _confirming = null; });
+  }
+
   // Shown at most once per page — a lapsed session usually fails several
   // in-flight requests at once, and three identical banners is noise.
   let _lapsedShown = false;
-  function _sessionLapsed() {
+  // `sentMaster`, when given, is the token the failing request carried: it is
+  // removed only if it is still the stored one, so a token another tab has
+  // just minted survives this tab's late verdict.
+  function _sessionLapsed(sentMaster) {
     if (_lapsedShown) return;
     _lapsedShown = true;
-    try { localStorage.removeItem('app:master_token'); } catch (e) { /* private mode */ }
+    try {
+      const cur = localStorage.getItem('app:master_token');
+      if (sentMaster === undefined || cur === sentMaster) localStorage.removeItem('app:master_token');
+    } catch (e) { /* private mode */ }
     const bar = document.createElement('div');
     bar.setAttribute('role', 'alert');
     bar.style.cssText =

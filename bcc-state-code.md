@@ -9,6 +9,13 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-18 — the any-401 sign-out fixed; Bar Test Dish deleted
+
+- **401 sign-out bug FIXED** (`forms/library-shell.js`, live on page reload, no restart). A 401 no longer wipes `app:master_token` by itself. 401s from `/auth/master`, `/auth/login` and `/auth/signup` mean a wrong password and are left to their callers (a typo used to throw away a good token). Any other 401 triggers ONE confirming `/auth/me` with the current stored credentials, and the banner and wipe happen only if that says anonymous. The token is removed only if it is still the one the failing request carried, so a token another tab has just minted survives. Not yet exercised in a browser.
+- **Bar Test Dish DELETED.** The curator has been using the new dish page on real data, which stands in for the planned click-through. Preflight: 0 released, 0 kept; 3 matcher-resolved recipes re-match on the next sweep. Done in-process with the endpoint's library calls (`orphan_master_rows_for_dish` + `delete_dish`). The API now answers 404.
+- The service's interpreter is `C:\Users\john\PyCharm\venv\Scripts\python.exe` (NSSM BCC Parameters); `py` and anaconda lack psycopg.
+- Still open from 12-17: Create shows only "Creating…" during its ~1 minute wait.
+
 ## Session log — 2026-12-17 (evening) — cleanup of the day's code
 
 No behaviour change intended, except the Shorts rule now sits where the other admission rules are. **Needs a BCC restart** (save_recipe_api.py and the pipeline changed; the dish page is live on reload).
