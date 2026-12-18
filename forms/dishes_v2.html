@@ -2293,6 +2293,24 @@
       if (btn.dataset.spellingOkFor === name) body.spelling_ok = true;
       if (btn.dataset.armedFor === name && btn.dataset.armedKind === 'dup') body.force = true;
       hint.style.color = ''; btn.disabled = true; btn.textContent = 'Creating…';
+      // Create is one request of about a minute with no progress reported, so
+      // say what it is doing and count the wait (curator, 12-17: "Creating…"
+      // alone looked stuck). The steps named are the ones the server runs for
+      // THIS click: an armed second click skips the checks it overrides.
+      const steps = [];
+      if (!body.spelling_ok && !body.force) steps.push('checking the spelling');
+      if (!body.force) steps.push('looking for the same dish under another name');
+      steps.push('writing its description, chapter and matching profile');
+      const said = 'Creating “' + escapeHtml(name) + '”: ' + steps.join(', then ')
+        + '. This usually takes about a minute.';
+      const t0 = Date.now();
+      const tick = () => {
+        const sec = Math.round((Date.now() - t0) / 1000);
+        btn.textContent = 'Creating… ' + sec + 's';
+        hint.innerHTML = said;
+      };
+      tick();
+      const ticker = setInterval(tick, 1000);
       try {
         const r = await fetch('/dishes', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const data = await r.json().catch(() => ({}));
@@ -2318,11 +2336,15 @@
           return;
         }
         if (!r.ok) throw new Error((data.detail && data.detail.message) || data.detail || `Create failed (HTTP ${r.status})`);
+        clearInterval(ticker);
+        hint.textContent = '';
         await loadDishes(data.name || name);
         flash('Dish created — refresh it to populate winners');
       } catch (e) {
         btn.disabled = false; btn.textContent = 'Create';
         warnHint(String(e.message || e));
+      } finally {
+        clearInterval(ticker);
       }
     }
 
