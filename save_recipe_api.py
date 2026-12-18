@@ -17937,20 +17937,25 @@ def screenshot_status_endpoint(url: str = ""):
 
 
 @app.get("/screenshot/{screenshot_id}")
-async def screenshot_blob_endpoint(screenshot_id: str):
+async def screenshot_blob_endpoint(screenshot_id: str, request: Request):
     """Serve a page screenshot stored as a JPEG BLOB in media.db. The
     recipe's _source.pageScreenshot holds /screenshot/<id>; this reads the
     BLOB and returns it as image/jpeg. 404 when the id isn't present (e.g.
-    media.db wiped — a re-extract regenerates it)."""
+    media.db wiped — a re-extract regenerates it).
+
+    REVALIDATED, not cached for a day (2026-12-18). A re-shoot overwrites the
+    blob under the SAME id, so max-age=86400 kept showing the old picture (the
+    grey Dotdash grid) for a day after it was fixed. The browser keeps the image
+    but asks first; an unchanged one costs a 304 with no body."""
     from input.pipeline.screenshot_pipeline import read_screenshot_blob
     data = read_screenshot_blob(MEDIA_DB_PATH, screenshot_id)
     if not data:
         raise HTTPException(status_code=404, detail="screenshot not found")
-    return Response(
-        content=data,
-        media_type="image/jpeg",
-        headers={"Cache-Control": "public, max-age=86400"},
-    )
+    etag = '"' + hashlib.md5(bytes(data)).hexdigest() + '"'
+    headers = {"Cache-Control": "public, no-cache", "ETag": etag}
+    if etag in (request.headers.get("if-none-match") or ""):
+        return Response(status_code=304, headers=headers)
+    return Response(content=data, media_type="image/jpeg", headers=headers)
 
 
 # Stage markdown from a bookmarklet so the form can pick it up on load.

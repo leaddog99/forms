@@ -18,6 +18,7 @@ recipe: nothing is written, so no screenshot is stored - see _is_interstitial.
 """
 from __future__ import annotations
 
+import os
 import re
 import sys
 
@@ -245,6 +246,19 @@ def main() -> int:
                     },
                     full_page=False,
                 )
+                # Hand the picture back and leave WITHOUT the graceful close
+                # (2026-12-18). Closing waits on whatever the page's scripts are
+                # still doing: measured 0.7 to 7.2 s, up to half of a capture.
+                # os._exit drops the pipe to Playwright's driver, which takes its
+                # browser down with it (checked: no headless_shell left behind).
+                if raw:
+                    try:
+                        sys.stdout.buffer.write(raw)
+                        sys.stdout.buffer.flush()
+                    except Exception as e:
+                        print(f"stdout write failed: {e}", file=sys.stderr)
+                        os._exit(6)
+                    os._exit(0)
             finally:
                 browser.close()
     except Exception as e:
