@@ -63,6 +63,11 @@ SETTLE_MS = 1500
 # Hard timeout per capture so a hung page can't stall the backfill.
 NAV_TIMEOUT_MS = 25_000
 
+# Pages shot at once by a BATCH (the refresh job), all in one browser. Each page
+# is mostly waiting (network, settle, late-popup wait), so 4 at once is ~4x the
+# throughput for little extra CPU. The live extract path still shoots one page.
+PARALLEL = 4
+
 
 # The five capture knobs above are the built-in DEFAULTS; each is overridable
 # per-instance via a documented system_config key (screenshot_*), so a host can
@@ -78,11 +83,12 @@ def _screenshot_cfg() -> dict:
             "capture_height": int(g("screenshot_capture_height", CAPTURE_HEIGHT)),
             "settle_ms":      int(g("screenshot_settle_ms", SETTLE_MS)),
             "nav_timeout_ms": int(g("screenshot_nav_timeout_ms", NAV_TIMEOUT_MS)),
+            "parallel":       int(g("screenshot_parallel", PARALLEL)),
         }
     except Exception:
         return {"viewport_w": VIEWPORT_W, "viewport_h": VIEWPORT_H,
                 "capture_height": CAPTURE_HEIGHT, "settle_ms": SETTLE_MS,
-                "nav_timeout_ms": NAV_TIMEOUT_MS}
+                "nav_timeout_ms": NAV_TIMEOUT_MS, "parallel": PARALLEL}
 
 
 def _resolve_playwright_browsers_path() -> Optional[str]:
@@ -449,12 +455,12 @@ def _to_blob_jpeg(raw_bytes: bytes, *, max_w: int = 800, quality: int = 65) -> O
             print(f"[screenshot] WARNING: {im.width}x{im.height} capture is nearly blank "
                   f"(luminance stddev {_sd:.2f}). Stored anyway — below "
                   f"{MIN_USABLE_STDDEV} it would be refused. Worth an eyeball.")
-        if im.width > max_w:
-            h = max(1, round(im.height * max_w / im.width))
-            im = im.resize((max_w, h), Image.LANCZOS)
-        out = _io.BytesIO()
-        im.save(out, format="JPEG", quality=quality, optimize=True)
-        return out.getvalue()
+        # The pixels go through imagekit, as every other image here does
+        # (2026-12-18; its adoption notes listed this resize as a leftover copy).
+        # `contain` never upscales, so a capture narrower than max_w keeps its size.
+        from imagekit import derive
+        return derive(raw_bytes, width=max_w, fmt="JPEG", quality=quality,
+                      keep_alpha=False).data
     except Exception as e:
         print(f"[screenshot] blob encode failed: {e}")
         return None
@@ -526,3 +532,111 @@ def capture_and_store_blob(url: str, url_normalized: str, db_path: str) -> Optio
     if not blob:
         return None
     return store_screenshot_blob(db_path, url_normalized, blob)
+
+
+# === Batch capture (2026-12-18) =============================================
+# The refresh job used to start a Python and a Chromium per page and close it
+# gracefully: ~16 s a page, ~10 s of it not the page at all. A batch is ONE
+# worker process and ONE browser, shooting `parallel` pages at a time through
+# the same _shoot() as the one-page path.
+
+def capture_many(urls, *, parallel: Optional[int] = None):
+    """Yield (index, raw_jpeg_bytes | None) for each url, in the order they
+    FINISH. Interstitials get the same unblocker rung as the one-page path.
+    Closing the generator (a cancelled job) kills the worker and its browser."""
+    import json as _json
+    import queue as _queue
+    import subprocess
+    import sys as _sys
+    import threading
+    import base64 as _b64
+    from pathlib import Path as _Path
+
+    urls = list(urls)
+    if not urls:
+        return
+    cfg = _screenshot_cfg()
+    par = max(1, int(parallel or cfg.get("parallel") or PARALLEL))
+    worker_path = (_Path(__file__).resolve().parent.parent.parent
+                   / "scripts" / "_capture_screenshot_worker.py")
+    child_env = dict(os.environ)
+    bpath = _resolve_playwright_browsers_path()
+    if bpath:
+        child_env["PLAYWRIGHT_BROWSERS_PATH"] = bpath
+    proc = subprocess.Popen(
+        [_sys.executable, str(worker_path), "--batch",
+         str(cfg["viewport_w"]), str(cfg["viewport_h"]), str(cfg["capture_height"]),
+         str(cfg["settle_ms"]), str(cfg["nav_timeout_ms"]), str(par)],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        env=child_env)
+    lines: "_queue.Queue[Optional[bytes]]" = _queue.Queue()
+
+    def _read():
+        try:
+            for line in proc.stdout:
+                lines.put(line)
+        finally:
+            lines.put(None)
+    threading.Thread(target=_read, name="shot-batch-reader", daemon=True).start()
+    try:
+        proc.stdin.write("".join(_json.dumps({"i": i, "url": u}) + "\n"
+                                 for i, u in enumerate(urls)).encode("utf-8"))
+        proc.stdin.close()
+    except Exception as e:
+        print(f"[screenshot] batch worker would not take its list: {e}")
+    pending = set(range(len(urls)))
+    # Silence longer than one page's whole budget means the worker is stuck:
+    # every page still out is a failure and the tree goes.
+    quiet_limit = (cfg["nav_timeout_ms"] + cfg["settle_ms"]) / 1000 + 45
+    try:
+        while pending:
+            try:
+                line = lines.get(timeout=quiet_limit)
+            except _queue.Empty:
+                print(f"[screenshot] batch worker silent for {quiet_limit:.0f}s; "
+                      f"{len(pending)} page(s) abandoned")
+                break
+            if line is None:
+                break
+            try:
+                rec = _json.loads(line)
+                i = int(rec["i"])
+            except Exception:
+                continue
+            if i not in pending:
+                continue
+            pending.discard(i)
+            code = rec.get("code")
+            if code == 0:
+                try:
+                    yield i, _b64.b64decode(rec.get("jpeg_b64") or "")
+                except Exception:
+                    yield i, None
+                continue
+            why = str(rec.get("err") or "")[:160]
+            if code == 7:
+                via = _unblocker_html(urls[i])
+                if via:
+                    print(f"[screenshot] interstitial for {urls[i]!r} ({why}) - "
+                          f"rendering the unblocker's copy")
+                    yield i, _capture_raw_bytes(urls[i], html=via)
+                    continue
+                print(f"[screenshot] REFUSED an interstitial for {urls[i]!r}: {why}")
+            else:
+                print(f"[screenshot] no capture for {urls[i]!r}: {why}")
+            yield i, None
+        for i in sorted(pending):
+            yield i, None
+    finally:
+        if proc.poll() is None:
+            _kill_tree(proc.pid)
+
+
+def capture_and_store_many(items, db_path: str, *, parallel: Optional[int] = None):
+    """items = [(url, url_normalized), ...]. Yield (index, "/screenshot/<id>" |
+    None) as each page finishes: shot, shrunk and stored exactly as
+    capture_and_store_blob does one."""
+    items = list(items)
+    for i, raw in capture_many([u for u, _ in items], parallel=parallel):
+        blob = _to_blob_jpeg(raw) if raw else None
+        yield i, (store_screenshot_blob(db_path, items[i][1], blob) if blob else None)

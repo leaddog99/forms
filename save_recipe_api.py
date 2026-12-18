@@ -12462,6 +12462,7 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
         media = db_connect(MEDIA_DB_PATH, timeout=30)
         now = datetime.now(timezone.utc)
         cutoff = now - timedelta(days=max_age_days) if max_age_days > 0 else None
+        queued = 0   # rows sent to capture, across tables (`limit` counts these)
         with _db() as conn:
             for table in tables:
                 # The scan reads only `_source` (all it needs to decide); the full
@@ -12479,8 +12480,9 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
                         (f"https://{host}/%", f"https://%.{host}/%")).fetchall()
                 else:
                     rows = conn.execute(_scan).fetchall()
+                todo: list = []   # (rid, url, key) to shoot, in scan order
                 for rid, src_json, url_norm, changed_at in rows:
-                    if limit and counts["captured"] >= limit:
+                    if limit and queued + len(todo) >= limit:
                         break
                     # Cancel is honoured between captures. It was never checked
                     # here at all: the curator's cancel of #2250 (2026-09-24) set
@@ -12559,69 +12561,75 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
                             counts["latched"] = counts.get("latched", 0) + 1
                             continue
                     counts[reason] += 1
+                    todo.append((rid, url, key))
 
-                    # Only `_source`, read fresh: the capture and the latch write
-                    # nothing else, and the write below sets that key alone
-                    # (docs/postgres-optimization-log.md F6).
-                    _full = conn.execute(db_lib.sql(
-                        f"SELECT json_extract(data, '$._source') FROM {table} WHERE id = ?",
-                        f"SELECT data->'_source' FROM {table} WHERE id = %s"),
-                        (rid,)).fetchone()
-                    try:
-                        _s = (json.loads(_full[0]) if isinstance(_full[0], str)
-                              else _full[0]) if _full else None
-                        d = {"_source": _s if isinstance(_s, dict) else {}} if _full else None
-                    except Exception:
-                        d = None
-                    if not isinstance(d, dict):
-                        counts["skipped"] += 1
-                        continue
-                    _set_source = db_lib.sql(
-                        f"UPDATE {table} SET data = json_set(data, '$._source', json(?)) WHERE id = ?",
-                        f"UPDATE {table} SET data = jsonb_set(data, '{{_source}}', %s::jsonb) "
-                        f"WHERE id = %s")
-                    before = (d.get("_source") or {}).get("pageScreenshot")
-                    # Judge by what the capture REPORTS, not by whether the row
-                    # holds a URL afterwards. The blob key is derived from the
-                    # url, so a failed recapture of a row that already had a shot
-                    # still shows the old URL: on 2026-11-30 at 18:00 on BAILEY
-                    # (no matching Chromium build) all 100 recaptures failed and
-                    # the job reported "captured 100, failed 0".
-                    shot_ok = _attach_page_screenshot(d, url, key, None, force=True)
-                    after = (d.get("_source") or {}).get("pageScreenshot")
-                    if not shot_ok:
-                        counts["failed"] += 1
-                        # LATCH IT. Measured 2026-08-14: the SAME 45 rows failed on
-                        # six consecutive nights (jobs 778->835) — 45 attempted, 45
-                        # failed, 0% success — while `scanned` climbed 5,186->5,549.
-                        # A capture that has never once worked is not a transient
-                        # miss, and at limit=100 those 45 would eat HALF the nightly
-                        # budget forever.
-                        #
-                        # Latched WITH AN EXPIRY, not permanently: washingtonpost
-                        # times out and edibleboston fails TLS, and either could be
-                        # fixed by the publisher or by us. SCREENSHOT_RETRY_DAYS
-                        # later the row is eligible again, so a site that starts
-                        # working is picked up without anyone remembering to clear
-                        # a flag.
-                        _src = d.get("_source") or {}
-                        _n = int(_src.get("screenshotFailures") or 0) + 1
-                        _src["screenshotFailures"] = _n
-                        _src["screenshotLastFailedAt"] = datetime.now(timezone.utc).isoformat()
-                        d["_source"] = _src
-                        conn.execute(_set_source, (json.dumps(d["_source"]), rid))
-                        conn.commit()
-                        continue
-                    counts["captured"] += 1
-                    # Recovered — clear the latch so the counter can't creep up over
-                    # years of unrelated misses and quietly retire a working page.
-                    _src = d.get("_source") or {}
-                    if _src.pop("screenshotFailures", None) is not None:
-                        _src.pop("screenshotLastFailedAt", None)
-                        d["_source"] = _src
-                    if after != before:
-                        conn.execute(_set_source, (json.dumps(d["_source"]), rid))
-                        conn.commit()
+                # CAPTURE IN ONE BATCH (2026-12-18): one browser, several pages
+                # at a time (screenshot_parallel), results handled as each page
+                # finishes. Was one Python + one Chromium per row, ~16 s each.
+                if not todo:
+                    continue
+                queued += len(todo)
+                from input.pipeline.screenshot_pipeline import capture_and_store_many
+                _set_source = db_lib.sql(
+                    f"UPDATE {table} SET data = json_set(data, '$._source', json(?)) WHERE id = ?",
+                    f"UPDATE {table} SET data = jsonb_set(data, '{{_source}}', %s::jsonb) "
+                    f"WHERE id = %s")
+                shots = capture_and_store_many([(u, k) for _, u, k in todo], MEDIA_DB_PATH)
+                try:
+                    for n, shot_url in shots:
+                        rid, url, key = todo[n]
+                        # Cancel is honoured between pages; closing the batch
+                        # kills its browser.
+                        if jobs_lib.is_cancel_requested(conn, job["id"]):
+                            counts["cancelled"] = True
+                            print("[SCREENSHOT-REFRESH] cancel requested — stopping "
+                                  f"after {counts['captured']} capture(s)")
+                            return counts
+                        # Only `_source`, read fresh: the capture and the latch
+                        # write nothing else (docs/postgres-optimization-log.md F6).
+                        _full = conn.execute(db_lib.sql(
+                            f"SELECT json_extract(data, '$._source') FROM {table} WHERE id = ?",
+                            f"SELECT data->'_source' FROM {table} WHERE id = %s"),
+                            (rid,)).fetchone()
+                        try:
+                            _s = (json.loads(_full[0]) if isinstance(_full[0], str)
+                                  else _full[0]) if _full else None
+                        except Exception:
+                            _s = None
+                        if not isinstance(_s, dict):
+                            counts["skipped"] += 1
+                            continue
+                        _src = _s
+                        if not shot_url:
+                            # Judged by what the capture REPORTS: the blob key is
+                            # derived from the url, so a failed recapture of a row
+                            # that had a shot still shows the old URL (2026-11-30:
+                            # 100 failed recaptures reported as "captured 100").
+                            counts["failed"] += 1
+                            # LATCH IT, with an expiry: the same 45 rows failed six
+                            # nights running (2026-08-14) and would eat half of every
+                            # nightly budget; SCREENSHOT_RETRY_DAYS later the row is
+                            # eligible again, so a site that starts working is
+                            # picked up without anyone clearing a flag.
+                            _src["screenshotFailures"] = int(_src.get("screenshotFailures") or 0) + 1
+                            _src["screenshotLastFailedAt"] = datetime.now(timezone.utc).isoformat()
+                            conn.execute(_set_source, (json.dumps(_src), rid))
+                            conn.commit()
+                            continue
+                        counts["captured"] += 1
+                        print(f"[SCREENSHOT] stored blob: {shot_url}")
+                        # Recovered: clear the latch so the counter cannot creep up
+                        # over years of unrelated misses and retire a working page.
+                        changed = _src.get("pageScreenshot") != shot_url
+                        _src["pageScreenshot"] = shot_url
+                        if _src.pop("screenshotFailures", None) is not None:
+                            _src.pop("screenshotLastFailedAt", None)
+                            changed = True
+                        if changed:
+                            conn.execute(_set_source, (json.dumps(_src), rid))
+                            conn.commit()
+                finally:
+                    shots.close()
         media.close()
         return counts
 

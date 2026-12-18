@@ -821,6 +821,16 @@ SYSTEM_DEFAULTS: list[dict] = [
         "description": "Hard per-capture timeout so a hung page can't stall a harvest. Default 25000.",
     },
     {
+        "key": "screenshot_parallel",
+        "value": 4,
+        "type": "int",
+        "category": "Screenshots",
+        "label": "Screenshots shot at once (batch)",
+        "description": "How many pages a batch (the screenshot refresh job) shoots at the same "
+                       "time, all in one headless browser. Default 4. Raise it on a machine "
+                       "with spare memory; 1 = one page at a time.",
+    },
+    {
         "key": "screenshot_settle_ms",
         "value": 1500,
         "type": "int",
