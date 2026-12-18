@@ -9,6 +9,18 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-18 (afternoon) — screenshots: clean pictures, one browser, capture moved into linkkit
+
+**Bad pictures fixed.** Grey-box grids: the ad rule `[class*='ad-container']` deleted Dotdash Meredith's whole `<article class="... sc-ad-container">`. Now nothing holding the h1, `<main>` or `<article>` is removed. A first version also protected anything with >400 chars of text, which kept OneTrust/Didomi banners; that clause is gone. Legal Sea Foods' Klaviyo popup opens ~3 s after load: there is now a second sweep before the shot, and open `aria-modal` dialogs are removed. Two block-page phrases were added. `/screenshot/{id}` is now `no-cache` + ETag (was max-age 1 day, so fixed pictures did not show).
+
+**Re-shot, 0 failures:** Spruce Eats 169 (166 + 3), Martha Stewart 44, Legal Sea Foods 30, allrecipes 60, seriouseats 41, simplyrecipes 24, eatingwell 16, southernliving 13, foodandwine 9, bhg 2, cherrybombe 19, jewishfoodsociety 1. These came from a site probe: one page per host (795 hosts), comparing the old rule with the new.
+
+**Speed.** One browser for a whole job, `screenshot_parallel` (System → Screenshots, default 4) pages at a time, a fresh context per page, exit straight after the shot: ~16 s a page → ~1.5–3 s. The refresh job picks its rows first, then captures them in one batch; it gained `shot_from`/`shot_to` (redo a capture window).
+
+**Kits (curator rule: anything a kit covers goes through the kit).** The blob shrink is now `imagekit.derive`. The capture itself moved to **linkkit** (d0a492f): `linkkit.screenshot.shoot / shoot_many / ShotSettings`, with the worker in `linkkit/_shot_worker.py`. It has 8 pixel-checking tests against a local server, each key rule checked to fail when broken. BCC's `scripts/_capture_screenshot_worker.py` is deleted. BCC keeps its settings, the unblocker rung and the blob store (9397035). linkkit is installed editable in the BCC venv (`pip install --no-deps --no-build-isolation -e ../linkkit`; with build isolation pip hits a RecursionError). trafilatura is not installed in BCC; only linkkit's card reader uses it. f2n's link-card tests pass (8/8), and its `take()` is unchanged.
+
+**Needs a BCC restart** to load the linkkit path. The running server's old code calls the deleted worker script, so live-extract screenshots fail until then.
+
 ## Session log — 2026-12-18 — the any-401 sign-out fixed; Bar Test Dish deleted
 
 - **401 sign-out bug FIXED** (`forms/library-shell.js`, live on page reload, no restart). A 401 no longer wipes `app:master_token` by itself. 401s from `/auth/master`, `/auth/login` and `/auth/signup` mean a wrong password and are left to their callers (a typo used to throw away a good token). Any other 401 triggers ONE confirming `/auth/me` with the current stored credentials, and the banner and wipe happen only if that says anonymous. The token is removed only if it is still the one the failing request carried, so a token another tab has just minted survives. Not yet exercised in a browser.
