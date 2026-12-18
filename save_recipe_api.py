@@ -12429,7 +12429,11 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
 
     params: {mode: "all"|"missing"|"stale", limit: int, max_age_days: int,
              tables: ["master_recipes","recipes"],
-             host: "williams-sonoma.com"   (optional: only that publisher's rows)}
+             host: "williams-sonoma.com"   (optional: only that publisher's rows),
+             shot_from / shot_to: ISO times (optional): ALSO re-shoot shots
+               taken in that window - for a capture bug with a known start and
+               end (2026-12-18: the ad-slot rule deleted Dotdash articles from
+               12-02 until its fix). Pair with max_age_days=0 to redo only those.}
     Wall time is Playwright-bound, ~4s/row, so `limit` is the real control —
     a nightly schedule with limit ~200 keeps the corpus fresh without ever
     running long.
@@ -12444,12 +12448,14 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
     # for: #2251 (2026-09-24) used 89 captures on a Greek site and the Washington
     # Post and never touched one Williams Sonoma row.
     host = str(p.get("host") or "").strip().lower().removeprefix("www.")
+    shot_from = str(p.get("shot_from") or "").strip()
+    shot_to = str(p.get("shot_to") or "").strip()
 
     def _run():
         from input.pipeline.screenshot_pipeline import screenshot_id_for
         from datetime import timedelta
         counts = {"scanned": 0, "no-shot": 0, "no-blob": 0, "changed": 0,
-                  "aged": 0, "captured": 0, "failed": 0, "skipped": 0,
+                  "aged": 0, "window": 0, "captured": 0, "failed": 0, "skipped": 0,
                   # Always present, so a run that latched nothing still says 0
                   # rather than omitting the key and reading as "not implemented".
                   "latched": 0}
@@ -12531,6 +12537,10 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
                         reason = "changed"
                     elif cutoff and blob_at and str(blob_at) < cutoff.isoformat():
                         reason = "aged"
+                    elif (shot_from or shot_to) and blob_at \
+                            and (not shot_from or str(blob_at) >= shot_from) \
+                            and (not shot_to or str(blob_at) < shot_to):
+                        reason = "window"
                     if reason is None:
                         continue
                     if mode == "missing" and reason not in ("no-shot", "no-blob"):

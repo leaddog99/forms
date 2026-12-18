@@ -48,6 +48,9 @@ _INTERSTITIAL = (
     "performing security verification", "security service to protect against",
     "verifies you are not a bot", "verifies that you are not a bot",
     "checking if the site connection is secure", "needs to review the security",
+    # A host firewall's own block page (coleycooks.com, 2026-12-18: "Blocked
+    # because of Malicious Activities", stored as a near-blank screenshot).
+    "blocked because of", "protect firewall",
 )
 # A page whose ENTIRE visible text is this short is not a recipe page, whatever
 # it says: a spinner, a logo, a cookie wall with no content behind it.
@@ -112,9 +115,27 @@ def _dismiss_consent(page) -> None:
                     break
         except Exception:
             continue
+    _sweep(page)
+
+
+def _sweep(page) -> None:
+    """Remove consent containers, ad slots and page-covering overlays. Run once
+    with the consent clicks and AGAIN just before the shot: newsletter popups
+    open on a timer (Klaviyo on shop.legalseafoods.com, ~3 s after load, 12-18),
+    after the first sweep had already run, and were photographed over the page."""
     try:
         page.evaluate("""(sels) => {
-            for (const s of sels) document.querySelectorAll(s).forEach(e => e.remove());
+            // Never remove the PAGE ITSELF. A loose class match can land on the
+            // article: Dotdash Meredith sites (thespruceeats.com, marthastewart.com)
+            // class their <article> "sc-ad-container", so [class*='ad-container']
+            // deleted the recipe and the shot was the Related Articles grid of grey
+            // boxes (curator, 2026-12-18). An ad box or a banner holds no headline
+            // and little text; anything holding the h1, <main>, or real prose stays.
+            const h1 = document.querySelector('h1');
+            const isContent = (e) => (h1 && e.contains(h1)) || e.matches('main, article')
+                || !!e.querySelector('main, article')
+                || ((e.innerText || '').length > 400);
+            for (const s of sels) document.querySelectorAll(s).forEach(e => { if (!isContent(e)) e.remove(); });
             // Then any pinned overlay big enough to hide the page (a donation
             // or newsletter sheet): fixed/sticky and over a quarter of the
             // viewport. A site's own slim header bar is left alone.
@@ -125,7 +146,12 @@ def _dismiss_consent(page) -> None:
                 const r = e.getBoundingClientRect();
                 const w = Math.min(r.right, vw) - Math.max(r.left, 0);
                 const h = Math.min(r.bottom, vh) - Math.max(r.top, 0);
-                if (w > 0 && h > 0 && (w * h) / (vw * vh) > 0.25) e.remove();
+                if (w > 0 && h > 0 && (w * h) / (vw * vh) > 0.25 && !(h1 && e.contains(h1))) e.remove();
+            }
+            // An open modal (sign-up box, survey) of any size: aria-modal says
+            // it blocks the page, so it never belongs in a picture of the page.
+            for (const e of document.querySelectorAll('[aria-modal="true"], dialog[open]')) {
+                if (!(h1 && e.contains(h1))) e.remove();
             }
             for (const el of [document.documentElement, document.body]) {
                 if (el) { el.style.overflow = ''; el.classList.remove('sp-message-open'); }
@@ -196,6 +222,9 @@ def main() -> int:
                           timeout=nav_timeout_ms)
                 page.wait_for_timeout(settle_ms)
                 _dismiss_consent(page)
+                # Late popups: give a timed one the moment it needs, then sweep again.
+                page.wait_for_timeout(1500)
+                _sweep(page)
                 hit = _is_interstitial(page)
                 if hit:
                     # A bot check sometimes clears itself given a few more
