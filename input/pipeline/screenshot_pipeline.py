@@ -171,117 +171,63 @@ def _unblocker_html(url: str) -> Optional[str]:
         return None
 
 
-def _kill_tree(pid: int) -> None:
-    """Kill a process AND its descendants (the worker's Chromium)."""
-    try:
-        import subprocess as _sp
-        if os.name == "nt":
-            _sp.run(["taskkill", "/PID", str(pid), "/T", "/F"],
-                    capture_output=True, timeout=15)
-        else:
-            os.killpg(os.getpgid(pid), 9)
-    except Exception as e:
-        print(f"[screenshot] kill tree {pid} failed: {e}")
+def _shot_settings():
+    """This app's capture settings (system_config, defaults = the constants
+    above) as linkkit's ShotSettings. Quality 90: the shot is shrunk and
+    re-encoded once more before it is stored (_to_blob_jpeg)."""
+    from linkkit.screenshot import ShotSettings
+    cfg = _screenshot_cfg()
+    return ShotSettings(
+        viewport_w=cfg["viewport_w"], viewport_h=cfg["viewport_h"],
+        capture_h=cfg["capture_height"], settle_ms=cfg["settle_ms"],
+        nav_timeout_ms=cfg["nav_timeout_ms"], quality=90,
+        parallel=max(1, cfg.get("parallel") or PARALLEL),
+        browsers_path=_resolve_playwright_browsers_path())
+
+
+def _after_block_page(url: str, shot) -> Optional[bytes]:
+    """A shot linkkit refused as a block page / bot check gets ONE more rung:
+    the paid unblocker's rendered HTML, drawn by the same browser, for a domain
+    whose policy allows it. Otherwise nothing is stored (honest and
+    re-capturable) and the refresh job's failure latch paces the retries."""
+    from linkkit.screenshot import shoot
+    via = _unblocker_html(url)
+    if via:
+        print(f"[screenshot] interstitial for {url!r} ({shot.reason}) - "
+              f"rendering the unblocker's copy")
+        again = shoot(url, html=via, settings=_shot_settings())
+        if again.ok:
+            return again.picture.data
+        print(f"[screenshot] unblocker copy not captured for {url!r}: {again.reason}")
+        return None
+    print(f"[screenshot] REFUSED an interstitial for {url!r}: {shot.reason}")
+    return None
 
 
 def _capture_raw_bytes(url: str, html: Optional[str] = None) -> Optional[bytes]:
-    """Drive headless Chromium (in a subprocess) and return the raw
-    above-fold screenshot bytes for `url`. None on any failure.
+    """The above-fold JPEG of `url`, or None. The browser work is linkkit's
+    (linkkit.screenshot, moved there 2026-12-18 under the curator's rule that
+    anything a kit covers goes through the kit): consent and popup clean-up,
+    block-page refusal, the address guard, the subprocess. What stays here is
+    this app's: its settings and the unblocker rung.
 
     `html`: render THIS document instead of navigating (the unblocker rung).
-
-    Viewport / capture-height / settle / timeout come from _screenshot_cfg()
-    (system_config-backed, defaults = the module constants). The resolved
-    Playwright browsers dir is passed to the child via env so capture works
-    under a service account on any host.
-
-    Run in a subprocess because Playwright's sync API can't be called
-    from a thread inside uvicorn's asyncio context on Windows —
-    `sync_playwright()` raises NotImplementedError there (the parent's
-    ProactorEventLoop can't spawn subprocess children from worker
-    threads). A fresh Python process has its own event-loop policy and
-    works cleanly. Trade-off: ~200ms subprocess startup per capture; at
-    2-3s/page total it's noise.
-
-    Shared by capture_screenshot (image_store URL) and
-    capture_and_store_blob (media.db BLOB).
-    """
+    Shared by capture_screenshot (image_store URL) and capture_and_store_blob
+    (media.db BLOB)."""
     if not url or not url.strip():
         return None
-    import subprocess
-    import sys as _sys
-    from pathlib import Path as _Path
-
-    worker_path = (_Path(__file__).resolve().parent.parent.parent
-                   / "scripts" / "_capture_screenshot_worker.py")
-    if not worker_path.exists():
-        print(f"[screenshot] worker not found: {worker_path}")
-        return None
-
-    cfg = _screenshot_cfg()
-    # Child inherits our env; point it at the resolved browsers dir so a
-    # LocalSystem service (whose own profile has no browsers) can still launch.
-    child_env = dict(os.environ)
-    bpath = _resolve_playwright_browsers_path()
-    if bpath:
-        child_env["PLAYWRIGHT_BROWSERS_PATH"] = bpath
-
     try:
-        # Popen + communicate(timeout) rather than subprocess.run: on Windows a
-        # timed-out run() kills only the worker, and its Chromium grandchildren
-        # keep the stdout pipe open, so the wait never returns - job #2250 sat
-        # inside one capture for an hour and ignored its cancel (2026-09-24).
-        # On timeout the WHOLE tree goes (taskkill /T), then we move on.
-        proc = subprocess.Popen(
-            [
-                _sys.executable, str(worker_path),
-                url,
-                str(cfg["viewport_w"]), str(cfg["viewport_h"]),
-                str(cfg["capture_height"]),
-                str(cfg["settle_ms"]),
-                str(cfg["nav_timeout_ms"]),
-            ],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            env=child_env,
-        )
-        try:
-            out, err = proc.communicate(
-                input=(html.encode("utf-8") if html else b""),
-                timeout=(cfg["nav_timeout_ms"] // 1000) + 15)  # buffer for browser+settle
-        except subprocess.TimeoutExpired:
-            _kill_tree(proc.pid)
-            try:
-                proc.communicate(timeout=5)
-            except Exception:
-                pass
-            raise
-        result = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
-        if result.returncode == 7:
-            # The page was a block notice / bot check, not the recipe. One rung
-            # up: the unblocker's rendered HTML, drawn by the same browser - for
-            # a domain whose policy allows it. Otherwise nothing is stored (honest
-            # and re-capturable) and the nightly refresh's failure latch paces the
-            # retries (see _handle_screenshot_refresh_job).
-            why = result.stderr.decode('utf-8', errors='replace').strip()[:120]
-            if html is None:
-                via = _unblocker_html(url)
-                if via:
-                    print(f"[screenshot] interstitial for {url!r} ({why}) - "
-                          f"rendering the unblocker's copy")
-                    return _capture_raw_bytes(url, html=via)
-            print(f"[screenshot] REFUSED an interstitial for {url!r}: {why}")
-            return None
-        if result.returncode != 0:
-            print(f"[screenshot] worker exit {result.returncode} for "
-                  f"{url!r}: {result.stderr.decode('utf-8', errors='replace')[:200]}")
-            return None
-        return result.stdout or None
-    except subprocess.TimeoutExpired:
-        print(f"[screenshot] worker timeout for {url!r}")
-        return None
+        from linkkit.screenshot import shoot
+        shot = shoot(url, html=html, settings=_shot_settings())
     except Exception as e:
-        print(f"[screenshot] worker spawn failed: {e}")
+        print(f"[screenshot] capture failed for {url!r}: {e}")
         return None
+    if shot.ok:
+        return shot.picture.data
+    if shot.code == "interstitial" and html is None:
+        return _after_block_page(url, shot)
+    print(f"[screenshot] no capture for {url!r}: {shot.code} {shot.reason[:160]}")
+    return None
 
 
 def capture_screenshot(url: str, recipe_id: str) -> Optional[str]:
@@ -535,101 +481,33 @@ def capture_and_store_blob(url: str, url_normalized: str, db_path: str) -> Optio
 
 
 # === Batch capture (2026-12-18) =============================================
-# The refresh job used to start a Python and a Chromium per page and close it
-# gracefully: ~16 s a page, ~10 s of it not the page at all. A batch is ONE
-# worker process and ONE browser, shooting `parallel` pages at a time through
-# the same _shoot() as the one-page path.
+# One browser for the whole list, `screenshot_parallel` pages at a time, through
+# linkkit.screenshot.shoot_many. Was one Python + one Chromium per page, ~16 s.
 
 def capture_many(urls, *, parallel: Optional[int] = None):
     """Yield (index, raw_jpeg_bytes | None) for each url, in the order they
-    FINISH. Interstitials get the same unblocker rung as the one-page path.
-    Closing the generator (a cancelled job) kills the worker and its browser."""
-    import json as _json
-    import queue as _queue
-    import subprocess
-    import sys as _sys
-    import threading
-    import base64 as _b64
-    from pathlib import Path as _Path
-
+    FINISH, with the unblocker rung for block pages. Closing the generator (a
+    cancelled job) stops the browser."""
+    from dataclasses import replace as _replace
+    from linkkit.screenshot import shoot_many
     urls = list(urls)
     if not urls:
         return
-    cfg = _screenshot_cfg()
-    par = max(1, int(parallel or cfg.get("parallel") or PARALLEL))
-    worker_path = (_Path(__file__).resolve().parent.parent.parent
-                   / "scripts" / "_capture_screenshot_worker.py")
-    child_env = dict(os.environ)
-    bpath = _resolve_playwright_browsers_path()
-    if bpath:
-        child_env["PLAYWRIGHT_BROWSERS_PATH"] = bpath
-    proc = subprocess.Popen(
-        [_sys.executable, str(worker_path), "--batch",
-         str(cfg["viewport_w"]), str(cfg["viewport_h"]), str(cfg["capture_height"]),
-         str(cfg["settle_ms"]), str(cfg["nav_timeout_ms"]), str(par)],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        env=child_env)
-    lines: "_queue.Queue[Optional[bytes]]" = _queue.Queue()
-
-    def _read():
-        try:
-            for line in proc.stdout:
-                lines.put(line)
-        finally:
-            lines.put(None)
-    threading.Thread(target=_read, name="shot-batch-reader", daemon=True).start()
+    settings = _shot_settings()
+    if parallel:
+        settings = _replace(settings, parallel=max(1, int(parallel)))
+    shots = shoot_many(urls, settings=settings)
     try:
-        proc.stdin.write("".join(_json.dumps({"i": i, "url": u}) + "\n"
-                                 for i, u in enumerate(urls)).encode("utf-8"))
-        proc.stdin.close()
-    except Exception as e:
-        print(f"[screenshot] batch worker would not take its list: {e}")
-    pending = set(range(len(urls)))
-    # Silence longer than one page's whole budget means the worker is stuck:
-    # every page still out is a failure and the tree goes.
-    quiet_limit = (cfg["nav_timeout_ms"] + cfg["settle_ms"]) / 1000 + 45
-    try:
-        while pending:
-            try:
-                line = lines.get(timeout=quiet_limit)
-            except _queue.Empty:
-                print(f"[screenshot] batch worker silent for {quiet_limit:.0f}s; "
-                      f"{len(pending)} page(s) abandoned")
-                break
-            if line is None:
-                break
-            try:
-                rec = _json.loads(line)
-                i = int(rec["i"])
-            except Exception:
-                continue
-            if i not in pending:
-                continue
-            pending.discard(i)
-            code = rec.get("code")
-            if code == 0:
-                try:
-                    yield i, _b64.b64decode(rec.get("jpeg_b64") or "")
-                except Exception:
-                    yield i, None
-                continue
-            why = str(rec.get("err") or "")[:160]
-            if code == 7:
-                via = _unblocker_html(urls[i])
-                if via:
-                    print(f"[screenshot] interstitial for {urls[i]!r} ({why}) - "
-                          f"rendering the unblocker's copy")
-                    yield i, _capture_raw_bytes(urls[i], html=via)
-                    continue
-                print(f"[screenshot] REFUSED an interstitial for {urls[i]!r}: {why}")
+        for i, shot in shots:
+            if shot.ok:
+                yield i, shot.picture.data
+            elif shot.code == "interstitial":
+                yield i, _after_block_page(urls[i], shot)
             else:
-                print(f"[screenshot] no capture for {urls[i]!r}: {why}")
-            yield i, None
-        for i in sorted(pending):
-            yield i, None
+                print(f"[screenshot] no capture for {urls[i]!r}: {shot.code} {shot.reason[:160]}")
+                yield i, None
     finally:
-        if proc.poll() is None:
-            _kill_tree(proc.pid)
+        shots.close()
 
 
 def capture_and_store_many(items, db_path: str, *, parallel: Optional[int] = None):
