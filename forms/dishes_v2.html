@@ -112,6 +112,16 @@
     .d-bar-status:empty{ display:none; }
     /* Field buttons: beside the label or heading of what they change. */
     .d-fhead .d-note{ margin:0; }
+    /* Needs-attention box + the list's group headings */
+    .d-attn-head{ display:flex; align-items:center; gap:8px; }
+    .d-attn-head .ed-attn-title{ flex:1 1 auto; margin:0; white-space:nowrap; letter-spacing:.05em; }
+    #attn.clickable{ cursor:pointer; }
+    #attn .ed-attn-copy{ margin-top:6px; }
+    .d-group{ list-style:none; margin:14px 4px 4px; font-size:.7rem; font-weight:600; letter-spacing:.08em;
+      text-transform:uppercase; color:var(--muted); }
+    .d-group:first-child{ margin-top:2px; }
+    .d-group.warn{ color:var(--ed-warn); }
+    .d-why{ color:var(--ed-warn); }
     /* .d-fbtn itself lives in editor-shell.css (shared with the search-line block). */
     /* A section's button sits at the right end of its heading (curator 12-18). */
     .ed-accordion summary .d-fbtn{ margin-left:auto; text-transform:none; letter-spacing:0; font-size:.84rem; }
@@ -161,7 +171,12 @@
         </div>
       </div>
 
-      <div class="ed-attn" id="attn"><div class="ed-attn-title" id="attnTitle"></div><div class="ed-attn-copy" id="attnCopy"></div></div>
+      <!-- NEEDS ATTENTION (curator 12-18: "nothing lists what they are"). Clicking
+           the box, or its button, shows only those dishes; again shows all. -->
+      <div class="ed-attn" id="attn">
+        <div class="d-attn-head"><div class="ed-attn-title" id="attnTitle"></div>
+          <button type="button" class="d-fbtn sm" id="attnBtn" aria-pressed="false" hidden>Show them</button></div>
+        <div class="ed-attn-copy" id="attnCopy"></div></div>
 
       <div class="ed-controls" id="controls">
         <select id="sort" aria-label="Sort dishes">
@@ -260,6 +275,7 @@
     let selected = null;        // dish name | '__new__'
     let term = '';
     let sortKey = 'attention';
+    let attnOnly = false;   // the needs-attention box's filter
     let _limits = { serpapi: 200, final: 200, ttl: 180, ttlMax: 365,     // dish caps + TTL default/max from System → Limits
                     // The NEW-DISH PROFILE (System → Limits: dish_default_*). These are
                     // only the seed until /system-config answers.
@@ -425,6 +441,13 @@
     const isError = (d) => !!(d.last_run_status && String(d.last_run_status).startsWith('error'));
     const neverRun = (d) => !d.last_refreshed;
     function needsAttention(d){ return neverRun(d) || isError(d) || !!d.is_due; }
+    // Why a dish needs attention, in words (one reason; the worst first).
+    function attnWhy(d){
+      if (isError(d)) return 'last run failed';
+      if (neverRun(d)) return 'never run';
+      if (d.is_due) return 'due for refresh';
+      return '';
+    }
     // Sidebar dot (2026-09-03): attention states keep the dot (amber/hollow) —
     // a broken dish must stay loud. A healthy dish shows its COMMERCE standing:
     // full green = has approved product classes, half green = proposals waiting
@@ -455,13 +478,15 @@
     // warn color (was copy-pasted at every validation site).
     function warnHint(msg){ const h = $('#hint'); if (h){ h.style.color = 'var(--ed-warn)'; h.textContent = msg; } }
     function listMeta(d){
-      if (neverRun(d)) return `${escapeHtml(d.chapter || '—')} · never run`;
-      return `${escapeHtml(d.chapter || '—')} · ${d.last_run_count ?? 0} kept · ${fmtDate(d.last_refreshed)} · ${commerceText(d)}`;
+      const why = attnWhy(d);
+      const lead = why ? `<span class="d-why">${why}</span> · ` : '';
+      if (neverRun(d)) return `${lead}${escapeHtml(d.chapter || '—')}`;
+      return `${lead}${escapeHtml(d.chapter || '—')} · ${d.last_run_count ?? 0} kept · ${fmtDate(d.last_refreshed)} · ${commerceText(d)}`;
     }
 
     function sortedDishes(){
       const t = term.toLowerCase();
-      const rows = Object.values(dishes).filter(d => !t || d.name.toLowerCase().includes(t) || (d.display_name || '').toLowerCase().includes(t) || (d.chapter || '').toLowerCase().includes(t));
+      const rows = Object.values(dishes).filter(d => (!attnOnly || needsAttention(d)) && (!t || d.name.toLowerCase().includes(t) || (d.display_name || '').toLowerCase().includes(t) || (d.chapter || '').toLowerCase().includes(t)));
       const sorters = {
         attention: (a, b) => (needsAttention(b) - needsAttention(a)) || a.name.localeCompare(b.name),
         name:    (a, b) => a.name.localeCompare(b.name),
@@ -481,14 +506,41 @@
       famInvalidate();
       const rows = sortedDishes();
       $('#count').textContent = `(${rows.length})`;
-      const attn = Object.values(dishes).filter(needsAttention).length;
-      const panel = $('#attn'), title = $('#attnTitle'), copy = $('#attnCopy');
-      if (attn){ panel.classList.remove('none'); title.textContent = `${attn} need attention`; copy.textContent = 'Due for refresh, errored last run, or never run.'; }
-      else { panel.classList.add('none'); title.textContent = 'All dishes fresh'; copy.textContent = 'Every dish has refreshed cleanly and is within TTL.'; }
+      const attnList = Object.values(dishes).filter(needsAttention);
+      const attn = attnList.length;
+      if (!attn) attnOnly = false;
+      const panel = $('#attn'), title = $('#attnTitle'), copy = $('#attnCopy'), abtn = $('#attnBtn');
+      if (attn){
+        panel.classList.remove('none'); panel.classList.add('clickable');
+        title.textContent = `${attn} need${attn === 1 ? 's' : ''} attention`;
+        const by = {};
+        for (const d of attnList){ const w = attnWhy(d); by[w] = (by[w] || 0) + 1; }
+        copy.textContent = ['last run failed', 'due for refresh', 'never run'].filter(w => by[w]).map(w => `${by[w]} ${w}`).join(' · ');
+        abtn.hidden = false;
+        abtn.textContent = attnOnly ? 'Show all' : 'Show them';
+        abtn.setAttribute('aria-pressed', String(attnOnly));
+        abtn.title = attnOnly ? 'Show every dish again' : 'List only the dishes that need attention';
+      } else {
+        panel.classList.add('none'); panel.classList.remove('clickable'); abtn.hidden = true;
+        title.textContent = 'All dishes fresh'; copy.textContent = 'Every dish has refreshed cleanly and is within TTL.';
+      }
 
       const ul = $('#list'); ul.innerHTML = '';
       if (!rows.length){ ul.innerHTML = '<li class="ed-empty">No matches</li>'; return; }
+      // In the needs-attention order, say where that group ends.
+      const grouped = sortKey === 'attention' && !attnOnly && attn > 0;
+      const shownAttn = grouped ? rows.filter(needsAttention).length : 0;
+      let lastGroup = null;
       for (const d of rows){
+        if (grouped){
+          const g = needsAttention(d) ? 'attn' : 'rest';
+          if (g !== lastGroup){
+            const h = document.createElement('li');
+            h.className = 'd-group' + (g === 'attn' ? ' warn' : '');
+            h.textContent = g === 'attn' ? `Need attention (${shownAttn})` : 'Everything else';
+            ul.appendChild(h); lastGroup = g;
+          }
+        }
         const li = document.createElement('li');
         li.className = 'ed-item' + (d.name === selected ? ' selected' : '');
         li.innerHTML =
@@ -2416,6 +2468,12 @@
     window.addEventListener('beforeunload', (e) => { if (isDirty()){ e.preventDefault(); e.returnValue = ''; } });
     $('#search').addEventListener('input', (e) => { term = e.target.value; renderList(); });
     $('#sort').addEventListener('change', (e) => { sortKey = e.target.value; renderList(); });
+    // The needs-attention box: the whole box (and its button) toggles the filter.
+    $('#attn').addEventListener('click', () => {
+      if ($('#attn').classList.contains('none')) return;
+      attnOnly = !attnOnly; renderList();
+      $('#list').scrollTop = 0;
+    });
 
     // Pull the dish caps (System → Limits) so the number inputs show a max
     // hint. The server is the real guard; this just stops the spinner early.
