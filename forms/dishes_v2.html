@@ -120,6 +120,19 @@
     .d-fbtn:focus-visible{ outline:3px solid var(--accent); outline-offset:2px; }
     .d-fbtn:disabled, .d-fbtn[data-hold]{ background:#f1ebe2; border:1px dashed #cfc3b5; color:#8a7e72; cursor:not-allowed; }
     .d-fbtn[data-hold]{ pointer-events:none; }
+    .d-fbtn.sm{ min-height:28px; padding:0 11px; font-size:.8rem; }
+    .d-fbtn.danger{ color:var(--ed-warn, #a5281b); }
+    .d-fbtn.danger:hover{ border-color:var(--ed-warn, #a5281b); }
+    /* A section's button sits at the right end of its heading (curator 12-18). */
+    .ed-accordion summary .d-fbtn{ margin-left:auto; text-transform:none; letter-spacing:0; font-size:.84rem; }
+    .ed-accordion summary + .d-note{ margin:8px 0 0; }
+    /* A status beside a heading is plain grey text. Only buttons have an edge:
+       an outlined capsule ("empty", "enriched", a date) read as a button. */
+    .ed-accordion summary .ed-pill{ border:0; background:none; padding:0; border-radius:0; gap:0;
+      color:var(--muted); font-size:1.15em; font-weight:400; letter-spacing:0; text-transform:none; }
+    .ed-accordion summary .ed-pill::before{ content:'\00b7\00a0'; }
+    .ed-accordion summary .ed-pill:empty{ display:none; }
+    .ed-accordion summary .ed-pill.warn{ color:var(--ed-warn); background:none; }
     /* The page's fading confirmations rise above the bar instead of covering it. */
     #ls-flash{ bottom:96px !important; }
     @media (max-width: 700px){
@@ -340,7 +353,7 @@
           + (diff && !searched ? `<span style="color:var(--accent-dark)" title="Shares no word with the dish's own name, so a search for it should find pages the main name misses">different name</span>` : '')
           + (searched
               ? `<span style="color:var(--muted)">searched</span>`
-              : `<button type="button" class="ed-btn alias-search" data-alias="${escapeHtml(a)}" style="padding:2px 9px;font-size:.92em" title="Add this alias as a search line. It becomes one more web search on every refresh; nothing is saved until you press Save.">Search this too</button>`)
+              : `<button type="button" class="d-fbtn sm alias-search" data-alias="${escapeHtml(a)}" title="Add this alias as a search line. It becomes one more web search on every refresh; nothing is saved until you press Save.">Add as search line</button>`)
           + `</span>`;
       }).join('');
     }
@@ -723,7 +736,7 @@
             ${kids.length ? `<ul class="d-fam-list" aria-label="${escapeHtml(kidWord)}">${kids.map(k => `<li class="d-fam-item">
                 <span class="d-fam-main"><button type="button" class="d-link" data-go="${escapeHtml(k.name)}">${escapeHtml(famLabel(k))}</button>
                   <span class="d-fam-sub">${escapeHtml(famSub(k))}</span></span>
-                <button type="button" class="ed-btn sm quiet" data-unchild="${escapeHtml(k.name)}" aria-label="Take ${escapeHtml(famLabel(k))} out from under ${escapeHtml(famLabel(d))}">Remove</button>
+                <button type="button" class="d-fbtn sm" data-unchild="${escapeHtml(k.name)}" aria-label="Take ${escapeHtml(famLabel(k))} out from under ${escapeHtml(famLabel(d))}">Remove</button>
               </li>`).join('')}</ul>`
               : `<p class="d-fam-none">None yet.</p>`}
             <div class="d-fam-pick">
@@ -953,8 +966,8 @@
               <div style="font-weight:600;margin-bottom:4px">After the last refresh, this description does not match the dish\u2019s ${d.description_suggestion.recipes || ''} recipes.</div>
               ${d.description_suggestion.why ? `<div style="color:var(--muted);margin-bottom:6px">${escapeHtml(d.description_suggestion.why)}</div>` : ''}
               <div style="margin-bottom:8px"><span style="color:var(--muted)">Suggested:</span> ${escapeHtml(d.description_suggestion.suggestion)}</div>
-              <button type="button" class="ed-btn" id="descSuggestUse" style="padding:3px 11px">Use suggestion</button>
-              <button type="button" class="ed-btn" id="descSuggestDismiss" style="padding:3px 11px;margin-left:6px">Keep mine</button>
+              <button type="button" class="d-fbtn" id="descSuggestUse" title="Put the suggestion in the Description box. Nothing is stored until you Save.">Use suggestion</button>
+              <button type="button" class="d-fbtn" id="descSuggestDismiss" style="margin-left:6px" title="Keep the current description and stop suggesting this one">Keep current</button>
             </div>` : ''}
           </div>
         </section>
@@ -995,7 +1008,7 @@
           </div>
           <div id="runWhy"></div>
           <details class="ed-accordion d-fetch" id="fetchAcc" hidden>
-            <summary>How the pages were fetched <span class="ed-pill" id="fetchPill" style="margin-left:6px"></span></summary>
+            <summary>How the pages were fetched <span class="ed-pill" id="fetchPill"></span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">Every page this run went to get, by the route that was tried.<button type="button" class="info-dot" data-info-title="How the pages were fetched" data-info="A page is tried <b>direct</b> first, which is free. If the site blocks that, the <b>paid fetch</b> is tried, then the <b>web archive</b>. A site that answers <i>too many requests</i> is waited on once per run, not once per page.<br><br><b>Could not be reached</b> lists the sites where no route produced a single page. After three lost pages in a row the run <b>gives up</b> on a site and only checks the web archive for the rest. A site that never works belongs on the disallowed list (System &rarr; Harvest), which drops it before any fetch.">i</button></p>
             <div id="fetchBody"></div>
           </details>
@@ -1017,11 +1030,11 @@
 
         <section class="ed-block">
           <details class="ed-accordion" id="ecAcc">
-            <summary>Editor's Choice <span class="ed-pill" id="ecCount" style="margin-left:6px"></span></summary>
+            <summary>Editor's Choice <span class="ed-pill" id="ecCount"></span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">Hand this dish an award — outside the ranking, survives every Refresh.<button type="button" class="info-dot" data-info-title="Editor&#39;s Choice" data-info="The recipe is ingested immediately and shown as an award above the ranked list — it does <b>not</b> compete: no minimum-score gate, never ranked against the algorithmic winners, and it survives every Refresh. Its PA/DA/OU are still shown, marked <i>not ranked</i>, so the award is measured but not judged. An award is a membership, so the same recipe can be awarded for several dishes.">i</button></p>
             <div style="display:flex;gap:8px;margin:0 0 8px">
               <input type="url" id="ecUrl" placeholder="https://… recipe URL" style="flex:1;min-width:0;padding:9px 11px;border:1px solid var(--line,#e2d6c3);border-radius:8px;font:inherit">
-              <button type="button" class="ed-btn" id="ecAddBtn">Award</button>
+              <button type="button" class="d-fbtn" id="ecAddBtn" style="align-self:center" title="Award this recipe to the dish. It is fetched and saved at once.">Award</button>
             </div>
             <!-- The citation. This is the whole justification for overriding the
                  statistical pass, so it is a first-class field rather than an
@@ -1036,7 +1049,7 @@
 
         <section class="ed-block">
           <details class="ed-accordion">
-            <summary>Scored cohort <span class="ed-count" id="cohortcount"></span></summary>
+            <summary>Scored cohort <span class="ed-pill" id="cohortcount"></span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">Every candidate the last fit scored — the full cohort by <code>rank_score</code> (OU/power blend), straight from the ledger. ★ = selected winner; winners show their thumbnail.</p>
             <ol class="ed-t10" id="cohortlist"><li class="ed-empty-fit">Loading…</li></ol>
           </details>
@@ -1044,7 +1057,7 @@
 
         <section class="ed-block">
           <details class="ed-accordion" id="rejectsAcc">
-            <summary>Rejects <span class="ed-pill" id="rejCount" style="margin-left:6px"></span></summary>
+            <summary>Rejects <span class="ed-pill" id="rejCount"></span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">URLs that ranked but were dropped (extract/save, or an anti-bot <b>fetch-fail</b>). <b>“would’ve qualified”</b> = its OU beats the cut bar, so it's worth recovering manually — open the link, run the bookmarklet, save normally.</p>
             <ol class="ed-t10" id="rejectlist"><li class="ed-empty-fit">Loading…</li></ol>
           </details>
@@ -1052,7 +1065,7 @@
 
         <section class="ed-block">
           <details class="ed-accordion" id="candAcc">
-            <summary>Considered <span class="ed-pill" id="candCount" style="margin-left:6px"></span></summary>
+            <summary>Considered <span class="ed-pill" id="candCount"></span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">Every URL the last run looked at, not just the winners.<button type="button" class="info-dot" data-info-title="Candidate ledger" data-info="<b>Reconsiderable</b> = dropped by a judgement we could argue with (the OU floor, a detection miss, a missing Moz score). Drops that are matters of <b>fact</b> — your blocklist, an archive page, a roundup — are counted but not listed, because nothing should overturn them.">i</button></p>
             <div id="candSummary" class="ed-kv" style="margin-bottom:12px"></div>
             <div id="candEditor" style="margin-bottom:14px"></div>
@@ -1066,7 +1079,7 @@
 
         <section class="ed-block">
           <details class="ed-accordion" open id="scoresAcc">
-            <summary>Cohort scores <span class="ed-pill" id="scoresPill" style="margin-left:6px"></span></summary>
+            <summary>Cohort scores <span class="ed-pill" id="scoresPill"></span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">Where this dish's recipes live — the cohort's authority profile.<button type="button" class="info-dot" data-info-title="Cohort scores" data-info="<b>DA/PA are cross-dish comparable</b> (absolute Moz scales): a high-DA dish is covered by the big sites, a low-DA dish lives on long-tail blogs. <b>OU is not</b> — each cohort was selected from its own traffic pool, so read cross-dish OU deltas as an echo of the DA/PA mix, not a quality ranking. Stamped with the cohort signals (Measure re-stamps both).">i</button></p>
             <div id="scoresBody"><p class="ed-empty-fit">Loading&hellip;</p></div>
           </details>
@@ -1074,9 +1087,9 @@
 
         <section class="ed-block">
           <details class="ed-accordion" id="sigAcc">
-            <summary>Cohort signals <span class="ed-pill" id="sigPill" style="margin-left:6px"></span></summary>
+            <summary>Cohort signals <span class="ed-pill" id="sigPill"></span><button type="button" class="d-fbtn" id="sigMeasureBtn" title="Measure this dish&#39;s cohort signals and scores again: one scan of the library, nothing billable">Measure</button></summary>
+            <p class="d-note" id="sigHint" role="status"></p>
             <p class="ed-notes-help" style="margin:10px 0 12px">What this dish's recipes <b>use, measured</b> — term share and lift against the corpus.<button type="button" class="info-dot" data-info-title="Cohort signals" data-info="Each term shows the share of the cohort containing it and its <b>lift</b>: how many times more often it appears here than across the whole corpus. Near 1&ndash;3&times; = commodity (sugar, a whisk — same as everything); 10&times;+ = part of this dish&#39;s identity, and a product-class candidate. Stamped by the <code>dish_signals</code> job; the evidence layer for the dish&rarr;product-class proposals.">i</button></p>
-            <div class="d-fhead"><button type="button" class="d-fbtn" id="sigMeasureBtn" title="Measure this dish&#39;s cohort signals again: one scan of the library, nothing billable">Measure</button><p class="d-note" id="sigHint" role="status"></p></div>
             <div id="sigBody"><p class="ed-empty-fit">Loading&hellip;</p></div>
           </details>
         </section>
@@ -1085,21 +1098,20 @@
         <div role="tabpanel" class="d-panel" id="p_editorial" aria-labelledby="tab_editorial"><p class="d-panel-note">Product classes save as you click; the story saves with the Save button.</p>
         <section class="ed-block">
           <details class="ed-accordion" id="dpcAcc">
-            <summary>Product classes <span class="ed-pill" id="dpcPill" style="margin-left:6px"></span></summary>
-            <p class="ed-notes-help" style="margin:10px 0 12px">The classes worth advertising beside this dish's recipes — <b>only what you approve can ever render</b>, and decisions save instantly.<button type="button" class="info-dot" data-info-title="Product classes" data-info="<b>✨ Propose</b> interprets the measured cohort signals (one model call); every proposal cites its evidence. Approved and rejected decisions survive re-proposal. Tier: 1 = the dish&#39;s differentiators (lead the block), 2 = core gear, 3 = optional/implied. <b>Decisions save instantly</b> on click — the form&#39;s Save button is for search config only and stays quiet here.">i</button></p>
-            <div class="d-fhead"><button type="button" class="d-fbtn" id="dpcProposeBtn" title="Propose product classes from the measured signals (one model call)">Propose</button><p class="d-note" id="dpcHint" role="status"></p></div>
+            <summary>Product classes <span class="ed-pill" id="dpcPill"></span><button type="button" class="d-fbtn" id="dpcProposeBtn" title="Suggest product classes from the measured signals (one model call). Your approvals and rejections are kept.">Suggest</button></summary>
+            <p class="d-note" id="dpcHint" role="status"></p>
+            <p class="ed-notes-help" style="margin:10px 0 12px">The classes worth advertising beside this dish's recipes — <b>only what you approve can ever render</b>, and decisions save instantly.<button type="button" class="info-dot" data-info-title="Product classes" data-info="<b>Suggest</b> interprets the measured cohort signals (one model call); every proposal cites its evidence. Approved and rejected decisions survive a new Suggest. Tier: 1 = the dish&#39;s differentiators (lead the block), 2 = core gear, 3 = optional/implied. <b>Decisions save instantly</b> on click — the form&#39;s Save button is for search config only and stays quiet here.">i</button></p>
             <div id="dpcBody"><p class="ed-empty-fit">Loading&hellip;</p></div>
           </details>
         </section>
 
         <section class="ed-block">
           <details class="ed-accordion" id="storyAcc" ${d.story || (d.cook_notes && Object.keys(d.cook_notes).length) ? 'open' : ''}>
-            <summary>Story &amp; cook's notes <span class="ed-pill" style="margin-left:6px">${d.story ? (d.story_source === 'enrich' ? 'enriched' : 'written') : 'empty'}</span></summary>
-            <p class="ed-notes-help" style="margin:10px 0 12px">Dish-level editorial — recipes will inherit it unless they override.<button type="button" class="info-dot" data-info-title="Story &amp; cook's notes" data-info="<b>✨ Draft</b> writes a grounded first pass from the dish&#39;s OWN cohort — the measured signals and the top winners&#39; method text — so tips and landmines come from where the recipes actually agree and disagree, not model folklore. Nothing saves until YOU press Save. Landmines = the ways this dish goes wrong; techniques = what it turns on.">i</button></p>
-            <div class="d-fhead"><button type="button" class="d-fbtn" id="storyDraftBtn" title="${d.story ? 'Rewrite' : 'Write'} the story and cook&#39;s notes from this dish&#39;s recipes (one model call). It fills the fields for you to review; nothing saves until you Save.">${d.story ? 'Redraft' : 'Draft'}</button>
-              ${d.editorial_enriched_at ? `<span class="muted" style="font-size:.78rem">enriched ${fmtDate(d.editorial_enriched_at)}${['story','ethnicity','origin_region','cook_notes'].some(k => d[k + '_source'] === 'curator') ? ' · curator edits kept' : ''}</span>` : ''}
-              <span class="ed-save-hint" id="storyHint"></span>
-            </div>
+            <summary>Story &amp; cook's notes <span class="ed-pill">${!d.story ? 'not written yet'
+                : (d.story_source === 'enrich' ? 'written from the recipes' + (d.editorial_enriched_at ? ' ' + fmtDate(d.editorial_enriched_at) : '') : 'written by you')
+                + (d.story_source === 'enrich' && ['ethnicity','origin_region','cook_notes'].some(k => d[k + '_source'] === 'curator') ? ', your edits kept' : '')}</span><button type="button" class="d-fbtn" id="storyDraftBtn" title="${d.story ? 'Rewrite' : 'Write'} the story and cook&#39;s notes from this dish&#39;s recipes (one model call). It fills the fields for you to review; nothing saves until you Save.">${d.story ? 'Rewrite' : 'Write'}</button></summary>
+            <p class="d-note" id="storyHint" role="status"></p>
+            <p class="ed-notes-help" style="margin:10px 0 12px">Dish-level editorial — recipes will inherit it unless they override.<button type="button" class="info-dot" data-info-title="Story &amp; cook's notes" data-info="<b>Write</b> (<b>Rewrite</b> once there is a story) writes a grounded first pass from the dish&#39;s OWN cohort — the measured signals and the top winners&#39; method text — so tips and landmines come from where the recipes actually agree and disagree, not model folklore. Nothing saves until YOU press Save. Landmines = the ways this dish goes wrong; techniques = what it turns on.">i</button></p>
             <div class="ed-field"><label style="display:block;font-size:.78rem;font-weight:600;margin-bottom:3px">Story</label>
               <textarea id="f_story" class="auto-grow" rows="8" style="width:100%;min-height:150px;overflow:hidden;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:.9rem">${escapeHtml(d.story || '')}</textarea></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
@@ -1184,7 +1196,7 @@
       $('#storyAcc')?.addEventListener('toggle', function(){ if (this.open) _growAll(); });
       $('#storyDraftBtn')?.addEventListener('click', async () => {
         const btn = $('#storyDraftBtn'), hint = $('#storyHint');
-        btn.disabled = true; hint.textContent = 'drafting from the cohort…';
+        btn.disabled = true; hint.textContent = 'Writing from this dish\u2019s recipes…';
         try {
           const r = await fetch(`/dishes/${encodeURIComponent(d.name)}/story-draft`, { method: 'POST' });
           const j = await r.json().catch(() => ({}));
@@ -1196,9 +1208,9 @@
           for (const k of ['tips', 'techniques', 'landmines'])
             if (((dr.cook_notes || {})[k] || []).length) $('#f_cn_' + k).value = dr.cook_notes[k].join('\n');
           _growAll();   // filled programmatically — no input event fires
-          hint.textContent = 'drafted — review, edit, then Save';
+          hint.textContent = 'Written. Review it, then Save.'; btn.textContent = 'Rewrite';
           _dirty = true; updateBar();   // drafts arm Save
-        } catch (e) { hint.textContent = 'failed: ' + (e.message || e); }
+        } catch (e) { hint.textContent = 'Failed: ' + (e.message || e); }
         btn.disabled = false;
       });
       attachRunningRefresh(d.name);   // a job already running must be VISIBLE on open
@@ -1206,6 +1218,17 @@
       initTabs();
       renderFamily(d);
       $('#famCrumb')?.addEventListener('click', (e) => { const go = e.target.closest('[data-go]'); if (go) goDish(go.dataset.go); });
+      // A button inside a section heading runs its own action only: the click
+      // must not also fold the section shut. It opens the section instead, so
+      // the result is in view. Wired once; #page is re-rendered per dish.
+      const pg = $('#page');
+      if (pg && !pg.dataset.sumBtns){
+        pg.dataset.sumBtns = '1';
+        pg.addEventListener('click', (e) => {
+          const b = e.target.closest('summary .d-fbtn'); if (!b) return;
+          e.preventDefault(); const det = b.closest('details'); if (det) det.open = true;
+        });
+      }
       $('#ecAddBtn').addEventListener('click', () => addPin(d.name));
       $('#ecUrl').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addPin(d.name); } });
       $('#eclist').addEventListener('click', (e) => {
@@ -1353,7 +1376,7 @@
         // Measured, honestly EMPTY (2026-08-31: Baked Chicken Breast measured
         // fine, stamped cohort=0, and this panel said "not measured yet" —
         // the curator re-ran it twice hunting a bug that wasn't one).
-        if (pill) pill.textContent = `0 recipes · ${fmtDate(sig.computed_at)}`;
+        if (pill) pill.textContent = `0 recipes, measured ${fmtDate(sig.computed_at)}`;
         body.innerHTML = `<p class="ed-empty-fit">Measured ${escapeHtml(fmtDate(sig.computed_at))} —
           the cohort is <b>EMPTY</b>: no recipe currently resolves to this dish. A new dish gets a
           cohort from its own <b>refresh</b> (winners claim it), or from rematch re-homing unclaimed
@@ -1361,7 +1384,7 @@
           stay with it — consider an alias or a merge instead.</p>`;
         return;
       }
-      if (pill) pill.textContent = `${sig.cohort_n} recipes · ${fmtDate(sig.computed_at)}`;
+      if (pill) pill.textContent = `${sig.cohort_n} recipes, measured ${fmtDate(sig.computed_at)}`;
       const liftCls = (l) => l >= 10 ? 'font-weight:700' : (l < 3 ? 'color:var(--muted)' : '');
       // Fixed 1-decimal everywhere — "5x" next to "13.4x" breaks the column;
       // every number carries exactly one decimal so the digits align.
@@ -1426,10 +1449,10 @@
       }
       const rows = d.rows || [];
       if (pill) pill.textContent = rows.length
-        ? `${rows.filter(r => r.status === 'approved').length}✓ / ${rows.filter(r => r.status === 'proposed').length} proposed`
+        ? `${rows.filter(r => r.status === 'approved').length} approved, ${rows.filter(r => r.status === 'proposed').length} to decide`
         : '';
       if (!rows.length){
-        body.innerHTML = '<p class="ed-empty-fit">No proposals yet — press ✨ Propose.</p>';
+        body.innerHTML = '<p class="ed-empty-fit">No suggestions yet. Press Suggest.</p>';
         return;
       }
       const ev = (r) => (r.evidence || []).map(e =>
@@ -1440,12 +1463,12 @@
         const border = r.status === 'approved' ? '3px solid var(--accent)' :
                        r.status === 'rejected' ? '3px solid var(--line,#ddd)' : '3px solid #d9a514';
         const acts = r.status === 'proposed'
-          ? `<button type="button" class="ed-btn dpc-act" data-cls="${escapeHtml(r.class_name)}" data-status="approved" style="padding:2px 10px">✓ Approve</button>
-             <button type="button" class="ed-btn dpc-act" data-cls="${escapeHtml(r.class_name)}" data-status="rejected" style="padding:2px 10px">✕ Reject</button>`
-          : `<button type="button" class="ed-btn dpc-act" data-cls="${escapeHtml(r.class_name)}" data-status="proposed" style="padding:2px 10px" title="Back to proposed">↩ ${r.status === 'approved' ? 'Revoke' : 'Restore'}</button>${
+          ? `<button type="button" class="d-fbtn sm dpc-act" data-cls="${escapeHtml(r.class_name)}" data-status="approved" title="Approve: this class may be shown beside the dish's recipes. Saves at once.">Approve</button>
+             <button type="button" class="d-fbtn sm dpc-act" data-cls="${escapeHtml(r.class_name)}" data-status="rejected" title="Reject: never show this class for this dish. Saves at once.">Reject</button>`
+          : `<button type="button" class="d-fbtn sm dpc-act" data-cls="${escapeHtml(r.class_name)}" data-status="proposed" title="Back to undecided. Saves at once.">${r.status === 'approved' ? 'Unapprove' : 'Unreject'}</button>${
              r.status === 'rejected'
-               ? `<button type="button" class="ed-btn dpc-forget" data-cls="${escapeHtml(r.class_name)}" style="padding:2px 10px;color:#b23b3b"
-                    title="Delete this rejection entirely — declutters the list, but the next ✨ Propose may seat the class again">🗑</button>`
+               ? `<button type="button" class="d-fbtn sm danger dpc-forget" data-cls="${escapeHtml(r.class_name)}"
+                    title="Delete this rejection from the list. The next Suggest may offer the class again.">Forget</button>`
                : ''}`;
         const tierSel = `<select class="dpc-tier" data-cls="${escapeHtml(r.class_name)}" style="padding:2px 4px;font:inherit;font-size:.82em" ${dim ? 'disabled' : ''}>
           ${[1,2,3].map(t => `<option value="${t}" ${r.tier === t ? 'selected' : ''}>T${t}</option>`).join('')}</select>`;
@@ -1518,7 +1541,7 @@
 
     async function runProposals(name){
       const btn = $('#dpcProposeBtn'), hint = $('#dpcHint');
-      btn.disabled = true; hint.textContent = 'proposing…';
+      btn.disabled = true; hint.textContent = 'Suggesting…';
       try {
         const r = await fetch(`/dishes/${encodeURIComponent(name)}/class-proposals/run`, { method: 'POST' });
         const d = await r.json();
@@ -1534,18 +1557,18 @@
             let res = {};
             try { res = typeof j.result === 'string' ? JSON.parse(j.result) : (j.result || {}); } catch (e) {}
             if (j.status === 'success' && res.failed && !res.proposed) {
-              hint.textContent = '✗ the model reply was unusable — run ✨ Propose again';
+              hint.textContent = 'The model reply was unusable. Press Suggest again.';
             } else {
-              hint.textContent = j.status === 'success' ? '✓ proposals updated' : `job ${j.status}`;
+              hint.textContent = j.status === 'success' ? 'Suggestions updated.' : `job ${j.status}`;
             }
             await loadClassProposals(name);
             btn.disabled = false;
             return;
           }
         }
-        hint.textContent = 'still running — reopen the panel in a moment';
+        hint.textContent = 'Still running. Reopen the panel in a moment.';
       } catch (e) {
-        hint.textContent = `failed: ${e.message || e}`;
+        hint.textContent = `Failed: ${e.message || e}`;
       }
       btn.disabled = false;
     }
@@ -1564,10 +1587,10 @@
       }
       const a = sig.authority || {};
       if (!sig.cohort_n || (!a.da && !a.pa && !a.ou)){
-        body.innerHTML = '<p class="ed-empty-fit">Not measured yet — <b>📊 Measure</b> in Cohort signals stamps the scores too.</p>';
+        body.innerHTML = '<p class="ed-empty-fit">Not measured yet. <b>Measure</b> on Cohort signals measures the scores too.</p>';
         return;
       }
-      if (pill) pill.textContent = `${sig.cohort_n} recipes · ${fmtDate(sig.computed_at)}`;
+      if (pill) pill.textContent = `${sig.cohort_n} recipes, measured ${fmtDate(sig.computed_at)}`;
       const n1 = (v) => (typeof v === 'number' ? v.toFixed(1) : '—');
       const row = (label, s, note) => s ? `
         <tr style="border-top:1px solid var(--line,#eee)">
@@ -1592,7 +1615,7 @@
 
     async function runSignals(name){
       const btn = $('#sigMeasureBtn'), hint = $('#sigHint');
-      btn.disabled = true; hint.textContent = 'measuring…';
+      btn.disabled = true; hint.textContent = 'Measuring…';
       try {
         const r = await fetch(`/dishes/${encodeURIComponent(name)}/signals/run`, { method: 'POST' });
         const d = await r.json();
@@ -1602,16 +1625,16 @@
           await new Promise(x => setTimeout(x, 1500));
           const j = await fetch(`/jobs/${d.job_id}`).then(x => x.json()).catch(() => null);
           if (j && j.status && j.status !== 'running' && j.status !== 'queued'){
-            hint.textContent = j.status === 'success' ? '✓ signals updated' : `job ${j.status}`;
+            hint.textContent = j.status === 'success' ? 'Measured.' : `job ${j.status}`;
             await loadSignals(name);
             loadScores(name);
             btn.disabled = false;
             return;
           }
         }
-        hint.textContent = 'still running — reopen the panel in a moment';
+        hint.textContent = 'Still running. Reopen the panel in a moment.';
       } catch (e) {
-        hint.textContent = `failed: ${e.message || e}`;
+        hint.textContent = `Failed: ${e.message || e}`;
       }
       btn.disabled = false;
     }
@@ -1809,7 +1832,7 @@
               <span class="ed-t10-name"><a href="${escapeHtml(p.url)}" target="_blank" rel="noopener">${escapeHtml(host)}</a></span>
               <span class="ed-t10-sub">${escapeHtml(p.note || p.url)}</span>
             </span>
-            <button type="button" class="ed-btn danger" data-unpin="${escapeHtml(p.url_normalized)}" title="Unpin" style="padding:4px 11px">✕</button>
+            <button type="button" class="d-fbtn sm danger" data-unpin="${escapeHtml(p.url_normalized)}" title="Take the award away. Saves at once.">Remove</button>
           </li>`;
         }).join('');
       } catch (e){ wrap.innerHTML = `<li class="ed-empty-fit">Couldn’t load pins (${escapeHtml(String(e.message || e))}).</li>`; }
@@ -1855,7 +1878,7 @@
         const payload = await r.json();
         const rows = payload.cohort || [];
         const cnt = $('#cohortcount');
-        if (cnt) cnt.textContent = rows.length ? `(${payload.selected}★ / ${payload.scored} scored / ${rows.length})` : '';
+        if (cnt) cnt.textContent = rows.length ? `${payload.selected} kept of ${payload.scored} scored, ${rows.length} listed` : '';
         if (!rows.length){ wrap.innerHTML = '<li class="ed-empty-fit">No scored cohort yet — refresh the dish.</li>'; return; }
         // Direct ledger read: full cohort by rank_score. Winners (joined to a
         // saved master_recipe) show name+thumbnail; non-extracted
