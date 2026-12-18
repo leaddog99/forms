@@ -46,7 +46,7 @@
       const langOpts = [['', '— dish default —'], ...o.langs.slice(1)]
         .map(([c, l]) => `<option value="${c}" ${(r.hl || '') === c ? 'selected' : ''}>${l}</option>`).join('');
       locale = `
-        <select class="qr-hl" title="Search language for this line (dish default = follow 'Sources in')" style="width:150px;${QIN}">${langOpts}</select>
+        <select class="qr-hl" title="Search language for this line (dish default = follow 'Sources in')" style="width:${HL_W}px;${QIN}">${langOpts}</select>
         <input type="text" class="qr-gl" maxlength="2" placeholder="auto" title="Country whose results to favour, 2-letter (auto-derived from the language; override for e.g. English-language results ranking in Greece: language English + country gr)" value="${esc(r.gl || '')}" style="width:56px;text-transform:lowercase;${QIN}">`;
     }
     // 🌐 (2026-10-10): translate the line's English into its search language —
@@ -56,17 +56,20 @@
     // line and fires by itself the first time a language is picked. What it
     // writes lands in the box for the curator to read and edit; the English
     // it came from stays on the row (q_src) for the form and the refresh log.
-    const xl = o.langs ? `<button type="button" class="qr-xl ed-btn" title="Translate this query into the line's language (what a native speaker would type into a search engine)" style="padding:6px 8px;${isForeign(r.hl) ? '' : 'visibility:hidden'}">🌐</button>` : '';
+    const xl = o.langs ? `<button type="button" class="qr-xl d-fbtn sm" title="Translate this query into the line's language (what a native speaker would type into a search engine). Nothing is saved until you Save." style="width:${XL_W}px;margin-top:4px;${isForeign(r.hl) ? '' : 'visibility:hidden'}">Translate</button>` : '';
     const src = o.langs ? `<div class="qr-src" style="flex-basis:100%;font-size:.75rem;color:var(--muted,#6b5b4f);margin:-4px 0 2px 2px;${r.q_src ? '' : 'display:none'}">${r.q_src ? `translated from “${esc(r.q_src)}” — edit freely` : ''}</div>` : '';
     return `<div class="qrow" data-qsrc="${esc(r.q_src || '')}" data-qxl="${esc(r.q_src ? (r.q || '') : '')}" style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;align-items:flex-start">
       <textarea rows="1" class="qr-q" placeholder='${esc(o.queryPlaceholder)}' style="flex:1;min-width:0;${QIN}">${esc(r.q || '')}</textarea>
       <input type="number" class="qr-n" min="1" ${o.nMax ? `max="${o.nMax}"` : ''} placeholder="${esc(o.nPlaceholder)}" title="${esc(o.nTitle)}" value="${r.n ?? ''}" style="width:70px;${QIN}">
       ${locale}${xl}
       <input type="number" class="qr-keep" min="1" placeholder="—" title="Reserved winner seats for this line (ⓘ in the header explains)" value="${r.keep ?? ''}" style="width:56px;${QIN}">
-      <button type="button" class="qr-del ed-btn" title="Remove line" style="padding:6px 10px">✕</button>
+      <button type="button" class="qr-del d-fbtn sm danger" title="Remove this search line (on the only line: clear it). Nothing is saved until you Save." style="width:${DEL_W}px;margin-top:4px">Remove</button>
       ${src}
     </div>`;
   }
+
+  // Widths of the two row buttons; the column header leaves the same gaps.
+  const XL_W = 78, DEL_W = 70, HL_W = 124;
 
   const isForeign = (hl) => !!hl && hl.toLowerCase().slice(0, 2) !== 'en';
 
@@ -92,7 +95,7 @@
       // The reply is for the text that was SENT. If the curator kept typing
       // while it was on its way, their text stands (2026-11-21: a late reply
       // overwrote the edit, and the change looked ignored).
-      if (qEl.value.trim() !== q){ say('query changed while translating — left as typed (🌐 translates it)'); return; }
+      if (qEl.value.trim() !== q){ say('query changed while translating — left as typed (Translate translates it)'); return; }
       if (data.changed && data.q){
         qEl.value = data.q;
         row.dataset.qxl = data.q;
@@ -113,14 +116,14 @@
   function blockHtml(boxId, opts){
     const o = Object.assign({}, DEFAULTS, opts || {});
     _opts[boxId] = o;
-    const localeHead = o.langs ? `<span style="width:150px">Language</span><span style="width:56px">Country</span><span style="width:34px"></span>` : '';
+    const localeHead = o.langs ? `<span style="width:${HL_W}px">Language</span><span style="width:56px">Country</span><span style="width:${XL_W}px"></span>` : '';
     return `
       <div id="${boxId}">
         <div style="display:flex;gap:8px;margin-bottom:4px;font-size:.72rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#6b5b4f)">
-          <span style="flex:1">Query (verbatim)<button type="button" class="info-dot" data-info-title="${esc(o.queryInfoTitle)}" data-info="${o.queryInfo}">i</button></span><span style="width:70px">${esc(o.nLabel)}</span>${localeHead}<span style="width:56px">Reserve<button type="button" class="info-dot" data-info-title="Reserved winner seats" data-info="${o.reserveInfo}">i</button></span><span style="width:38px"></span>
+          <span style="flex:1">Query (verbatim)<button type="button" class="info-dot" data-info-title="${esc(o.queryInfoTitle)}" data-info="${o.queryInfo}">i</button></span><span style="width:70px">${esc(o.nLabel)}</span>${localeHead}<span style="width:56px">Reserve<button type="button" class="info-dot" data-info-title="Reserved winner seats" data-info="${o.reserveInfo}">i</button></span><span style="width:${DEL_W}px"></span>
         </div>
         <div class="qrows-list"></div>
-        <button type="button" class="ed-btn qrows-add" style="padding:6px 12px">+ Add line</button>
+        ${o.addButton === false ? '' : `<button type="button" class="d-fbtn qrows-add" data-qrows-add="${esc(boxId)}">Add line</button>`}
       </div>`;
   }
 
@@ -141,12 +144,6 @@
     if (box.dataset.qrBound) return;
     box.dataset.qrBound = '1';
     const dirty = () => box.dispatchEvent(new Event('input', {bubbles: true}));
-    box.querySelector('.qrows-add').addEventListener('click', () => {
-      list.insertAdjacentHTML('beforeend', rowHtml({}, _opts[boxId]));
-      const q = list.lastElementChild.querySelector('.qr-q');
-      autosize(q); q.focus();
-      dirty();
-    });
     box.addEventListener('click', (e) => {
       const del = e.target.closest('.qr-del'); if (!del) return;
       const row = del.closest('.qrow');
@@ -284,6 +281,22 @@
     if (!out.length) return {error: 'At least one search query is required'};
     return {rows: out};
   }
+
+  // ADD LINE (2026-12-18): any button with data-qrows-add="<boxId>" adds an
+  // empty line to that block, so a page can put "Add line" on its own field
+  // heading (blockHtml with addButton:false) instead of under the list. One
+  // document listener; the block's own bottom button uses the same attribute.
+  function addEmpty(boxId){
+    const box = document.getElementById(boxId); if (!box) return;
+    const list = box.querySelector('.qrows-list');
+    list.insertAdjacentHTML('beforeend', rowHtml({}, _opts[boxId] || DEFAULTS));
+    const q = list.lastElementChild.querySelector('.qr-q');
+    q.style.height = 'auto'; q.style.height = q.scrollHeight + 'px'; q.focus();
+    box.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-qrows-add]'); if (b) addEmpty(b.dataset.qrowsAdd);
+  });
 
   // Add one search line from outside the block (the dish editor's per-alias
   // "Search this too"). Reuses an empty line when there is one, and fires the

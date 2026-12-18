@@ -8,7 +8,7 @@
        here). Clone of the a/c/d/v template (the heaviest table); superseded the
        old forms/dishes.html (removed 2026-07-23). Wired to the real /dishes API.
        See memory/project_admin_editor_nav.md. -->
-  <link rel="stylesheet" href="/forms/editor-shell.css?v=20261129a">
+  <link rel="stylesheet" href="/forms/editor-shell.css?v=20261218b">
   <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
   <link rel="stylesheet" href="/forms/components.css?v=20260813b">
   <style>
@@ -111,18 +111,8 @@
     .d-bar-status{ flex:1 1 100%; order:9; margin:0; font-size:.84rem; color:var(--muted); }
     .d-bar-status:empty{ display:none; }
     /* Field buttons: beside the label or heading of what they change. */
-    .d-fhead{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:0 0 8px; }
-    .d-fhead label{ margin:0; }
     .d-fhead .d-note{ margin:0; }
-    .d-fbtn{ display:inline-flex; align-items:center; min-height:32px; padding:0 14px; border:1px solid var(--line);
-      border-radius:999px; background:var(--card); color:var(--accent); font:inherit; font-size:.84rem; font-weight:600; cursor:pointer; }
-    .d-fbtn:hover{ border-color:var(--accent); color:var(--accent-dark); }
-    .d-fbtn:focus-visible{ outline:3px solid var(--accent); outline-offset:2px; }
-    .d-fbtn:disabled, .d-fbtn[data-hold]{ background:#f1ebe2; border:1px dashed #cfc3b5; color:#8a7e72; cursor:not-allowed; }
-    .d-fbtn[data-hold]{ pointer-events:none; }
-    .d-fbtn.sm{ min-height:28px; padding:0 11px; font-size:.8rem; }
-    .d-fbtn.danger{ color:var(--ed-warn, #a5281b); }
-    .d-fbtn.danger:hover{ border-color:var(--ed-warn, #a5281b); }
+    /* .d-fbtn itself lives in editor-shell.css (shared with the search-line block). */
     /* A section's button sits at the right end of its heading (curator 12-18). */
     .ed-accordion summary .d-fbtn{ margin-left:auto; text-transform:none; letter-spacing:0; font-size:.84rem; }
     .ed-accordion summary + .d-note{ margin:8px 0 0; }
@@ -138,7 +128,6 @@
     @media (max-width: 700px){
       .d-fam-grid{ grid-template-columns:1fr; }
       .ed-btn.sm, .d-fam-pick input{ min-height:44px; }
-      .d-fbtn{ min-height:40px; }
     }
     /* Phone: the four buttons share the width equally on one row. */
     @media (max-width: 560px){
@@ -208,7 +197,7 @@
   </div>
 
   <script src="/forms/library-shell.js?v=20261129b"></script>
-  <script src="/forms/query-rows.js?v=20261127a"></script>
+  <script src="/forms/query-rows.js?v=20261218b"></script>
   <script>
     const $ = (s) => document.querySelector(s);
 
@@ -301,11 +290,11 @@
       nTitle: "Candidates fetched for THIS line (blank = the dish's search candidates default)",
       queryPlaceholder: 'verbatim query — "…" exact, -word / -site:… exclude',
       queryInfoTitle: 'Search lines — syntax, locales, examples',
-      queryInfo: '<b>Syntax</b> — <code>&quot;exact phrase&quot;</code> exact match (straight quotes; curly are auto-fixed) &middot; <code>-word</code> exclude pages with that word (drops EVERY page containing it) &middot; <code>-site:domain.com</code> exclude a site (a bare <code>-domain.com</code> does NOT exclude it: it is read as a search FOR that site) &middot; <code>site:gr</code> only that country&#39;s TLD.<br><b>Alternate phrasings go on their own lines</b> — each runs as a separate search and results merge; more reliable than <code>OR</code> (undocumented precedence). Blocklist exclusions are auto-appended each run (System &rarr; Search).<br><br><b>Results</b> — candidates fetched for that line only (blank = the dish&#39;s search-candidates default).<br><b>Language / Country</b> — which country&#39;s results are favoured, in what language (blank = follow Sources-in). <b>Write the query in that language</b>: a search set to Italy asked for <code>Pizza Sauce</code> returns English blogs and jars of Mutti; Italian recipe pages are titled <code>salsa per pizza</code>. Picking a language on an English line translates it for you (🌐 re-runs it); the English it came from is kept on the line and shown in the refresh log. They diverge on purpose: language <i>English</i> + country <code>gr</code> = English pages that rank in Greece — not the same as <code>site:gr</code>, since most Greek publishers aren&#39;t on .gr.<br><br><b>Examples</b><br><code>&quot;carrot cake&quot; recipe</code> + results blank + language dish-default &rarr; default count, follows Sources-in<br><code>γιουβαρλάκια αυγολέμονο</code> + results 120 + language Greek &rarr; 120 candidates favouring Greece, in Greek<br><code>moules frites</code> + language English + country fr &rarr; English-language pages, favouring France',
+      queryInfo: '<b>Syntax</b> — <code>&quot;exact phrase&quot;</code> exact match (straight quotes; curly are auto-fixed) &middot; <code>-word</code> exclude pages with that word (drops EVERY page containing it) &middot; <code>-site:domain.com</code> exclude a site (a bare <code>-domain.com</code> does NOT exclude it: it is read as a search FOR that site) &middot; <code>site:gr</code> only that country&#39;s TLD.<br><b>Alternate phrasings go on their own lines</b> — each runs as a separate search and results merge; more reliable than <code>OR</code> (undocumented precedence). Blocklist exclusions are auto-appended each run (System &rarr; Search).<br><br><b>Results</b> — candidates fetched for that line only (blank = the dish&#39;s search-candidates default).<br><b>Language / Country</b> — which country&#39;s results are favoured, in what language (blank = follow Sources-in). <b>Write the query in that language</b>: a search set to Italy asked for <code>Pizza Sauce</code> returns English blogs and jars of Mutti; Italian recipe pages are titled <code>salsa per pizza</code>. Picking a language on an English line translates it for you (the line&#39;s Translate button re-runs it); the English it came from is kept on the line and shown in the refresh log. They diverge on purpose: language <i>English</i> + country <code>gr</code> = English pages that rank in Greece — not the same as <code>site:gr</code>, since most Greek publishers aren&#39;t on .gr.<br><br><b>Examples</b><br><code>&quot;carrot cake&quot; recipe</code> + results blank + language dish-default &rarr; default count, follows Sources-in<br><code>γιουβαρλάκια αυγολέμονο</code> + results 120 + language Greek &rarr; 120 candidates favouring Greece, in Greek<br><code>moules frites</code> + language English + country fr &rarr; English-language pages, favouring France',
       reserveInfo: 'Winners are normally seated purely by the authority ranking — and that ranking is biased toward the anglophone link graph. Measured on Soupe au Pistou: the French line&#39;s marmiton.org (DA&nbsp;83) lost every seat to US pages on page-authority alone.<br><br><b>Reserve</b> holds this many of the dish&#39;s winner seats for THIS line&#39;s own candidates, ranked among themselves by the same scoring. The remaining seats stay open to everyone (a reserved line&#39;s candidates can win those too — the reserve is a floor, not a cap). If the line can&#39;t fill its reserve, the unused seats return to the open pool.<br><br>Blank = no reservation; everything behaves as before.',
     };
     function qRowHtml(r){ return QueryRows.rowHtml(r || {}, DISH_QROWS); }
-    function queryRowsBlockHtml(boxId){ return QueryRows.blockHtml(boxId, DISH_QROWS); }
+    function queryRowsBlockHtml(boxId){ return QueryRows.blockHtml(boxId, Object.assign({}, DISH_QROWS, { addButton: false })); }
     function initQueryRows(boxId, rows){ QueryRows.init(boxId, rows, DISH_QROWS); }
     function paintFetchTotal(boxId, serpId, hintId){ QueryRows.paintFetchTotal(boxId, serpId, hintId); }
     // One delegated repaint: fires on any typing in the serp default or the
@@ -977,7 +966,7 @@
         <section class="ed-block">
           <h3 class="ed-block-label">Search lines and sizes</h3>
           <div class="ed-field full" style="margin-bottom:16px">
-            <label>Web search lines <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(each line = its own search, at its own result count &amp; locale; results merge — query text passes to the search engine verbatim)</span></label>
+            <div class="d-fhead"><label>Web search lines <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(each line = its own search, at its own result count &amp; locale; results merge — query text passes to the search engine verbatim)</span></label><button type="button" class="d-fbtn" data-qrows-add="qrows_edit" title="Add an empty search line. Nothing is saved until you Save.">Add line</button></div>
             ${queryRowsBlockHtml('qrows_edit')}
           </div>
           <div class="ed-form-grid">
@@ -2216,7 +2205,7 @@
         <h1 class="ed-title" style="margin:0 0 18px">Add a dish</h1>
         <section class="ed-block" style="border-top:none;padding-top:0">
           <div class="ed-field full" style="margin-bottom:16px"><label for="n_name">Dish name <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(immutable join key)</span></label><input id="n_name" type="text" placeholder="e.g. Spaghetti and Meat Sauce" autocomplete="off" value="${escapeHtml(p?.name || '')}"></div>
-          <div class="ed-field full" style="margin-bottom:16px"><label>Web search lines <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(each line = its own search, at its own result count &amp; locale; results merge)</span></label>${queryRowsBlockHtml('qrows_new')}</div>
+          <div class="ed-field full" style="margin-bottom:16px"><div class="d-fhead"><label>Web search lines <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(each line = its own search, at its own result count &amp; locale; results merge)</span></label><button type="button" class="d-fbtn" data-qrows-add="qrows_new" title="Add an empty search line">Add line</button></div>${queryRowsBlockHtml('qrows_new')}</div>
           <div class="ed-form-grid">
             <div class="ed-field"><label for="n_serp">Default results per line <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(lines with “Results” blank use this)</span></label><input id="n_serp" type="number" min="1" max="${_limits.serpapi}" value="${p?.serp ?? _limits.serpDefault}"><div class="fetch-total" id="fetchTotal_new" style="font-size:.78em;color:var(--muted,#6b5b4f);margin-top:3px"></div></div>
             <div class="ed-field"><label for="n_final">Kept winners</label><input id="n_final" type="number" min="1" max="${_limits.final}" value="${p?.final ?? _limits.finalDefault}"></div>

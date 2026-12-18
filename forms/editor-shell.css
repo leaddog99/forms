@@ -378,3 +378,21 @@ body.ed-mode-overlay.ed-drawer-open .ed-scrim{ display:block; position:fixed; in
 .ed-search-actions .ed-search-go.armed{ background:var(--accent); border-color:var(--accent); color:#fff; }
 .ed-search-actions .ed-search-go.armed:hover{ filter:brightness(.95); color:#fff; }
 .ed-search-actions .ed-search-reset{ flex:0 0 auto; min-width:76px; min-height:40px; align-self:center; font-weight:400; color:var(--muted); }
+
+/* FIELD BUTTON (2026-12-18): the one style for a button that acts on a field,
+   a section or a row. Rounded, outlined, accent text. A section's button sits
+   at the right end of its heading; a row's sits at the row's end (.sm).
+   OFF = greyed, dashed edge, not-allowed cursor - never colour alone. */
+.d-fbtn{ display:inline-flex; align-items:center; justify-content:center; min-height:32px; padding:0 14px; border:1px solid var(--line);
+  border-radius:999px; background:var(--card); color:var(--accent); font:inherit; font-size:.84rem; font-weight:600; cursor:pointer; white-space:nowrap; }
+.d-fbtn:hover{ border-color:var(--accent); color:var(--accent-dark); }
+.d-fbtn:focus-visible{ outline:3px solid var(--accent); outline-offset:2px; }
+.d-fbtn:disabled, .d-fbtn[data-hold]{ background:#f1ebe2; border:1px dashed #cfc3b5; color:#8a7e72; cursor:not-allowed; }
+.d-fbtn[data-hold]{ pointer-events:none; }
+.d-fbtn.sm{ min-height:28px; padding:0 11px; font-size:.8rem; }
+.d-fbtn.danger{ color:var(--ed-warn, #a5281b); }
+.d-fbtn.danger:hover{ border-color:var(--ed-warn, #a5281b); }
+.d-fhead{ display:flex; flex-wrap:wrap; align-items:center; gap:6px 12px; margin:0 0 8px; }
+.d-fhead label{ margin:0; flex:1 1 0; min-width:min(100%, 220px); }
+.d-fhead > .d-fbtn{ margin-left:auto; }
+@media (max-width: 700px){ .d-fbtn{ min-height:40px; } .d-fbtn.sm{ min-height:36px; } }
