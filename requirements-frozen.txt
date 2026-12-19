@@ -115,6 +115,9 @@ rdflib==7.1.4
 -e c:/users/john/pycharmprojects/imagekit
 # Sibling repo, github.com/leaddog99/llmkit - the counted LLM gateway shared with f2n (2026-10-01)
 -e c:/users/john/pycharmprojects/llmkit
+# Sibling repo, github.com/leaddog99/mailkit - the one way to send email, shared with f2n (2026-12-19)
+# (install with --no-build-isolation: pip's isolated build env hits a resolver recursion)
+-e c:/users/john/pycharmprojects/mailkit
 # Sibling repo (local, no remote yet) - web search + listing scorer, shared with DPI (2026-11-21)
 -e c:/users/john/pycharmprojects/searchkit
 # (forward slashes on purpose: modern pip eats backslashes in requirements

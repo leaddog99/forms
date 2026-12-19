@@ -30,11 +30,13 @@ backup wrote about itself:
   instead: restore-verified, fresh, not shrunken; D compares against its counts.json;
   E looks for bcc_*.dump.
 
-Any failure -> one email via input.pipeline.alerts.alert_curator (setting `alert_email`),
+The report is emailed every morning to the admin (setting `alert_email`); when anything
+failed it carries a block to paste into Claude Code to have the problem fixed. Any failure
+also ->
 with a subject that says what is wrong in plain words, AND an open alert (key `backup`)
 that every admin page shows across the top until a later check passes.
-    python backup_check.py                # check; email only on failure
-    python backup_check.py --always-email # email the report even when all is well
+    python backup_check.py                # check; email the report (every morning, good or bad)
+    python backup_check.py --always-email # the same (kept for old task lines)
     python backup_check.py --no-email     # print only
 Exit code 0 = all good, 1 = something failed.
 """
@@ -420,7 +422,13 @@ def main() -> int:
             + (f"{len(r.fails)} PROBLEM(S)" if r.fails else "all good"))
     body = head + "\n\n" + "\n".join(r.lines)
     if r.fails:
-        body = head + "\n\nWHAT FAILED\n" + "\n".join(f"  - {f}" for f in r.fails) + "\n\nFULL REPORT\n" + "\n".join(r.lines)
+        # The fix request is the email's point: paste it into Claude Code as it stands.
+        import health_check
+        host = __import__('socket').gethostname()
+        fix = health_check.fix_request(r, host=host, when=f"{dt.datetime.now():%Y-%m-%d %H:%M}")
+        body = (head + "\n\nWHAT FAILED\n" + "\n".join(f"  - {f}" for f in r.fails)
+                + "\n\nTO FIX: paste everything between the lines into Claude Code\n" + "-" * 72 + "\n"
+                + fix + "\n" + "-" * 72 + "\n\nFULL REPORT\n" + "\n".join(r.lines))
     print(body)
     # One plain sentence: what is wrong, and what you still have.
     if r.damaged is not None:
@@ -430,7 +438,7 @@ def main() -> int:
     elif r.fails:
         subject = f"Backup check found {len(r.fails)} problem{'s' if len(r.fails) != 1 else ''}: {r.fails[0][:90]}"
     else:
-        subject = "backup check: all good"
+        subject = "daily health: backups and app all good"
     sys.path.insert(0, str(HERE))
     try:
         from input.pipeline import alerts
@@ -442,7 +450,8 @@ def main() -> int:
             alerts.clear_alert("backup")
     except Exception as e:  # noqa: BLE001
         print(f"!! could not update the in-app alert: {type(e).__name__}: {e}")
-    if not a.no_email and (r.fails or a.always_email):
+    # Every morning, good or bad (curator 2026-12-19): a missing email is itself a signal.
+    if not a.no_email:
         from input.pipeline.alerts import alert_curator
         alert_curator(subject, body)
     return 1 if r.fails else 0

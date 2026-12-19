@@ -1,4 +1,10 @@
-"""mailer.py — the ONE place this app sends email from.
+"""mailer.py — the ONE place this app sends email from, through mailkit.
+
+mailkit (sibling repo, `pip install -e ../mailkit`, shared with f2n) builds and
+sends the message: the headers (Date in UTC, a Message-ID on our domain),
+implicit TLS vs STARTTLS, a result dict instead of an exception. This module is
+BCC's policy on top of it: which stream, which credentials, the from-address and
+display name from system_config, the kill switch, and the log line.
 
 Every message leaves through `send_mail()`. That is deliberate, and it is the
 same shape as `serp_search()`: when the SERP vendor changed (SerpApi → Scale
@@ -38,12 +44,9 @@ curator's to edit in the admin UI (memory/project_portable_package).
 from __future__ import annotations
 
 import os
-import re
-import smtplib
-import ssl
-from email.message import EmailMessage
-from email.utils import formatdate, make_msgid, parseaddr
 from typing import Optional
+
+import mailkit
 
 try:                                          # optional: the DB may not be up yet
     from input.pipeline.system_config import get_setting
@@ -53,12 +56,6 @@ except Exception:                             # pragma: no cover - bootstrap pat
 
 TRANSACTIONAL = "transactional"
 BULK = "bulk"
-
-# Deliberately permissive: a syntax gate, not a deliverability oracle. The only
-# addresses that truly validate are the ones that accept mail. `email-validator`
-# goes here if we ever need unicode/IDN normalisation.
-_ADDR_RE = re.compile(r"^[^@\s]+@[^@\s.]+(\.[^@\s.]+)+$")
-
 
 class MailNotConfigured(RuntimeError):
     """Raised only for programmer error (an unknown stream). Ordinary send
@@ -89,7 +86,8 @@ def is_configured(stream: str = TRANSACTIONAL) -> bool:
 
 
 def valid_address(addr: Optional[str]) -> bool:
-    return bool(addr and _ADDR_RE.match(addr.strip()))
+    """A syntax gate, not a deliverability oracle (mailkit's)."""
+    return mailkit.valid_address(addr)
 
 
 def send_mail(
@@ -133,54 +131,21 @@ def send_mail(
         result["error"] = f"No valid from-address configured ({key})."
         return result
 
-    display = str(get_setting("mail_from_name", "") or "").strip()
-    domain = sender.split("@", 1)[1]
-
-    msg = EmailMessage()
-    msg["From"] = f"{display} <{sender}>" if display else sender
-    msg["To"] = to.strip()
-    msg["Subject"] = subject
-    # UTC with an explicit offset, like every other timestamp in this system.
-    msg["Date"] = formatdate(usegmt=True)
-    # Message-ID on OUR domain, not the relay's — it is what threads replies and
-    # what a bounce refers back to.
-    msg["Message-ID"] = make_msgid(domain=domain)
-    if reply_to:
-        msg["Reply-To"] = reply_to
-    if unsubscribe_url and stream == BULK:
-        msg["List-Unsubscribe"] = f"<{unsubscribe_url}>"
-        msg["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
-
-    msg.set_content(body)
-    if html:
-        msg.add_alternative(html, subtype="html")
-
-    try:
-        ctx = ssl.create_default_context()
-        if port in (465, 8465, 443):
-            # Implicit TLS — encrypted from the first byte, no STARTTLS window.
-            with smtplib.SMTP_SSL(host, port, timeout=timeout, context=ctx) as s:
-                s.login(user, password)
-                s.send_message(msg)
-        else:
-            with smtplib.SMTP(host, port, timeout=timeout) as s:
-                s.ehlo()
-                s.starttls(context=ctx)
-                s.ehlo()
-                s.login(user, password)
-                s.send_message(msg)
-    except smtplib.SMTPAuthenticationError as e:
-        # The most likely first-run failure, and the least obvious: SMTP2GO's
-        # SMTP *username* is not necessarily the label shown in its dashboard.
-        result["error"] = f"SMTP auth rejected for the {stream} user: {e}"
-        return result
-    except Exception as e:                                    # noqa: BLE001
-        result["error"] = f"{type(e).__name__}: {e}"
+    settings = mailkit.SmtpSettings(
+        host=host, port=port, user=user, password=password, sender=sender,
+        sender_name=str(get_setting("mail_from_name", "") or "").strip())
+    sent = mailkit.send(settings, to, subject, body, html=html, reply_to=reply_to,
+                        # Bulk only: an unsubscribe link on a password reset is how
+                        # someone opts out of being able to sign in.
+                        unsubscribe_url=unsubscribe_url if stream == BULK else None,
+                        timeout=timeout)
+    if not sent["ok"]:
+        result["error"] = f"{sent['error']} ({stream} stream)"
         return result
 
     result["ok"] = True
-    result["message_id"] = msg["Message-ID"]
-    print(f"[MAIL] sent {stream} -> {to} ({subject!r}) id={msg['Message-ID']}")
+    result["message_id"] = sent["message_id"]
+    print(f"[MAIL] sent {stream} -> {to} ({subject!r}) id={sent['message_id']}")
     return result
 
 
@@ -198,6 +163,6 @@ if __name__ == "__main__":                                    # test send
     print(f"configured({a.stream}):", is_configured(a.stream))
     r = send_mail(a.to, a.subject,
                   "If you are reading this, BCC can send mail.\n\n"
-                  "Sent through SMTP2GO from the BCC host.\n",
+                  "Sent through mailkit from the BCC host.\n",
                   stream=a.stream)
     print(r)

@@ -93,6 +93,39 @@ class Report:
         self.fails.append(msg)
 
 
+def _problem(r, msg, *, expected, evidence=(), look_at=()):
+    """A failure, with what a fix needs: the answer expected, the evidence found, and
+    where to start looking. backup_check's Report has no `details`; it gets one."""
+    r.fail(msg)
+    if not hasattr(r, "details"):
+        r.details = []
+    r.details.append({"problem": msg, "expected": expected,
+                      "evidence": [str(x) for x in evidence if x],
+                      "look_at": [str(x) for x in look_at if x]})
+
+
+def fix_request(r, *, host: str, when: str) -> str:
+    """The failures as one request to paste into Claude Code, ready to act on."""
+    details = {d["problem"]: d for d in getattr(r, "details", [])}
+    out = [f"The BCC daily health check on {host} ({when}) found {len(r.fails)} problem(s).",
+           "Working directory: C:\\Users\\john\\PycharmProjects\\forms (BCC, live on this machine).",
+           "For each problem: find the cause from the evidence (verify with runtime data, not a "
+           "code read alone), fix it, and say what you changed. Then run "
+           "`python health_check.py` and `python backup_check.py --no-email` and show that the "
+           "problem is gone. Ask before anything destructive or before restarting the server "
+           "(I restart it with bcc_restart.bat).", ""]
+    for i, msg in enumerate(r.fails, 1):
+        d = details.get(msg) or {}
+        out.append(f"Problem {i}: {msg}")
+        out.append(f"  Expected: {d.get('expected') or 'see the check that reported it in backup_check.py (sections A-E)'}")
+        for e in d.get("evidence") or ["backup.log, backup_check.log"]:
+            out.append(f"  Evidence: {e}")
+        for w in d.get("look_at") or ["backup_check.py"]:
+            out.append(f"  Look at:  {w}")
+        out.append("")
+    return "\n".join(out)
+
+
 def _conn():
     from dotenv import load_dotenv
     load_dotenv(HERE / ".env")
@@ -115,7 +148,12 @@ def check_tables_and_rows(r, conn, prev: dict) -> dict:
         return counts
     gone = sorted(set(before) - set(counts))
     for t in gone:
-        r.fail(f"table {t} is GONE (it had {before[t]:,} rows yesterday)")
+        _problem(r, f"table {t} is GONE (it had {before[t]:,} rows yesterday)",
+                 expected="every table that existed yesterday still exists",
+                 evidence=[f"logs/health_state.json holds yesterday's count ({before[t]:,})",
+                           f"logs/db_errors/ entries mentioning {t}"],
+                 look_at=[f'grep -rn "DROP TABLE.*{t}\\|{t}" --include=*.py .  (who drops or recreates it)',
+                          "pgmigrate/ (the schema's owner)"])
     if not gone:
         r.ok(f"all {len(before)} tables from yesterday still exist ({len(counts)} now)")
     shrank = 0
@@ -129,7 +167,11 @@ def check_tables_and_rows(r, conn, prev: dict) -> dict:
             continue
         shrank += 1
         if lost >= SHRINK_FAIL and b >= 20:
-            r.fail(f"table {t} lost {lost:.0%} of its rows overnight ({b:,} -> {n:,})")
+            _problem(r, f"table {t} lost {lost:.0%} of its rows overnight ({b:,} -> {n:,})",
+                     expected=f"{t} keeps its rows (a drop over {SHRINK_FAIL:.0%} in a day is never normal)",
+                     evidence=[f"yesterday {b:,} rows, now {n:,}", "logs/db_errors/ (errors near the table)"],
+                     look_at=[f'grep -rn "DELETE FROM {t}\\|DROP TABLE.*{t}\\|TRUNCATE" --include=*.py .',
+                              "jobs that ran overnight (jobs table, logs/)"])
         else:
             r.note(f"table {t} shrank {b:,} -> {n:,} ({lost:.1%})")
     if not shrank:
@@ -142,7 +184,11 @@ def check_journal(r, conn, prev: dict) -> int | None:
     lo = conn.execute("SELECT min(id) FROM bcc_token_journal").fetchone()[0]
     was = prev.get("journal_min_id")
     if was is not None and lo is not None and lo != was:
-        r.fail(f"bcc_token_journal was recreated: its lowest id moved {was} -> {lo}")
+        _problem(r, f"bcc_token_journal was recreated: its lowest id moved {was} -> {lo}",
+                 expected="the journal table is never dropped or recreated (its lowest id never moves)",
+                 evidence=[f"lowest id yesterday {was}, today {lo}"],
+                 look_at=["input/pipeline/token_journal.py ensure_bcc_token_journal_table",
+                          'grep -rn "bcc_token_journal" --include=*.py .'])
     entry = {"operation": "health_check", "model": "none", "input_tokens": 0,
              "output_tokens": 0, "meta": {"ok": True, "provider": "health_check"}}
     write_usage_entries(conn, user_id=0, recipe_id=None, entries=[entry])
@@ -153,7 +199,10 @@ def check_journal(r, conn, prev: dict) -> int | None:
     if n == 2:
         r.ok("token journal keeps what is written (2 test rows written from 2 connections, both read back, deleted)")
     else:
-        r.fail(f"token journal: wrote 2 test rows, {n} read back")
+        _problem(r, f"token journal: wrote 2 test rows, {n} read back",
+                 expected="2 rows written through write_usage_entries (two connections) are both kept",
+                 evidence=[f"{n} of 2 read back", "logs/db_errors/ (today's file)"],
+                 look_at=["input/pipeline/token_journal.py"])
     day = conn.execute("SELECT count(*) FROM bcc_token_journal "
                        "WHERE created_at::timestamptz > now() - interval '24 hours'").fetchone()[0]
     r.note(f"token journal: {day:,} model calls recorded in the last 24 hours")
@@ -172,9 +221,14 @@ def check_db_errors(r) -> None:
             if dt.datetime.fromisoformat(e["at"]) >= since:
                 entries.append(e)
     if not ERRORS_DIR.exists():
-        r.fail("logs/db_errors/ does not exist: the database layer is not recording its errors")
+        _problem(r, "logs/db_errors/ does not exist: the database layer is not recording its errors",
+                 expected="pg_compat writes every error it raises to logs/db_errors/<date>.jsonl",
+                 look_at=["input/pipeline/pg_compat.py _record_error"])
         return
     groups = Counter((e["site"], e["kind"], re.sub(r"\d+", "N", e["error"])[:120]) for e in entries)
+    sample = {}
+    for e in entries:
+        sample.setdefault((e["site"], e["kind"], re.sub(r"\d+", "N", e["error"])[:120]), e)
     bad = normal = 0
     for (site, kind, msg), n in groups.most_common():
         why = next((w for s, m, w in EXPECTED_DB_ERRORS if site.startswith(s) and m in msg), None)
@@ -182,7 +236,13 @@ def check_db_errors(r) -> None:
             normal += n
         elif DB_ERROR_FAIL.search(kind) or DB_ERROR_FAIL.search(msg):
             bad += n
-            r.fail(f"database error x{n} at {site}: {kind}: {msg}")
+            ex = sample[(site, kind, msg)]
+            _problem(r, f"database error x{n} at {site}: {kind}: {msg}",
+                     expected="no missing table/column, unported SQLite, syntax error or re-create at any call site",
+                     evidence=[f"first at {ex['at']} in process {ex['process']} (pid {ex['pid']})",
+                               f"SQL: {ex['sql']}",
+                               f"full record: logs/db_errors/{ex['at'][:10]}.jsonl"],
+                     look_at=[site.split(" ")[0], "input/pipeline/pg_compat.py (translation rules)"])
         else:
             r.note(f"database error x{n} at {site}: {kind}: {msg}")
     if not bad:
@@ -210,20 +270,28 @@ def _recent_lines(path: Path, since: dt.datetime, tail_bytes: int = 40_000_000):
 
 def check_logs(r) -> None:
     since = dt.datetime.now() - dt.timedelta(hours=24)
-    hits = Counter()
+    hits, first = Counter(), {}
     for line in _recent_lines(SERVER_LOG, since):
         m = BAD_LOG_LINES.search(line)
         if m:
-            hits[("server log", m.group(0).lower())] += 1
+            k = ("uvicorn_stdout.log", m.group(0).lower())
+            hits[k] += 1
+            first.setdefault(k, line.strip())
     for f in glob.glob(str(JOB_LOGS / "*.log")):
         if dt.datetime.fromtimestamp(os.path.getmtime(f)) < since:
             continue
         for line in open(f, encoding="utf-8", errors="replace"):
             m = BAD_LOG_LINES.search(line)
             if m:
-                hits[(os.path.basename(f)[:60], m.group(0).lower())] += 1
+                k = ("logs/" + os.path.basename(f), m.group(0).lower())
+                hits[k] += 1
+                first.setdefault(k, line.strip())
     for (where, what), n in hits.most_common(15):
-        r.fail(f"log line x{n} in {where}: '{what}'")
+        _problem(r, f"log line x{n} in {where}: '{what}'",
+                 expected="no line meaning a broken database path in the last 24h of logs",
+                 evidence=[f"file: {where}", f"first line: {first[(where, what)][:300]}"],
+                 look_at=["the code that printed that line (grep its text)",
+                          "logs/db_errors/ for the same time"])
     if not hits:
         r.ok("server and job logs of the last 24h hold no broken-database lines")
 
@@ -243,9 +311,15 @@ def check_features(r, conn) -> None:
         if any("chowder" in n.lower() for n in names):
             r.ok(f"search 'chowder' finds chowders ({len(rows)} rows, first: {names[0][:50]})")
         else:
-            r.fail(f"search 'chowder' found no chowder (rows: {names[:3]})")
+            _problem(r, f"search 'chowder' found no chowder (rows: {names[:3]})",
+                     expected="GET /recipes/search?q=chowder returns chowder recipes",
+                     evidence=[SEARCH_URL, f"rows returned: {names[:5]}"],
+                     look_at=['save_recipe_api.py the /recipes/search endpoint', "the fts tsvector columns (pgmigrate)"])
     except Exception as e:  # noqa: BLE001
-        r.fail(f"search did not answer: {type(e).__name__}: {e}")
+        _problem(r, f"search did not answer: {type(e).__name__}: {e}",
+                 expected="the server answers search on 127.0.0.1:8009",
+                 evidence=[SEARCH_URL, "uvicorn_stdout.log / uvicorn_stderr.log tail"],
+                 look_at=["sc query BCC (is the service up?)", "save_recipe_api.py /recipes/search"])
     from input.pipeline import vector_store as vs
     probes = (
         ("dish similarity", "SELECT name, embedding FROM dishes WHERE embedding IS NOT NULL ORDER BY name LIMIT 1",
@@ -266,18 +340,28 @@ def check_features(r, conn) -> None:
             if hits and str(top.get(key)) == str(row[0]) and float(top.get("distance", 1)) < 0.01:
                 r.ok(f"{label}: finds the item itself first, then {len(hits) - 1} neighbours")
             else:
-                r.fail(f"{label}: asked with {row[0]!r}'s own vector, got {[h.get(key) for h in hits[:3]]}")
+                _problem(r, f"{label}: asked with {row[0]!r}'s own vector, got {[h.get(key) for h in hits[:3]]}",
+                         expected="the item's own vector finds the item first at distance ~0",
+                         evidence=[f"query: {sql}", f"results: {hits[:3]}"],
+                         look_at=["input/pipeline/vector_store.py (the Postgres branch)"])
         except Exception as e:  # noqa: BLE001
-            r.fail(f"{label} raised {type(e).__name__}: {e}")
+            _problem(r, f"{label} raised {type(e).__name__}: {e}",
+                     expected="similarity search answers",
+                     evidence=[f"query: {sql}", f"error: {type(e).__name__}: {e}"],
+                     look_at=["input/pipeline/vector_store.py"])
 
 
 def check_jobs(r, conn) -> None:
     rows = conn.execute(
-        "SELECT id, type, error_detail FROM jobs WHERE status = 'error' "
+        "SELECT id, type, error_detail, log_filename FROM jobs WHERE status = 'error' "
         "AND finished_at::timestamptz > now() - interval '24 hours' ORDER BY id").fetchall()
     db_bad = [x for x in rows if DB_ERROR_FAIL.search(x[2] or "") or BAD_LOG_LINES.search(x[2] or "")]
-    for jid, typ, err in db_bad:
-        r.fail(f"job #{jid} {typ} failed on a database error: {(err or '')[:140]}")
+    for jid, typ, err, logf in db_bad:
+        _problem(r, f"job #{jid} {typ} failed on a database error: {(err or '')[:140]}",
+                 expected="no job fails on a database error",
+                 evidence=[f"job #{jid}, log: logs/{logf}" if logf else f"job #{jid}",
+                           f"error: {(err or '')[:400]}"],
+                 look_at=[f"the {typ} job code (python -m jobs)", "logs/db_errors/ for the same time"])
     others = len(rows) - len(db_bad)
     if not db_bad:
         r.ok("no job failed on a database error in the last 24h"
@@ -309,20 +393,31 @@ def check_tasks(r) -> None:
         res = re.search(r"Last Result:\s*(-?\d+)", out)
         when = re.search(r"Last Run Time:\s*(.+)", out)
         if not res or not when:
-            r.fail(f"scheduled task '{name}' was not found (it should exist and run every {max_h}h "
-                   f"or less; a hand run without admin rights cannot see it)")
+            _problem(r, f"scheduled task '{name}' was not found (it should exist and run every {max_h}h "
+                        f"or less; a hand run without admin rights cannot see it)",
+                     expected=f"Windows task '{name}' exists",
+                     evidence=[f'schtasks /Query /TN "{name}" found nothing'],
+                     look_at=["Task Scheduler (elevated)", "the .bat it runs (bcc_*.bat)"])
             continue
         code = int(res.group(1))
         try:
             last = dt.datetime.strptime(when.group(1).strip(), "%m/%d/%Y %I:%M:%S %p")
         except ValueError:
-            r.fail(f"scheduled task '{name}': cannot read its last run time {when.group(1).strip()!r}")
+            _problem(r, f"scheduled task '{name}': cannot read its last run time {when.group(1).strip()!r}",
+                     expected="schtasks reports a last run time", look_at=["health_check.py check_tasks"])
             continue
         age = (dt.datetime.now() - last).total_seconds() / 3600
         if age > max_h:
-            r.fail(f"scheduled task '{name}' has not run for {age:.0f}h (expected every {max_h}h or less)")
+            _problem(r, f"scheduled task '{name}' has not run for {age:.0f}h (expected every {max_h}h or less)",
+                     expected=f"'{name}' runs at least every {max_h}h",
+                     evidence=[f"last run {last:%Y-%m-%d %H:%M}, result {code}"],
+                     look_at=["Task Scheduler: is it disabled, or its trigger expired?",
+                              "backup.log / jobs_schedule.log"])
         elif code not in (0, 267009):          # 267009 = running now
-            r.fail(f"scheduled task '{name}' last run ended with result {code} (0x{code & 0xFFFFFFFF:X})")
+            _problem(r, f"scheduled task '{name}' last run ended with result {code} (0x{code & 0xFFFFFFFF:X})",
+                     expected=f"'{name}' ends with result 0",
+                     evidence=[f"last run {last:%Y-%m-%d %H:%M}"],
+                     look_at=["backup.log (the backup)" if "Backup" in name else "jobs_schedule.log (the hourly schedule)"])
         else:
             r.ok(f"scheduled task '{name}' ran {age:.1f}h ago, result 0")
 
@@ -331,28 +426,40 @@ def check_dish_schedule(r) -> None:
     """bcc_schedule.bat appends a '---- exit N (date) ----' line every hour, and either
     runs a pass of due dish refreshes or says how long ago the last pass was."""
     if not SCHEDULE_LOG.exists():
-        r.fail("jobs_schedule.log is missing: the hourly schedule has never written")
+        _problem(r, "jobs_schedule.log is missing: the hourly schedule has never written",
+                 expected="bcc_schedule.bat appends to jobs_schedule.log every hour",
+                 look_at=["bcc_schedule.bat", "Task Scheduler 'BCC Dish Schedule'"])
         return
     with open(SCHEDULE_LOG, "rb") as fh:
         fh.seek(max(0, SCHEDULE_LOG.stat().st_size - 400_000))
         tail = fh.read().decode("utf-8", errors="replace")
     exits = re.findall(r"---- exit (-?\d+) \(\w+ (\d\d/\d\d/\d{4} [\d:]+)\.\d+\) ----", tail)
     if not exits:
-        r.fail("jobs_schedule.log has no finished hourly run in its last 400 KB")
+        _problem(r, "jobs_schedule.log has no finished hourly run in its last 400 KB",
+                 expected="a '---- exit N (...) ----' line every hour",
+                 evidence=["tail of jobs_schedule.log"], look_at=["bcc_schedule.bat"])
         return
     code, when = exits[-1]
     age = (dt.datetime.now() - dt.datetime.strptime(when, "%m/%d/%Y %H:%M:%S")).total_seconds() / 3600
     if age > 2:
-        r.fail(f"the hourly schedule last finished {age:.0f}h ago")
+        _problem(r, f"the hourly schedule last finished {age:.0f}h ago",
+                 expected="the hourly schedule finishes at least every 2h",
+                 evidence=[f"last finish {when}", "tail of jobs_schedule.log"],
+                 look_at=["Task Scheduler 'BCC Dish Schedule'", "bcc_schedule.bat (a run that hangs?)"])
     elif code != "0":
-        r.fail(f"the hourly schedule's last run exited {code}")
+        _problem(r, f"the hourly schedule's last run exited {code}",
+                 expected="exit 0", evidence=[f"run finished {when}", "the lines before it in jobs_schedule.log"],
+                 look_at=["bcc_schedule.bat", "python -m jobs (the scheduled job that failed)"])
     else:
         r.ok(f"the hourly schedule finished {age * 60:.0f} min ago, exit 0")
     lp = re.findall(r"Last pass ([\d.]+)h ago; interval is (\d+)h", tail.split("---- exit")[-2] if tail.count("---- exit") > 1 else tail)
     if lp:
         ago, every = float(lp[-1][0]), float(lp[-1][1])
         if ago > every * 1.5:
-            r.fail(f"dish refresh passes: the last was {ago:.0f}h ago, they are due every {every:.0f}h")
+            _problem(r, f"dish refresh passes: the last was {ago:.0f}h ago, they are due every {every:.0f}h",
+                     expected=f"a dish refresh pass at least every {every * 1.5:.0f}h",
+                     evidence=["jobs_schedule.log 'Last pass' lines"],
+                     look_at=["the dish schedule code bcc_schedule.bat runs"])
         else:
             r.ok(f"dish refresh passes on time (last {ago:.0f}h ago, due every {every:.0f}h)")
 
@@ -365,7 +472,9 @@ def check_scheduled_jobs(r, conn) -> None:
     late = 0
     for name, every, last, status, job_id in rows:
         if not last:
-            r.fail(f"scheduled job '{name}' has never run (due every {every:g}h)")
+            _problem(r, f"scheduled job '{name}' has never run (due every {every:g}h)",
+                     expected=f"'{name}' runs every {every:g}h", evidence=["scheduled_jobs.last_run_at is empty"],
+                     look_at=["scheduled_jobs table", "jobs_schedule.log"])
             late += 1
             continue
         t = dt.datetime.fromisoformat(last.replace(" ", "T").replace("Z", "+00:00"))
@@ -373,10 +482,16 @@ def check_scheduled_jobs(r, conn) -> None:
             t = t.replace(tzinfo=dt.timezone.utc)
         age = (now - t).total_seconds() / 3600
         if age > every * 1.5 + 2:
-            r.fail(f"scheduled job '{name}' last ran {age:.0f}h ago; it is due every {every:g}h")
+            _problem(r, f"scheduled job '{name}' last ran {age:.0f}h ago; it is due every {every:g}h",
+                     expected=f"'{name}' runs within {every * 1.5 + 2:g}h of its last run",
+                     evidence=[f"last run {last} (job #{job_id})", "jobs_schedule.log 'Running scheduled job' lines"],
+                     look_at=["jobs_schedule.log", "the scheduler in python -m jobs"])
             late += 1
         elif status != "success":
-            r.fail(f"scheduled job '{name}' last run (job #{job_id}) ended '{status}'")
+            _problem(r, f"scheduled job '{name}' last run (job #{job_id}) ended '{status}'",
+                     expected=f"'{name}' succeeds",
+                     evidence=[f"job #{job_id}: jobs.error_detail and its log in logs/"],
+                     look_at=[f"the {name} job code"])
             late += 1
     if not late:
         r.ok(f"all {len(rows)} scheduled jobs ran on time and succeeded")
@@ -388,7 +503,10 @@ def check_service(r) -> None:
     if "RUNNING" in out:
         r.ok("the BCC service is running")
     else:
-        r.fail("the BCC service is NOT running: " + " ".join(out.split())[:120])
+        _problem(r, "the BCC service is NOT running: " + " ".join(out.split())[:120],
+                 expected="NSSM service BCC is RUNNING",
+                 evidence=["uvicorn_stderr.log tail (why it stopped)"],
+                 look_at=["bcc_restart.bat (I run it)", "uvicorn_stderr.log"])
 
 
 def check_daily_writers(r, conn) -> None:
@@ -414,8 +532,12 @@ def check_daily_writers(r, conn) -> None:
             if not recent:
                 stopped.append((t, c, before))
     for t, c, n in stopped:
-        r.fail(f"table {t} was written on {n} of the 14 days before yesterday, and nothing since "
-               f"(by {c}): whatever writes it has stopped")
+        _problem(r, f"table {t} was written on {n} of the 14 days before yesterday, and nothing since "
+                    f"(by {c}): whatever writes it has stopped",
+                 expected=f"{t} is written daily, as it was on {n} of the previous 14 days",
+                 evidence=[f'SELECT max({c}) FROM {t}', "logs/db_errors/ and job logs since the last write"],
+                 look_at=[f'grep -rn "INSERT INTO {t}\\|UPDATE {t}" --include=*.py .  (its writers)',
+                          "scheduled_jobs / jobs_schedule.log (did the writer run?)"])
     if not stopped:
         r.ok(f"every table written daily ({watched} of them) was written yesterday or today")
 
@@ -429,7 +551,8 @@ def run_expected(r, conn) -> None:
         try:
             fn()
         except Exception as e:  # noqa: BLE001
-            r.fail(f"the {name} check itself failed: {type(e).__name__}: {e}")
+            _problem(r, f"the {name} check itself failed: {type(e).__name__}: {e}",
+                     expected="every check runs to its verdict", look_at=["health_check.py"])
 
 
 def run(r) -> None:
@@ -443,7 +566,9 @@ def run(r) -> None:
     try:
         conn = _conn()
     except Exception as e:  # noqa: BLE001
-        r.fail(f"could not open the database: {type(e).__name__}: {e}")
+        _problem(r, f"could not open the database: {type(e).__name__}: {e}",
+                 expected="Postgres answers (BCC_PG_DSN in .env)",
+                 look_at=["the PostgreSQL service on this machine", "input/pipeline/db.py"])
         return
     state = {"at": dt.datetime.now().isoformat(timespec="seconds")}
     for name, fn in (("tables", lambda: state.__setitem__("counts", check_tables_and_rows(r, conn, prev))),
@@ -455,7 +580,8 @@ def run(r) -> None:
         try:
             fn()
         except Exception as e:  # noqa: BLE001
-            r.fail(f"the {name} check itself failed: {type(e).__name__}: {e}")
+            _problem(r, f"the {name} check itself failed: {type(e).__name__}: {e}",
+                     expected="every check runs to its verdict", look_at=["health_check.py"])
     r.lines.append("G. what should have run")
     run_expected(r, conn)
     if "counts" in state:            # keep yesterday's numbers if today's count failed
@@ -474,6 +600,9 @@ def main() -> int:
     print(f"HEALTH CHECK {dt.datetime.now():%Y-%m-%d %H:%M}: "
           + (f"{len(r.fails)} PROBLEM(S)" if r.fails else "all good"))
     print("\n".join(r.lines))
+    if r.fails:
+        import socket
+        print("\n" + fix_request(r, host=socket.gethostname(), when=f"{dt.datetime.now():%Y-%m-%d %H:%M}"))
     return 1 if r.fails else 0
 
 
