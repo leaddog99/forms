@@ -9,6 +9,25 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-19 (afternoon) — llmkit fully adopted; the token journal was being emptied; daily health check
+
+**Token journal emptied 12-05 to 12-19 (f03918a).** On Postgres, `ensure_bcc_token_journal_table` dropped the table whenever the id column's type was not "INTEGER" (Postgres says BIGINT), so every write began by dropping it. The write path caught its own error and printed one line; every backup check passed. All cost rows from 12-05 to 12-19 are lost. The 136,988 rows from 05-15 to 12-05 survive only in the frozen SQLite copy (~/bcc_sqlite_frozen_2026-12-05/recipes.db), due for deletion around 12-21; copying them in is the user's decision (asked). Fixed: create-if-missing only. Takes effect live at the next BCC restart.
+
+**llmkit fully adopted (d6cafbb).** Every model call goes through llm.py and llmkit: create/stream/embed/images, with `usage_log=` for worker threads, SSE, the save path and Enrich's own journal. Image generation, embeddings and recipe_anchor are now journalled; failed calls are recorded. Old clients, builders and terminology removed; docs/llm-gateway.md rewritten. Speech stays for voicekit.
+
+**Audit of the Postgres move.** Checks run:
+- Row counts in all 88 tables against the frozen SQLite: only bcc_token_journal lost rows. The fts5/vec0 tables are replaced in Postgres by tsvector and pgvector.
+- Uniqueness rules and NOCASE carried over.
+- Write activity before and after 12-05: the tables that stopped are seed tables (cuisines, places, interludes) and quiet ones.
+- Server and job logs since 12-05: the one json_extract refusal (12-06) is fixed; the rematch "connection is closed" happened once (12-14).
+- Every SQL literal in the code run through pg_compat.translate plus EXPLAIN on live Postgres: the flagged statements are SQLite branches, Enrich's own SQLite, docstrings or one-off scripts.
+
+**Daily health check (c9d7afb).** pg_compat now records every error it raises, swallowed or not, to logs/db_errors/<date>.jsonl with the app line. health_check.py runs as sections F and G of the 06:00 backup check, with one email and one alert:
+- F: tables and rows kept, the journal round-trip, database errors, broken-database log lines, search and similarity answers, jobs.
+- G: what should have run and did — Windows tasks, the hourly schedule, scheduled jobs, the service, and tables written daily that stopped being written.
+
+New expected errors go in EXPECTED_DB_ERRORS with their reason; new recurring processes go in EXPECTED_TASKS or scheduled_jobs.
+
 ## Session log — 2026-12-19 — imagekit adoption finished; kits stay libraries
 
 - **No local image code left in BCC.** Moved onto imagekit:
