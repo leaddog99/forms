@@ -16,17 +16,11 @@ import re
 import time
 from typing import Any, Optional
 
-import anthropic
-
 from sanitize_recipe_data import sanitize_recipe_data
 from recipe_model import RecipeModel
 from input.pipeline.validators import is_recipe, stamp_validation_on_recipe
 from input.pipeline.url_utils import normalize_url, root_domain
-from input.pipeline.token_journal import build_usage_entry
-import llm  # central LLM gateway — auto-journals usage to bcc_token_journal
-
-
-_anthropic_client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from env
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 
 _DATA_URL_IMG_RE = re.compile(r"!\[[^\]]*\]\(data:[^)]*\)")
@@ -209,7 +203,6 @@ def markdown_to_recipe(
                 except Exception:
                     on_progress = None  # a broken callback is dropped, not retried
         response = stream.get_final_message()
-    # usage is auto-journaled by the gateway (operation="markdown_to_recipe").
 
     # First text block; Anthropic responses can in principle have multiple
     # content blocks (e.g. thinking + text), but we don't enable thinking

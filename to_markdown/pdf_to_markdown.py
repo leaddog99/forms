@@ -29,13 +29,11 @@ import time
 from typing import Optional
 from urllib.parse import urlparse, unquote
 
-import anthropic
 import pypdfium2 as pdfium
 import requests
 
 
-import llm  # central LLM gateway — auto-journals usage to bcc_token_journal
-_anthropic_client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from env
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 
 PDF_TO_MARKDOWN_PROMPT = """
@@ -163,9 +161,9 @@ def pdf_bytes_to_markdown(
     """Render PDF pages and OCR them with vision into a single markdown doc.
 
     Returns the markdown string. Empty string on failure (caller decides
-    whether to error). `timings` and `usage_log` are populated in place
-    in the same shape as `image_to_markdown`."""
-    from input.pipeline.token_journal import build_usage_entry
+    whether to error). `timings` is populated in place in the same shape as
+    `image_to_markdown`; usage is journalled by the gateway (`usage_log` is
+    not used here)."""
 
     t0 = time.perf_counter()
     page_b64s = _render_pdf_pages_to_jpeg_b64(

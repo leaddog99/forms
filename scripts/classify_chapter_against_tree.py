@@ -72,12 +72,8 @@ def fold(s: str) -> str:
 
 
 def embed_many(texts: list[str]) -> np.ndarray:
-    out = []
-    client = emb._get_client()
-    for i in range(0, len(texts), 200):
-        resp = client.embeddings.create(model=emb.EMBED_MODEL, input=texts[i:i + 200])
-        out.extend(d.embedding for d in resp.data)
-    return np.array(out, dtype="float32")
+    return np.array(emb.embed_texts(texts, operation="embedding_chapter_tree", batch=200),
+                    dtype="float32")
 
 
 def judge(recipe: dict, cands: list[dict]) -> dict:

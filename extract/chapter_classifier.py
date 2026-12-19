@@ -27,11 +27,7 @@ import unicodedata
 from pathlib import Path
 from typing import Optional
 
-import anthropic
-
-
-import llm  # central LLM gateway — auto-journals usage to bcc_token_journal
-_anthropic_client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from env
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 
 # 24 canonical chapters + an "Uncertain" escape hatch. Order roughly
@@ -439,8 +435,8 @@ def classify_chapter(
     `usage_log`, if provided, gets one entry appended:
       - For shortcut hits: zero-token entry tagged "chapter_shortcut"
         (lets per-recipe usage queries show that we saved a call)
-      - For LLM hits: standard build_usage_entry output, operation
-        "chapter_classify"
+      - For LLM hits: nothing here; the gateway journals the call
+        (operation "chapter_classify")
 
     Never raises. Returns "Uncertain" on any error so the caller can
     journal it and move on.
@@ -486,7 +482,6 @@ def classify_chapter(
     except Exception as e:
         print(f"[WARN] chapter_classifier LLM call failed: {e}")
         return "Uncertain"
-    # usage auto-journaled by the gateway (operation="chapter_classify").
 
     tool_input = next(
         (b.input for b in response.content if b.type == "tool_use" and b.name == "submit_chapter"),

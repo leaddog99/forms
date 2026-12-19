@@ -18,14 +18,9 @@ try:
 except Exception:
     pass
 
-# Load .env BEFORE any anthropic-using module is imported below. The
-# Anthropic SDK reads ANTHROPIC_API_KEY at client-construction time and
-# permanently caches api_key=None if the env is empty in that moment.
-# Several to_markdown/extract modules construct module-level clients at
-# import (image_to_markdown, pdf_to_markdown, markdown_to_recipe,
-# enrich_recipe, chapter_classifier) — without this preamble they all
-# silently end up unauthenticated unless the launching shell happens to
-# already have ANTHROPIC_API_KEY set.
+# Load .env BEFORE the app's modules are imported below: settings and API
+# keys are read from the environment (the model gateway's clients take their
+# keys from it when first built).
 from dotenv import load_dotenv  # noqa: E402
 load_dotenv()
 
@@ -1898,7 +1893,7 @@ try:
 except Exception as e:
     print(f"[WARN] Logs mount failed: {e}")
 
-# AI-generated dish images (DALL-E 3 via image_gen_openai). Each generation
+# AI-generated dish images (image_gen_openai, through the model gateway). Each generation
 # saves to forms/generated/<recipe_id>.jpg and gets served from here.
 # Future: move to S3 / object storage when we have multi-image storage.
 GENERATED_DIR = Path(__file__).resolve().parent / "generated"
@@ -2753,9 +2748,8 @@ def claim_recipe(recipe_id: str, target_user_id: int = Form(...)):
         print(f"[ERROR] claim_recipe({recipe_id} -> user {target_user_id}) failed: {e}")
         print(f"[ERROR] Traceback: {traceback.format_exc()}")
         raise HTTPException(status_code=500, detail=f"Claim failed: {e}") from e
-# === Image generation (DALL-E 3) ===
-# Per-recipe dish image generation. Restored 2026-05-26 from the deleted
-# image_gen_openai.py (commit 143e016^). Live form path:
+# === Image generation ===
+# Per-recipe dish image generation (image_gen_openai -> llm.images). Live form path:
 #   POST /recipes/<id>/generate-image  (optional ?quality=hd&size=...)
 # Loads recipe, calls generate_dish_image, saves to forms/generated/
 # <recipe_id>.jpg, returns the served URL. The form's "Generate dish
@@ -2964,7 +2958,7 @@ async def generate_recipe_image_endpoint(
 
     # Guard the ONLY user-controlled text in the prompt (the auto-built body is
     # derived from the recipe, which is trusted). (1) length cap, (2) OpenAI
-    # moderation pre-check — reject before we pay for generation. gpt-image-1
+    # moderation pre-check — reject before we pay for generation. The image model
     # also moderates the final prompt as a backstop.
     if extra_prompt:
         if len(extra_prompt) > TWEAK_MAX_CHARS:
@@ -3023,7 +3017,7 @@ async def generate_recipe_image_endpoint(
     except Exception as e:
         msg = str(e)
         print(f"[IMGGEN] FAILED {recipe_id}: {type(e).__name__}: {e}")
-        # gpt-image-1's OWN safety system can reject a prompt — including at the
+        # The image model's OWN safety system can reject a prompt — including at the
         # OUTPUT stage, after our text pre-check passes. Surface that as a clean
         # 400 with a friendly message, NOT a 5xx: Cloudflare replaces an origin
         # 5xx with its own HTML error page, which the form can't parse → the
@@ -18004,9 +17998,9 @@ async def enrich_recipe_endpoint(request: Request):
         user_id = recipe.get("user_id")
     if user_id is None:
         user_id = PLACEHOLDER_USER_ID
-    # NOTE: no llm.enter() here — the enrich path journals via usage_log + _journal_usage
-    # (legacy enrich_recipe fans blocks across threads that don't inherit the gateway
-    # contextvar; the enrichment-API path has its own usage handling). See llm-gateway.md.
+    # No llm.enter() here: the enrichment blocks run in worker threads, which do not
+    # carry the gateway's context, so each block's usage comes back on a list that is
+    # journalled below with this request's attribution. See docs/llm-gateway.md.
 
     # `blocks`: optional list of enrichment block names to run individually
     # (e.g. ["provenance"], ["editorial","classification"]). Omitted/None -> all

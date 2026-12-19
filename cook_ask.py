@@ -25,12 +25,7 @@ import json
 import re
 from typing import Optional
 
-import anthropic
-
-from input.pipeline.token_journal import build_usage_entry
-
-import llm  # central LLM gateway — auto-journals usage to bcc_token_journal
-_client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 MODEL = "claude-sonnet-4-6"      # warm, accurate cooking Q&A grounded by recipe context
 _MAX_TOKENS = 700
@@ -274,8 +269,8 @@ def ask(recipe: dict, question: str, *, current_step: Optional[int] = None,
     uses the default "cook_ask"; the Chef's-Notes chat passes "notes_chat" so its
     spend is legible per-feature in bcc_token_journal. `history` = prior
     exchanges for this recipe+user (from cook_chat), oldest first, so Chef
-    remembers the conversation. Appends a token-journal entry to `usage_log` if
-    provided. Raises on a hard API failure — the caller (endpoint) maps that to
+    remembers the conversation. Usage is journalled by the gateway (`usage_log`
+    is not used here). Raises on a hard API failure — the caller (endpoint) maps that to
     a friendly 503 rather than leaking a stack trace."""
     question = (question or "").strip()
     if not question:
@@ -293,7 +288,6 @@ def ask(recipe: dict, question: str, *, current_step: Optional[int] = None,
         system=CHEF_SYSTEM,
         messages=_with_history(history, user),
     )
-    # usage auto-journaled by the gateway (operation="cook_ask").
     parts = [b.text for b in resp.content if getattr(b, "type", None) == "text"]
     return ("".join(parts)).strip() or "I'm not sure how to answer that — could you rephrase?"
 
@@ -326,7 +320,6 @@ def ask_or_act(recipe: dict, question: str, *, current_step: Optional[int] = Non
         tools=[_NAVIGATE_TOOL],
         messages=_with_history(history, user),
     )
-    # usage auto-journaled by the gateway (operation="cook_ask").
 
     for b in resp.content:
         if getattr(b, "type", None) == "tool_use" and getattr(b, "name", None) == "navigate":

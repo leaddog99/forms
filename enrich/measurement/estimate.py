@@ -88,10 +88,8 @@ def estimate_cup_weight(
     """Ask the model for grams-per-cup of `name`, helped by aliases + description.
     Returns {grams_per_cup, g_per_ml, basis, assumptions, confidence, usage}.
     Raises EstimateError if the model returns nothing usable."""
-    import anthropic
-    from ..journal import build_usage_entry
+    import llm   # the model gateway; the record goes into `usage` for Enrich's own journal
 
-    client = anthropic.Anthropic(api_key=llm_key) if llm_key else anthropic.Anthropic()
     parts = [f"Food item: {name.strip()}"]
     if aliases:
         parts.append("Also known as: " + ", ".join(a for a in aliases if a))
@@ -99,8 +97,9 @@ def estimate_cup_weight(
         parts.append("Description: " + description.strip())
     prompt = "\n".join(parts) + "\n\nEstimate the weight of 1 US cup."
 
-    resp = client.messages.create(
-        model=model,
+    usage: list = []
+    resp = llm.create(
+        operation="measure_estimate", model=model, api_key=llm_key, usage_log=usage,
         max_tokens=512,
         temperature=0,
         system=_SYSTEM,
@@ -108,7 +107,6 @@ def estimate_cup_weight(
         tools=[_TOOL],
         tool_choice={"type": "tool", "name": "estimate_cup_weight"},
     )
-    usage = [build_usage_entry("measure_estimate", model, resp)]
 
     data = next(
         (b.input for b in resp.content

@@ -11,7 +11,8 @@ import os
 import re
 import json
 import httpx
-from anthropic import Anthropic
+
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 from .models import (
     Amount, Ingredient, Equipment, Step, StepIngredient, StepEquipment, RecipeDoc,
@@ -23,8 +24,6 @@ from .prompts import (
 # Set the exact model ids you are entitled to here (or via env).
 MODEL_EXTRACT = os.getenv("RA_MODEL_EXTRACT", "claude-sonnet-4-5")
 MODEL_ANCHOR = os.getenv("RA_MODEL_ANCHOR", "claude-sonnet-4-5")
-
-_client = Anthropic()  # reads ANTHROPIC_API_KEY
 
 
 # --------------------------------------------------------------------------- #
@@ -47,8 +46,8 @@ def fetch_clean(url: str, timeout: float = 20.0) -> str:
 # Forced-tool helper
 # --------------------------------------------------------------------------- #
 def _forced_tool(model: str, system: str, user: str, tool: dict) -> dict:
-    msg = _client.messages.create(
-        model=model,
+    msg = llm.create(
+        operation=f"recipe_anchor_{tool['name']}", model=model,
         max_tokens=4000,
         system=system,
         tools=[tool],

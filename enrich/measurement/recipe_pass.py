@@ -295,15 +295,13 @@ def _llm_resolve_misses(ingredients, entries, misses, *, model, usage) -> int:
     """One batched call covering every missed line. Fills `entries[i]` in place
     via the deterministic engine using the LLM-supplied constants. Returns the
     count successfully converted."""
-    import anthropic
-    from input.pipeline.token_journal import build_usage_entry
+    import llm   # the model gateway; the record goes into the caller's `usage`
 
-    client = anthropic.Anthropic()  # ambient env key (BYOK injection: DL-5)
     lines = "\n".join(f"{i}: {ingredients[i]}" for i in miss_chunk(misses))
     prompt = ("Normalize these ingredient lines (index: text):\n\n" + lines)
 
-    resp = client.messages.create(
-        model=model,
+    resp = llm.create(
+        operation="measure_fallback", model=model, usage_log=usage,
         max_tokens=2048,
         temperature=0,
         system=_FALLBACK_SYSTEM,
@@ -311,7 +309,6 @@ def _llm_resolve_misses(ingredients, entries, misses, *, model, usage) -> int:
         tools=[_FALLBACK_TOOL],
         tool_choice={"type": "tool", "name": "submit_measurements"},
     )
-    usage.append(build_usage_entry("measure_fallback", model, resp))
 
     parsed = next(
         (b.input for b in resp.content

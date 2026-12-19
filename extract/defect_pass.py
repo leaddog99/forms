@@ -29,10 +29,7 @@ import hashlib
 import re
 from typing import Optional
 
-import anthropic
-
-# Module-level client (identity_card pattern): reads ANTHROPIC_API_KEY.
-_anthropic_client = anthropic.Anthropic()
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 
 # --------------------------------------------------------------------------- #
@@ -309,14 +306,16 @@ def _call_defect_tool(user_prompt: str, *,
                       model: str = _MODEL,
                       usage_log: Optional[list] = None) -> Optional[dict]:
     """Shared LLM call shape (identity_card pattern). Returns the raw tool
-    input dict, or None on failure. Never raises."""
+    input dict, or None on failure. Never raises. The call's usage goes into
+    `usage_log` when given (the caller journals it with its own attribution),
+    else into the gateway's journal."""
     try:
         # temperature is deprecated on the Claude 5 family (400s if sent);
         # keep it only for the Haiku 4.5 default.
         _kw = ({"temperature": _TEMPERATURE}
                if model.startswith("claude-haiku-4") else {})
-        response = _anthropic_client.messages.create(
-            model=model,
+        response = llm.create(
+            operation="defect_pass", model=model, usage_log=usage_log,
             max_tokens=_MAX_TOKENS,
             **_kw,
             system=_SYSTEM_PROMPT,
@@ -327,16 +326,6 @@ def _call_defect_tool(user_prompt: str, *,
     except Exception as e:
         print(f"[DEFECT-PASS] LLM call failed: {type(e).__name__}: {e}")
         return None
-
-    # Same journaling contract as identity_card: not routed through the
-    # llm.py gateway; the caller owns attribution via usage_log.
-    if usage_log is not None:
-        try:
-            from input.pipeline.token_journal import build_usage_entry
-            usage_log.append(
-                build_usage_entry("defect_pass", model, response))
-        except Exception:
-            pass
 
     tool_input = next(
         (b.input for b in response.content

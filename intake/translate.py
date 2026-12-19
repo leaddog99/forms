@@ -45,11 +45,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
-import anthropic
-
-
-import llm  # central LLM gateway — auto-journals usage to bcc_token_journal
-_anthropic_client = anthropic.Anthropic()
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 # Haiku is the right tier here: recipe-aware translation needs context
 # (loanwords, quantity formats, technique verbs) which generic NMT
@@ -425,7 +421,7 @@ def translate_markdown(markdown: str, src_lang: str) -> TranslationResult:
     returns an empty TranslationResult — caller should skip those before
     calling this function rather than paying for a no-op LLM call.
 
-    Raises anthropic.* errors on API failure; caller decides whether to
+    Raises the provider's error on API failure; caller decides whether to
     retry, fall back to the original markdown, or drop the URL.
     """
     src_name = _LANG_NAMES.get(src_lang, src_lang.upper())

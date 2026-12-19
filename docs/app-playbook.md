@@ -72,7 +72,7 @@ The one-line versions:
 | host gate | `input/pipeline/host_gate.py` | public vs admin hostname served by one process |
 | page shell | `forms/library-shell.css`, `forms/library-shell.js`, `forms/editor-shell.css`, `forms/tokens.css` | list-to-detail admin shell, sliding sidebar, action footer, iOS-safe, `showInfo`, tokens |
 | jobs | `input/pipeline/jobs.py`, `jobs/__main__.py` | durable queue, out-of-process runner CLI, pid-aware reaper, cooperative cancel, per-job log files |
-| LLM gateway | `llm.py` (+ `token_journal.py`, `docs/llm-gateway.md`) | one `create`/`stream` with ambient context and token journaling |
+| LLM gateway | `llm.py` (+ `token_journal.py`, `docs/llm-gateway.md`) | `create`/`stream`/`embed`/`images` through llmkit, with ambient context (or a caller's `usage_log`) and token journaling |
 | system config | `input/pipeline/system_config.py` | DB-resident settings + cached `get_setting` + admin editor contract |
 | curator alerts | `input/pipeline/alerts.py` | loud banner + email for losses a log line can't carry |
 | logging | `log_config.json` | uvicorn log config with timestamps |

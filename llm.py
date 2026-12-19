@@ -1,27 +1,31 @@
-"""llm.py — the single gateway every LLM call routes through.
+"""llm.py - the single gateway every model call routes through.
 
-Mirrors the Anthropic Messages SDK (`create` / `stream`) but:
-  * stamps each call with an AMBIENT context (recipe_id, user_id, api_key) set once
-    at a request/job boundary via `with llm.context(...)`, and
-  * AUTO-JOURNALS token usage to `bcc_token_journal` (reusing token_journal.py),
-so accounting is structural — not opt-in per call-site (the gap that let cook-rework
-slip the ledger). See docs/llm-gateway.md.
+The calls are made by llmkit (sibling repo, `pip install -e ../llmkit[anthropic]`),
+which counts each one - from the provider's own reply, failures included - and
+hands the record to this module, which writes it to `bcc_token_journal`:
 
-Usage:
+    llm.create(operation=..., model=..., **messages_kwargs)    Anthropic messages
+    llm.stream(operation=..., model=..., **messages_kwargs)    the same, streamed
+    llm.embed(operation=..., model=..., input=[...])            OpenAI embeddings
+    llm.images(operation=..., model=..., prompt=..., size=...)  OpenAI image generation
 
-    with llm.context(recipe_id=rid, user_id=uid):          # set once at the boundary
-        resp = llm.create(operation="cook_rework", model=OPUS,
-                          max_tokens=16000, system=..., messages=..., tools=...)
-        with llm.stream(operation="markdown_to_recipe", model=..., **kw) as s:
-            for ev in s: ...
-            final = s.get_final_message()
+Each passes the provider SDK's own keyword arguments through and returns the
+SDK's own response. Who a call was for comes from an AMBIENT context set once
+at a request or job boundary:
 
-Calls made OUTSIDE any context still work and still journal (user_id=placeholder,
-recipe_id=None) — best-effort, immediate. Journaling NEVER breaks a call: a journal
-failure is logged and swallowed; the model response is always returned.
+    with llm.context(recipe_id=rid, user_id=uid):
+        resp = llm.create(operation="cook_rework", model=OPUS, max_tokens=16000,
+                          system=..., messages=..., tools=...)
 
-Phase 1 covers Anthropic `.messages` text calls. OpenAI text/embeddings/TTS/image
-(different cost units) land in Phase 2 on the same gateway.
+A call made outside any context still journals (placeholder user, no recipe).
+
+`usage_log=` (a list) sends that call's record to the CALLER instead, which
+writes it with its own attribution. For code where the context cannot follow:
+worker threads (enrichment blocks), SSE generators (Starlette moves each
+iteration to another context), the save path, and Enrich's own journal.
+
+Journalling never breaks a call: a journal failure is logged and swallowed;
+the model's response is always returned. See docs/llm-gateway.md.
 """
 from __future__ import annotations
 
@@ -31,7 +35,7 @@ import os
 from input.pipeline.db import connect as db_connect
 from typing import Any, Iterator, Optional
 
-from input.pipeline.token_journal import build_usage_entry, write_usage_entries
+from input.pipeline.token_journal import write_usage_entries
 
 # Same recipes.db the rest of the app journals into (DB_PATH in save_recipe_api).
 # Overridable for tests via BCC_DB.
@@ -120,38 +124,14 @@ def _flush(ctx: _Ctx) -> None:
         print(f"[llm] journal flush failed: {e}")
 
 
-def _journal(operation: str, model: str, response: Any) -> None:
-    """Buffer one usage entry on the active context, else write it immediately."""
-    try:
-        entry = build_usage_entry(operation, model, response)
-    except Exception as e:  # noqa: BLE001
-        print(f"[llm] build_usage_entry failed: {e}")
-        return
-    ctx = _current.get()
-    if ctx is not None:
-        ctx.buffer.append(entry)
-        return
-    try:
-        with db_connect(_DB_PATH) as conn:
-            write_usage_entries(conn, user_id=PLACEHOLDER_USER_ID, recipe_id=None, entries=[entry])
-    except Exception as e:  # noqa: BLE001
-        print(f"[llm] immediate journal failed: {e}")
-
-
 # --------------------------------------------------------------------------- #
-# THE ENGINE: llmkit (sibling repo, `pip install -e ../llmkit[anthropic]`),
-# adopted 2026-10-01 per llmkit/docs/adopting-in-recipes.md. The kit makes
-# the call and COUNTS it - from the provider's own reply, failures included -
-# and hands a `Usage` record to the sink below, which writes exactly the row
-# this journal has always written. The create()/stream() signatures are
-# unchanged, so no call site changed. What the kit changed, deliberately:
-#   * retries are OFF (the SDK retried twice, silently: one journalled call
-#     could be three billed attempts). A flaky moment now surfaces as the
-#     exception it always was; the batch jobs' own retry loops are the
-#     visible retries.
-#   * a FAILED call leaves a row (ok=false in meta, zero tokens) - a call
-#     that errored may still have been billed. The table had no such rows.
-#   * a per-api_key client cache lives in the kit (`anthropic_client`).
+# THE ENGINE: llmkit. It makes the call and counts it. What it does on purpose:
+#   * retries are OFF (an SDK retries twice, silently: one recorded call could
+#     be three billed attempts). A failure surfaces as the exception; the batch
+#     jobs' own retry loops are the visible retries.
+#   * a FAILED call is recorded too (meta.ok = false, zero tokens): a call
+#     that errored may still have been billed.
+#   * clients are cached per key inside the kit.
 # --------------------------------------------------------------------------- #
 import llmkit
 
@@ -163,27 +143,32 @@ def _resolve_key(api_key: Optional[str]) -> Optional[str]:
     return ctx.api_key if ctx is not None else None
 
 
-def _sink(u: "llmkit.Usage") -> None:
-    """llmkit.Usage -> the entry write_usage_entries expects, buffered on the
-    active context (flushed in one transaction when it exits) or written now.
-    The row shape matches build_usage_entry's so every reader of
-    bcc_token_journal is unchanged: `meta.usage` carries the provider's own
-    usage block when the call succeeded."""
+def _entry(u: "llmkit.Usage") -> dict:
+    """llmkit.Usage -> one `bcc_token_journal` row (operation, model, tokens,
+    meta). `meta.usage` carries the token counts; images and embeddings add
+    what they are billed on (images, size, quality / inputs)."""
     usage_block = {"input_tokens": u.input_tokens, "output_tokens": u.output_tokens,
                    "cache_creation_input_tokens": u.cache_write_tokens,
                    "cache_read_input_tokens": u.cache_read_tokens}
-    meta: dict = {"usage": usage_block, "ok": bool(u.ok)}
+    meta: dict = {"usage": usage_block, "ok": bool(u.ok), "provider": u.provider}
     if u.error:
         meta["error"] = str(u.error)[:300]
-    if u.meta:
-        for k in ("response_id", "finish_reason", "stop_reason"):
-            if k in u.meta:
-                meta[k] = u.meta[k]
+    if u.images:
+        meta.update(images=u.images, size=u.size, quality=u.quality)
+    for k in ("response_id", "finish_reason", "stop_reason", "inputs"):
+        if k in (u.meta or {}):
+            meta[k] = u.meta[k]
     if u.cost_usd is not None:
-        meta["cost_usd"] = u.cost_usd
-    entry = {"operation": u.operation, "model": u.model,
-             "input_tokens": int(u.input_tokens or 0),
-             "output_tokens": int(u.output_tokens or 0), "meta": meta}
+        meta["cost_usd"] = str(u.cost_usd)
+    return {"operation": u.operation, "model": u.model,
+            "input_tokens": int(u.input_tokens or 0),
+            "output_tokens": int(u.output_tokens or 0), "meta": meta}
+
+
+def _sink(u: "llmkit.Usage") -> None:
+    """The default journal: buffered on the active context (written in one
+    transaction when it exits), or written now when there is none."""
+    entry = _entry(u)
     ctx = _current.get()
     if ctx is not None:
         ctx.buffer.append(entry)
@@ -195,25 +180,53 @@ def _sink(u: "llmkit.Usage") -> None:
         print(f"[llm] immediate journal failed: {e}")
 
 
+def _journal_into(usage_log: Optional[list]):
+    """The per-call journal for `usage_log=`: the record goes into the caller's
+    list instead of the ambient journal. None -> the default journal."""
+    if usage_log is None:
+        return None
+    return lambda u: usage_log.append(_entry(u))
+
+
 llmkit.configure(journal=_sink)
 
 
 # --------------------------------------------------------------------------- #
-# The wrapped calls - pass SDK kwargs through verbatim, return the SAME objects.
+# The calls - SDK kwargs pass through verbatim; the SDK's own objects return.
 # --------------------------------------------------------------------------- #
-def create(*, operation: str, model: str, api_key: Optional[str] = None, **kwargs) -> Any:
-    """Wrap `client.messages.create`; journal usage; return the SAME response.
-    `operation` is the journal label; all other kwargs (system/messages/max_tokens/
-    tools/tool_choice/temperature/...) pass through unchanged."""
+def create(*, operation: str, model: str, api_key: Optional[str] = None,
+           usage_log: Optional[list] = None, **kwargs) -> Any:
+    """Anthropic `messages.create`, counted. `operation` is the journal label;
+    system/messages/max_tokens/tools/tool_choice/temperature/... pass through."""
     return llmkit.anthropic_create(operation=operation, model=model,
-                                   api_key=_resolve_key(api_key), **kwargs)
+                                   api_key=_resolve_key(api_key),
+                                   journal=_journal_into(usage_log), **kwargs)
 
 
 @contextlib.contextmanager
-def stream(*, operation: str, model: str, api_key: Optional[str] = None, **kwargs) -> Iterator[Any]:
-    """Wrap `client.messages.stream`; yield the SDK stream object (use .text_stream
-    / iterate / .get_final_message()). The kit journals the FINAL message's usage
-    on exit - so callers don't have to. Best-effort on aborted/partial streams."""
+def stream(*, operation: str, model: str, api_key: Optional[str] = None,
+           usage_log: Optional[list] = None, **kwargs) -> Iterator[Any]:
+    """Anthropic `messages.stream`, counted: yields the SDK stream (iterate it,
+    .text_stream, .get_final_message()); the final message's usage is
+    recorded on exit, an aborted stream as a failure."""
     with llmkit.anthropic_stream(operation=operation, model=model,
-                                 api_key=_resolve_key(api_key), **kwargs) as s:
+                                 api_key=_resolve_key(api_key),
+                                 journal=_journal_into(usage_log), **kwargs) as s:
         yield s
+
+
+def embed(*, operation: str, model: str, api_key: Optional[str] = None,
+          usage_log: Optional[list] = None, **kwargs) -> Any:
+    """OpenAI `embeddings.create`, counted (input tokens, and how many texts).
+    The context's api_key is an Anthropic key, so only an explicit `api_key`
+    is passed; otherwise the SDK reads OPENAI_API_KEY."""
+    return llmkit.openai_embed(operation=operation, model=model, api_key=api_key,
+                               journal=_journal_into(usage_log), **kwargs)
+
+
+def images(*, operation: str, model: str, api_key: Optional[str] = None,
+           usage_log: Optional[list] = None, **kwargs) -> Any:
+    """OpenAI `images.generate`, counted (images, size, quality, and the
+    tokens the gpt-image family reports). Key as for embed()."""
+    return llmkit.openai_images(operation=operation, model=model, api_key=api_key,
+                                journal=_journal_into(usage_log), **kwargs)

@@ -28,7 +28,6 @@ from datetime import datetime, timezone
 from typing import Optional
 
 import numpy as np
-from openai import OpenAI
 
 
 EMBED_MODEL = "text-embedding-3-small"
@@ -42,20 +41,20 @@ EMBED_DIM = 1536
 # surfaces the false-positive rate.
 DEFAULT_MATCH_THRESHOLD = 0.55
 
-_client: Optional[OpenAI] = None
+def embed_texts(texts: list[str], *, operation: str = "embedding",
+                batch: int = 100) -> list[list[float]]:
+    """Embed many texts, `batch` per request, through the model gateway
+    (llm.embed, i.e. llmkit), which journals each request. Vectors come back
+    in input order."""
+    import llm  # local: keeps import-time cheap
+    out: list[list[float]] = []
+    for i in range(0, len(texts), batch):
+        resp = llm.embed(operation=operation, model=EMBED_MODEL, input=texts[i:i + batch])
+        out.extend(d.embedding for d in resp.data)
+    return out
 
 
-def _get_client() -> OpenAI:
-    """Lazy-init OpenAI client — keeps import-time cheap and lets the
-    .env load before construction (same pattern the Anthropic clients
-    use in save_recipe_api.py)."""
-    global _client
-    if _client is None:
-        _client = OpenAI()
-    return _client
-
-
-def embed_text(text: str) -> np.ndarray:
+def embed_text(text: str, *, operation: str = "embedding") -> np.ndarray:
     """Return a 1536-dim float32 vector for a single text. Output is
     already L2-normalized by the API; cosine similarity reduces to dot
     product. Raises on API errors — callers decide whether to swallow.
@@ -66,8 +65,7 @@ def embed_text(text: str) -> np.ndarray:
     """
     if not text or not text.strip():
         return np.zeros(EMBED_DIM, dtype="float32")
-    resp = _get_client().embeddings.create(model=EMBED_MODEL, input=[text])
-    return np.array(resp.data[0].embedding, dtype="float32")
+    return np.array(embed_texts([text], operation=operation)[0], dtype="float32")
 
 
 def cosine(a: np.ndarray, b: np.ndarray) -> float:

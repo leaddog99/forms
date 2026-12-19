@@ -56,10 +56,7 @@ from __future__ import annotations
 import hashlib
 from typing import Optional
 
-import anthropic
-
-
-_anthropic_client = anthropic.Anthropic()
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 
 # 14 structural roles spanning the dish surface area. Every ingredient
@@ -364,10 +361,15 @@ def _call_identity_tool(user_prompt: str, *,
                          operation: str) -> Optional[dict]:
     """Shared LLM call shape. Returns the validated tool input dict, or
     None on failure. Never raises — caller falls back to its prior
-    composition path."""
+    composition path.
+
+    Usage goes into `usage_log` when given: identity cards are made on the
+    SAVE path (no gateway context; it journals its own list) as well as in
+    extract, and the list keeps attribution right on both. Else the gateway
+    journals it."""
     try:
-        response = _anthropic_client.messages.create(
-            model=_MODEL,
+        response = llm.create(
+            operation=operation, model=_MODEL, usage_log=usage_log,
             max_tokens=_MAX_TOKENS,
             temperature=_TEMPERATURE,
             system=_SYSTEM_PROMPT,
@@ -378,17 +380,6 @@ def _call_identity_tool(user_prompt: str, *,
     except Exception as e:
         print(f"[IDENTITY] LLM call failed: {type(e).__name__}: {e}")
         return None
-
-    # NOT routed through the llm.py gateway: identity_card is called from the SAVE
-    # path (_save_recipe_core, which has no gateway context — it journals
-    # save_usage_log via write_usage_entries) as well as extract. Journaling via the
-    # usage_log list keeps attribution correct on BOTH paths. See docs/llm-gateway.md.
-    if usage_log is not None:
-        try:
-            from input.pipeline.token_journal import build_usage_entry
-            usage_log.append(build_usage_entry(operation, _MODEL, response))
-        except Exception:
-            pass
 
     tool_input = next(
         (b.input for b in response.content

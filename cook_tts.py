@@ -22,7 +22,7 @@ from typing import Optional, Tuple
 
 import openai
 
-client = openai.OpenAI()  # reads OPENAI_API_KEY (same as image_gen_openai.py)
+client = openai.OpenAI()  # speech: moves to voicekit with that kit's adoption
 
 # Persistent TTS cache lives in the git-ignored media.db (same BLOB store as page
 # screenshots). Caller may override; defaults to the project's media.db.

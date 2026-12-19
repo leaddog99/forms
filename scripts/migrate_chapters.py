@@ -34,9 +34,9 @@ if str(PROJECT_ROOT) not in sys.path:
 
 
 def _load_dotenv():
-    """Load KEY=VALUE pairs from .env into os.environ BEFORE importing the
-    classifier, which constructs its Anthropic client (reading the key) at
-    import time. Only sets keys not already in the environment."""
+    """Load KEY=VALUE pairs from .env into os.environ BEFORE the classifier
+    runs: the model gateway's client reads its key from the environment when
+    first built. Only sets keys not already in the environment."""
     env = PROJECT_ROOT / ".env"
     if not env.exists():
         return
@@ -49,7 +49,6 @@ def _load_dotenv():
         os.environ.setdefault(k, v)
 
 
-import os  # noqa: E402  (needed by _load_dotenv above)
 _load_dotenv()
 
 from extract.chapter_classifier import classify_chapter, CHAPTERS  # noqa: E402

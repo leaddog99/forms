@@ -22,10 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Optional
 
-import anthropic
-
-
-_anthropic_client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from env
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 
 # Shared preamble for every enrichment block. Per-block job instructions
@@ -479,20 +476,21 @@ def _run_block(
     block: EnrichmentBlock,
     user_prompt: str,
     model: str,
+    usage: Optional[list] = None,
 ) -> tuple[Any, Optional[dict], int]:
-    """Execute a single enrichment block via Anthropic streamed messages.
+    """Execute a single enrichment block as a streamed model call.
 
     Returns (response, parsed_input_dict_or_None, elapsed_ms). Raises on
     network/SDK errors — caller catches and isolates per-block failure.
+
+    `usage`: this block's own list for its usage record. Blocks run in worker
+    threads, which do not carry the gateway's context, so the caller collects
+    each block's list and journals them in registry order with its own
+    attribution. None -> the gateway journals it.
     """
     t_start = time.perf_counter()
-    # NOTE: NOT routed through the llm.py gateway — enrich blocks fan out via a
-    # ThreadPoolExecutor (see ENRICHMENT_BLOCKS), and those worker threads don't
-    # inherit the gateway's contextvar, so gateway journaling would mis-attribute to
-    # the placeholder. Journals via the usage_log list (collected in the main thread
-    # below) + the endpoint's _journal_usage instead. See docs/llm-gateway.md.
-    with _anthropic_client.messages.stream(
-        model=model,
+    with llm.stream(
+        operation=block.operation, model=model, usage_log=usage,
         max_tokens=block.max_tokens,
         temperature=0.4,
         system=block.system_prompt(),
@@ -538,9 +536,8 @@ def enrich_recipe(
       blocks[<name>]              — { model, system_prompt, user_prompt, operation }
 
     Usage log: one entry per block, appended in ENRICHMENT_BLOCKS order
-    regardless of completion order.
+    regardless of completion order (a failed block's call is recorded too).
     """
-    from input.pipeline.token_journal import build_usage_entry
 
     t0 = time.perf_counter()
     user_prompt = _build_user_prompt(recipe)
@@ -578,13 +575,16 @@ def enrich_recipe(
     # scales with the registry, so adding a 4th block doesn't require
     # touching this code.
     results: dict = {}  # block.name -> (response_or_None, parsed_or_None, elapsed_ms, error_or_None)
+    block_usage = ({b.name: [] for b in ENRICHMENT_BLOCKS}
+                   if usage_log is not None else {})
     if ENRICHMENT_BLOCKS:
         with ThreadPoolExecutor(
             max_workers=len(ENRICHMENT_BLOCKS),
             thread_name_prefix="enrich",
         ) as pool:
             future_to_block = {
-                pool.submit(_run_block, block, user_prompt, model): block
+                pool.submit(_run_block, block, user_prompt, model,
+                            block_usage.get(block.name)): block
                 for block in ENRICHMENT_BLOCKS
             }
             for future, block in future_to_block.items():
@@ -607,12 +607,12 @@ def enrich_recipe(
         if timings is not None:
             timings[f"enrich_{block.name}_ms"] = elapsed_ms
 
+        if usage_log is not None:
+            usage_log.extend(block_usage.get(block.name) or [])
+
         if err is not None:
             print(f"     ENRICH[{block.name}]: failed ({err}); leaving defaults")
             continue
-
-        if usage_log is not None and response is not None:
-            usage_log.append(build_usage_entry(block.operation, model, response))
 
         if not isinstance(parsed, dict):
             # tool_choice forced the tool, so missing it means an API

@@ -36,10 +36,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-# load_dotenv BEFORE importing enrich_recipe — the module constructs
-# its anthropic.Anthropic() client at import and the SDK reads
-# ANTHROPIC_API_KEY at construction time (caches None permanently if
-# env is empty at that moment).
+# load_dotenv BEFORE importing the app's modules: the model gateway's
+# clients read their API keys from the environment when first built.
 load_dotenv()
 
 # Ensure the project root is importable when run via `python -m`.

@@ -63,13 +63,11 @@ def embed_all(texts: list) -> dict:
     missing = [t for t in dict.fromkeys(texts) if t not in cache]
     if missing:
         _load_env()
-        from input.pipeline.embeddings import _get_client, EMBED_MODEL
-        client = _get_client()
+        from input.pipeline.embeddings import embed_texts
         for i in range(0, len(missing), 100):
             batch = missing[i:i + 100]
-            resp = client.embeddings.create(model=EMBED_MODEL, input=batch)
-            for t, d in zip(batch, resp.data):
-                cache[t] = d.embedding
+            for t, v in zip(batch, embed_texts(batch, operation="embedding_calibrate")):
+                cache[t] = v
             print(f"  embedded {min(i + 100, len(missing))}/{len(missing)}")
         CACHE.write_text(json.dumps(cache), encoding="utf-8")
     out = {}

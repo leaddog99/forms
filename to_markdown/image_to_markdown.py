@@ -18,11 +18,7 @@ import time
 from mimetypes import guess_type
 from typing import Optional
 
-import anthropic
-
-
-import llm  # central LLM gateway — auto-journals usage to bcc_token_journal
-_anthropic_client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from env
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 
 # Anthropic vision rejects base64-encoded images over 5MB. The CAP
@@ -142,10 +138,8 @@ def image_to_markdown(image_path: str, *, model: str = "claude-sonnet-4-6",
     If `timings` is provided it is populated with:
         encode_ms       base64 of the image bytes
         vision_llm_ms   the Claude vision call
-    If `usage_log` is provided, one entry is appended with the LLM token
-    counts so the caller can journal it.
+    Usage is journalled by the gateway (`usage_log` is not used here).
     """
-    from input.pipeline.token_journal import build_usage_entry
 
     t0 = time.perf_counter()
     media_type, b64 = image_to_base64(image_path)
@@ -176,7 +170,6 @@ def image_to_markdown(image_path: str, *, model: str = "claude-sonnet-4-6",
 
     if timings is not None:
         timings["vision_llm_ms"] = int((time.perf_counter() - t_encode) * 1000)
-    # usage auto-journaled by the gateway (operation="image_to_markdown").
     content = next((b.text for b in response.content if b.type == "text"), "")
     return content.strip()
 

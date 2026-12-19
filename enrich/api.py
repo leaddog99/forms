@@ -477,7 +477,6 @@ def run_enrichment_blocks(
     from extract.enrich_recipe import (
         ENRICHMENT_BLOCKS, _build_user_prompt, _run_block,
     )
-    from input.pipeline.token_journal import build_usage_entry
 
     timings: dict = {}
     usage: list = []
@@ -500,7 +499,9 @@ def run_enrichment_blocks(
     results: dict = {}
     with ThreadPoolExecutor(max_workers=len(selected),
                             thread_name_prefix="enrich-api") as pool:
-        futs = {pool.submit(_run_block, b, user_prompt, model): b for b in selected}
+        block_usage = {b.name: [] for b in selected}
+        futs = {pool.submit(_run_block, b, user_prompt, model, block_usage[b.name]): b
+                for b in selected}
         for fut, b in futs.items():
             try:
                 results[b.name] = (fut.result(), None)
@@ -509,14 +510,13 @@ def run_enrichment_blocks(
 
     for b in selected:  # registry order -> deterministic merge + usage order
         res, err = results.get(b.name, (None, None))
+        usage.extend(block_usage.get(b.name) or [])
         if err is not None:
             print(f"[enrich] block {b.name!r} failed ({err}); leaving defaults")
             timings[f"enrich_{b.name}_ms"] = 0
             continue
         response, parsed, elapsed_ms = res
         timings[f"enrich_{b.name}_ms"] = elapsed_ms
-        if response is not None:
-            usage.append(build_usage_entry(b.operation, model, response))
         if isinstance(parsed, dict):
             recipe[b.name] = {**(recipe.get(b.name) or {}), **parsed}
 

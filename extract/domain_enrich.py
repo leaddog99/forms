@@ -23,12 +23,9 @@ from __future__ import annotations
 import hashlib
 from typing import Optional
 
-import anthropic
-
 from input.pipeline.url_utils import root_domain
 
-import llm  # central LLM gateway — auto-journals usage to bcc_token_journal
-_anthropic_client = anthropic.Anthropic()
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 _MODEL = "claude-haiku-4-5"
 _MAX_TOKENS = 500

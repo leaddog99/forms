@@ -27,11 +27,7 @@ from __future__ import annotations
 import hashlib
 from typing import Optional
 
-import anthropic
-
-
-import llm  # central LLM gateway — auto-journals usage to bcc_token_journal
-_anthropic_client = anthropic.Anthropic()  # reads ANTHROPIC_API_KEY from env
+import llm  # the model gateway: calls go through llmkit and are journalled
 
 
 # The prompt deliberately doesn't ask for cuisine, technique, or

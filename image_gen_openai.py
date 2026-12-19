@@ -1,29 +1,15 @@
-"""gpt-image-1 dish-image generation.
+"""Dish-image generation, for recipes with no source picture of their own
+(typed-in recipes, claimed-and-edited, cookbook export).
 
-The lone OpenAI-API-using module in the codebase post-Anthropic-migration —
-Anthropic doesn't offer image generation, and we need a way to produce
-dish photography for recipes that don't have a source image (typed-in
-recipes, claimed-and-edited, cookbook export). Restored from git history
-(commit 143e016^, deleted 2026-05-15 during the canonical-extract
-cleanup, re-added 2026-05-26) and extended to read quality/size from
-bcc_config.json so cookbook-print jobs can request high quality without
-flipping the default.
+The call goes through the model gateway (`llm.images`, i.e. llmkit), which
+journals it: images, size, quality and the tokens the model reports. The
+model is a setting (Images -> "Image generation model", `image_model()`),
+read on every call.
 
-OpenAI deprecated dall-e-3 and replaced it with gpt-image-1; the
-quality vocabulary changed too (low/medium/high/auto, not standard/hd),
-and the API now returns base64-encoded bytes inline (no separate URL
-download step). The bcc_config.json keys still use the
-"standard"/"hd" names for caller stability — we map them to the
-gpt-image-1 quality values below.
-
-Cost reference (gpt-image-1, OpenAI 2026 pricing per 1024x1024):
-  low     ≈ $0.011
-  medium  ≈ $0.042   ("standard" default — matches the prior dall-e-3 standard)
-  high    ≈ $0.167   ("hd" for cookbook-print-ready output)
-
-Per-call overrides take precedence over the bcc_config.json defaults
-so callers (e.g. a future cookbook export job) can pin "hd" without
-flipping the global.
+Quality comes from bcc_config.json in its own words ("standard"/"hd"),
+mapped below to the Images API's low/medium/high/auto; a caller can pin one
+per call (a cookbook export asks for "hd"). The API returns the picture as
+base64 bytes inline.
 """
 from __future__ import annotations
 
@@ -40,12 +26,8 @@ if str(_ROOT) not in sys.path:
 
 import base64
 
-import openai
-
+import llm  # the model gateway: calls go through llmkit and are journalled
 from input.pipeline.config import IMAGE_GEN_QUALITY, IMAGE_GEN_SIZE
-
-
-client = openai.OpenAI()
 
 
 # Max characters for a user-supplied image-gen tweak. A real tweak is a short
@@ -60,13 +42,16 @@ def moderate_text(text: str):
     already on OpenAI, so this is one cheap extra call to the same vendor.
     Returns (flagged: bool, categories: list[str]). On any API error returns
     (False, []) — moderation is a gate we add, not a hard dependency; a moderation
-    outage shouldn't block legitimate generation (gpt-image-1 still moderates the
-    final prompt itself as a backstop)."""
+    outage shouldn't block legitimate generation (the image model still
+    moderates the final prompt itself as a backstop). The Moderation API is
+    free, so it is not journalled; it uses llmkit's shared client."""
     text = (text or "").strip()
     if not text:
         return False, []
     try:
-        resp = client.moderations.create(model="omni-moderation-latest", input=text)
+        import llmkit
+        resp = llmkit.openai_client().moderations.create(
+            model="omni-moderation-latest", input=text)
         result = resp.results[0]
         if not result.flagged:
             return False, []
@@ -80,8 +65,7 @@ def moderate_text(text: str):
         return False, []
 
 
-# Map our config's quality vocabulary (kept for caller stability across
-# OpenAI's model renamings) to gpt-image-1's quality vocabulary.
+# Our config's quality words -> the Images API's quality values.
 _QUALITY_MAP = {
     "standard": "medium",
     "hd":       "high",
@@ -91,11 +75,11 @@ _QUALITY_MAP = {
     "auto":     "auto",
 }
 
-# gpt-image-1 accepts a different size set than dall-e-3 did. Map the
-# legacy values forward and leave already-valid ones alone.
+# Sizes the Images API accepts; the two older wide/tall strings a caller
+# may still pass are mapped to the current landscape/portrait sizes.
 _SIZE_MAP = {
-    "1792x1024": "1536x1024",  # landscape: dall-e-3 -> gpt-image-1
-    "1024x1792": "1024x1536",  # portrait:  dall-e-3 -> gpt-image-1
+    "1792x1024": "1536x1024",
+    "1024x1792": "1024x1536",
     "1024x1024": "1024x1024",
     "1536x1024": "1536x1024",
     "1024x1536": "1024x1536",
@@ -103,7 +87,7 @@ _SIZE_MAP = {
 
 
 def _resolve_orientation(orientation: Optional[str]) -> str:
-    """Translate an orientation hint to a gpt-image-1 size string.
+    """Translate an orientation hint to an Images API size string.
 
     orientation values:
       'landscape'  → 1536×1024  (cookbook 3:2, our LANDSCAPE_TARGET)
@@ -113,7 +97,7 @@ def _resolve_orientation(orientation: Optional[str]) -> str:
         (square is intentionally excluded from random — cookbook design
         rarely uses squares; if a caller wants square they ask for it)
 
-    The returned size is gpt-image-1's NATIVE output dimensions. The
+    The returned size is the model's NATIVE output dimensions. The
     consumer crops down to our exact LANDSCAPE_TARGET (1500×1000) /
     PORTRAIT_TARGET (1000×1500) via image_pipeline.process_thumbnail,
     which makes the AI-generated images visually indistinguishable
@@ -138,19 +122,18 @@ def _generate_image(
     size: Optional[str] = None,
     orientation: Optional[str] = None,
 ) -> bytes:
-    """Call gpt-image-1, return raw image bytes.
+    """Generate one picture through the gateway; return the raw image bytes.
 
     quality defaults to bcc_config.json; callers can pin per-call.
 
     For sizing: `orientation` is the modern preferred input ('random'
     by default — coin flip landscape/portrait so the corpus has
     cookbook-style visual rhythm). The legacy `size` argument is still
-    honored for direct gpt-image-1 size strings, but should be phased
-    out — orientation expresses intent without leaking gpt-image-1's
-    pixel grid into callers.
+    honored for direct size strings, but should be phased out —
+    orientation expresses intent without leaking the model's pixel grid
+    into callers.
 
-    Returns base64-decoded bytes (gpt-image-1 ships them inline; no
-    separate URL fetch step like dall-e-3 needed)."""
+    Returns base64-decoded bytes (the API ships them inline)."""
     cfg_q = quality or IMAGE_GEN_QUALITY
     api_q = _QUALITY_MAP.get(cfg_q, "medium")
     # Orientation takes precedence over the legacy size arg. When both
@@ -164,8 +147,8 @@ def _generate_image(
         # config's IMAGE_GEN_SIZE — the goal is uniform-shaped output.
         api_s = _resolve_orientation("random")
     model = image_model()
-    response = client.images.generate(
-        model=model,
+    response = llm.images(
+        operation="image_generate", model=model,
         prompt=prompt,
         size=api_s,
         quality=api_q,
@@ -341,12 +324,12 @@ def _clean_ingredient(ing: str) -> str:
 def _build_dish_prompt(recipe, extra_prompt: str = "") -> str:
     """Build a flowing editorial-photography brief from whatever recipe
     fields we have. Restructured 2026-05-26 away from the "Description:
-    / Cuisine: / Category:" labeled-dump style — gpt-image-1 reads that
+    / Cuisine: / Category:" labeled-dump style — the image model reads that
     as a database row, not a photograph brief, and produces flat, fake-
     looking results. The new structure: one paragraph framing the
     subject + scene, one paragraph specifying the photographic
     technique, one closing anti-CGI clause. Strong instructions live
-    at the END because gpt-image-1 weights trailing tokens heavily.
+    at the END because the image model weights trailing tokens heavily.
 
     extra_prompt: optional user-supplied override. Appended at the very
     end with strong "IMPORTANT" framing so it dominates any conflicts
@@ -411,7 +394,7 @@ def _build_dish_prompt(recipe, extra_prompt: str = "") -> str:
 
     prompt = para1 + " " + para2
     if extra_prompt:
-        # gpt-image-1 weights trailing instructions heavily — putting
+        # The image model weights trailing instructions heavily — putting
         # the user override at the very end with an IMPORTANT prefix
         # gives it the strongest possible weight, overriding any
         # conflicting details from the auto-built sections.
