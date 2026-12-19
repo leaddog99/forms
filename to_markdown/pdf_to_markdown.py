@@ -122,23 +122,22 @@ def _render_pdf_pages_to_jpeg_b64(pdf_bytes: bytes, *,
     can't exceed Anthropic's 5MB-per-image cap. Text legibility at
     `_JPEG_QUALITY=85` is comfortable for OCR.
     """
+    from imagekit import derive
     out: list[str] = []
     pdf = pdfium.PdfDocument(pdf_bytes)
     try:
         n = min(len(pdf), max_pages)
         for i in range(n):
             page = pdf[i]
-            pil_image = page.render(scale=scale).to_pil()
-            if pil_image.mode != "RGB":
-                pil_image = pil_image.convert("RGB")
-            w, h = pil_image.size
-            long_edge = max(w, h)
-            if long_edge > _MAX_LONG_EDGE:
-                k = _MAX_LONG_EDGE / long_edge
-                pil_image = pil_image.resize((int(w * k), int(h * k)), pil_image.LANCZOS)
+            # pdfium draws the page; the shrink and encode go through imagekit
+            # (curator: anything a kit covers goes through the kit). The page
+            # is handed over as a fast lossless PNG so only one lossy encode
+            # happens, in derive.
             buf = io.BytesIO()
-            pil_image.save(buf, format="JPEG", quality=_JPEG_QUALITY, optimize=True)
-            raw = buf.getvalue()
+            page.render(scale=scale).to_pil().save(buf, format="PNG", compress_level=1)
+            raw = derive(buf.getvalue(), width=_MAX_LONG_EDGE, height=_MAX_LONG_EDGE,
+                         fit="contain", fmt="JPEG", quality=_JPEG_QUALITY,
+                         keep_alpha=False).data
             b64_size = _base64_size(len(raw))
             if b64_size > _ANTHROPIC_B64_CAP:
                 raise ValueError(
