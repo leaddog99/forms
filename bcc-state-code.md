@@ -28,6 +28,8 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 New expected errors go in EXPECTED_DB_ERRORS with their reason; new recurring processes go in EXPECTED_TASKS or scheduled_jobs.
 
+**Daily email + mailkit (e66ced5).** The report is emailed to alert_email every morning, good or bad; failures come with a block to paste into Claude Code (expected answer, evidence, where to look, how to verify). All BCC mail now goes through mailkit (mailer.py keeps the policy: streams, kill switch, from-addresses). Old vs new identical on 6 cases; a real send delivered. The server needs a restart to send through mailkit.
+
 ## Session log — 2026-12-19 — imagekit adoption finished; kits stay libraries
 
 - **No local image code left in BCC.** Moved onto imagekit:
