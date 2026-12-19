@@ -127,6 +127,34 @@ the limits have to make that cheap for us:
   Workers free plan can fail on large messages ("allocation error"); if that
   shows up, the Worker moves to Workers Paid ($5/month).
 
+## Passwords on an account made by mail
+
+**None.** A mailed-in account is created with no password (`password_hash` NULL)
+and `status = 'provisional'`. We never generate a password and never email one:
+a password in an email sits in a mailbox forever and is the first thing a leaked
+mailbox gives away.
+
+- **Claiming:** the reply's link is a signed, single-use, expiring token (the
+  `mint_purpose_token` used for email verification, purpose `claim`, bound to the
+  address). Clicking it proves the person controls the mailbox. It marks the
+  address verified, starts a signed-in session, and opens a "Choose a password"
+  page with the mailed-in recipes beside it. Setting the password ends
+  `provisional`.
+- **Skipping the password:** someone may click, look, and leave. They can come
+  back through any later reply link (each is a fresh token) or "email me a
+  sign-in link" on the login page (the same token, purpose `signin`, ~15 minutes).
+  Until a password is set, those links are the only way in.
+- **Never claimed:** deleted with its imports after 30 days, as above.
+
+**This must be built first: the header fallback.** Today `auth.py` lets an account
+with NO password be used by the `X-Self-User-Id` header alone, with no session
+(the 2026 rollout's way to avoid a flag day). All 7 accounts now have passwords,
+so no one relies on it. But every mailed-in account would start password-less,
+and user ids are sequential, so anyone could act as such an account by sending
+its number. The fallback must go before mail-in creates a single account: a
+provisional account is reached only through a signed session from a claim or
+sign-in link.
+
 ## Lessons from TripIt (researched 2026-12-19)
 
 TripIt's `plans@tripit.com` is the model for this door: forward a confirmation
