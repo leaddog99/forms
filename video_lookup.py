@@ -59,6 +59,24 @@ def vimeo_id(url: str) -> str | None:
     return m.group(1) if m else None
 
 
+# Facebook's own embedded-video player (2026-12-19). Public reels and videos
+# play in it with no app id; verified on facebook.com/reel/1734111737849392.
+# Only the URL shapes that name one video: /reel/<id>, /watch?v=<id> and
+# /<page>/videos/[<slug>/]<id>. Share links (/share/r/..., fb.watch) are
+# redirects we have not verified, so they stay plain links.
+_FB_VIDEO = re.compile(
+    r"^https?://(?:www\.|m\.|web\.)?facebook\.com/"
+    r"(?:reel/\d+|watch/?\?(?:[^#]*&)?v=\d+|[^/?#]+/videos/(?:[^/?#]+/)?\d+)", re.I)
+
+
+def facebook_embed(url: str) -> str | None:
+    """The Facebook player URL for a Facebook video/reel link, else None."""
+    u = (url or "").strip()
+    if not _FB_VIDEO.match(u):
+        return None
+    return "https://www.facebook.com/plugins/video.php?href=" + quote(u, safe="") + "&show_text=false"
+
+
 def _oembed(endpoint: str, url: str) -> dict:
     try:
         r = requests.get(f"{endpoint}?url={quote(url, safe='')}&format=json", timeout=_TIMEOUT,
@@ -80,7 +98,7 @@ def _obj(**kw) -> dict:
 
 def resolve_video(url: str) -> dict:
     """Return a VideoObject dict for `url`, plus `provider` ('youtube' | 'vimeo' |
-    'link') so the caller can tell an embeddable result from a plain link.
+    'facebook' | 'link') so the caller can tell an embeddable result from a plain link.
     Raises ValueError for a non-http(s) URL."""
     u = (url or "").strip()
     if not re.match(r"^https?://", u, re.I):
@@ -113,6 +131,14 @@ def resolve_video(url: str) -> dict:
             uploadDate=oe.get("upload_date"),
         )
         out["provider"] = "vimeo"
+        return out
+
+    fb = facebook_embed(u)
+    if fb:
+        # No anonymous oEmbed for Facebook (it needs an app token), so no title
+        # or thumbnail here; the form uses the recipe's picture as the poster.
+        out = _obj(contentUrl=u, embedUrl=fb)
+        out["provider"] = "facebook"
         return out
 
     out = _obj(contentUrl=u)

@@ -8018,17 +8018,35 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       return m ? m[1] : null;
     };
     const _vUrl = (v) => (v && (v.contentUrl || v.embedUrl) || '').trim();
+    // Facebook reels/videos play in Facebook's own embedded player (2026-12-19).
+    // Same URL shapes as video_lookup.facebook_embed; rows saved before carry
+    // only contentUrl, so the player is DERIVED here like the YouTube one.
+    const _fbVideo = (u) => /^https?:\/\/(?:www\.|m\.|web\.)?facebook\.com\/(?:reel\/\d+|watch\/?\?(?:[^#]*&)?v=\d+|[^\/?#]+\/videos\/(?:[^\/?#]+\/)?\d+)/i.test(String(u || '').trim());
     const _vEmbed = (v) => {
       if (!v) return '';
       if (v.embedUrl) return v.embedUrl;
       const id = _ytId(v.contentUrl);
-      return id ? `https://www.youtube-nocookie.com/embed/${id}` : '';
+      if (id) return `https://www.youtube-nocookie.com/embed/${id}`;
+      if (_fbVideo(v.contentUrl))
+        return 'https://www.facebook.com/plugins/video.php?href=' + encodeURIComponent(v.contentUrl.trim()) + '&show_text=false';
+      return '';
     };
-    const _vThumb = (v) => {
+    // The recipe's own first picture: for a grabbed reel that IS the reel's
+    // preview frame (copied from the post's link preview), so it stands in as
+    // the poster when the provider gives no thumbnail.
+    const _recipeImage = (r) => {
+      const im = r && r.image;
+      const first = Array.isArray(im) ? im[0] : im;
+      return (typeof first === 'string' ? first : (first && first.url) || '').trim();
+    };
+    const _vThumb = (v, r) => {
       if (!v) return '';
       if (v.thumbnailUrl) return v.thumbnailUrl;
       const id = _ytId(v.contentUrl || v.embedUrl);
-      return id ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg` : '';
+      if (id) return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+      if (_fbVideo(v.contentUrl) || /facebook\.com\/plugins\/video/i.test(v.embedUrl || ''))
+        return _recipeImage(r) || _recipeImage(lastExtractedRecipe);
+      return '';
     };
     function _normVideo(v) {
       if (!v) return null;
@@ -8063,7 +8081,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         href = ((r && r._source && r._source.originalUrl) || (lastExtractedRecipe && lastExtractedRecipe._source && lastExtractedRecipe._source.originalUrl) || '').trim() || href;
       }
       const embed = _vEmbed(v);
-      const thumb = _vThumb(v);
+      const thumb = _vThumb(v, r);
       const E = (x) => String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
       const playBtn = '<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none">'
         + '<span style="width:54px;height:54px;border-radius:50%;background:rgba(0,0,0,0.55);display:flex;align-items:center;justify-content:center">'
@@ -8076,7 +8094,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         // Click-to-play: the thumbnail first (cheap, no third-party frame until
         // asked), the player on tap. autoplay=1 so the tap IS the play.
         box.style.display = '';
-        box.innerHTML = `<a href="${E(href)}" target="_blank" rel="noopener" title="Play" style="position:absolute;inset:0;display:block;text-decoration:none">`
+        box.innerHTML = `<a href="${E(href)}" target="_blank" rel="noopener" title="Play" style="position:absolute;inset:0;display:block;text-decoration:none;background:#1d1a17">`
           + (thumb ? `<img src="${E(thumb)}" alt="${E(v.name || 'Video')}" style="width:100%;height:100%;object-fit:cover;display:block">` : '')
           + playBtn + '</a>';
         const a = box.firstElementChild;
@@ -8117,6 +8135,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         if ((input.value || '').trim() !== u) return;   // the field moved on while we looked
         setVideo(v);
         if (v.provider === 'link') renderVideoPreview('Saved as a link — no preview for this site.');
+        else if (v.provider === 'facebook') renderVideoPreview('', lastExtractedRecipe);
       } catch (e) {
         if ((input.value || '').trim() !== u) return;
         currentVideo = /^https?:\/\//i.test(u) ? { '@type': 'VideoObject', contentUrl: u } : null;
