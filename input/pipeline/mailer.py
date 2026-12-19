@@ -43,10 +43,14 @@ curator's to edit in the admin UI (memory/project_portable_package).
 """
 from __future__ import annotations
 
+import json
 import os
+from datetime import datetime
+from pathlib import Path
 from typing import Optional
 
 import mailkit
+
 
 try:                                          # optional: the DB may not be up yet
     from input.pipeline.system_config import get_setting
@@ -78,6 +82,29 @@ def _from_address(stream: str) -> str:
     return str(get_setting(key, "") or "").strip()
 
 
+# One line per send, sent or not (mailkit's journal record + the stream), read by
+# health_check.py every morning: a sign-in email that fails must not stay silent.
+MAIL_LOG_DIR = Path(__file__).resolve().parents[2] / "logs" / "mail"
+
+
+def _journal(stream: str):
+    def write(record: dict) -> None:
+        MAIL_LOG_DIR.mkdir(parents=True, exist_ok=True)
+        with open(MAIL_LOG_DIR / f"{datetime.now():%Y-%m-%d}.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({**record, "stream": stream}) + "\n")
+    return write
+
+
+def settings_for(stream: str = TRANSACTIONAL) -> "mailkit.SmtpSettings":
+    """This stream's mailkit settings (for a send, or a sign-in probe)."""
+    user, password = _creds(stream)
+    raw = os.environ.get("SMTP_PORT", "465").strip() or "465"
+    return mailkit.SmtpSettings(
+        host=os.environ.get("SMTP_HOST", "").strip(), port=int(raw) if raw.isdigit() else 0,
+        user=user, password=password, sender=_from_address(stream),
+        sender_name=str(get_setting("mail_from_name", "") or "").strip())
+
+
 def is_configured(stream: str = TRANSACTIONAL) -> bool:
     """True when this stream could actually send. Cheap enough to gate a UI on."""
     user, password = _creds(stream)
@@ -101,8 +128,8 @@ def send_mail(
     unsubscribe_url: Optional[str] = None,
     timeout: int = 30,
 ) -> dict:
-    """Send one message. Returns {ok, error, message_id, stream} — never raises
-    for a delivery failure.
+    """Send one message. Returns {ok, error, kind, message_id, stream} — never
+    raises (kind: mailkit's, or "disabled" when mail is switched off).
 
     `unsubscribe_url` is REQUIRED for bulk in practice: Gmail and Yahoo demand
     one-click unsubscribe from bulk senders, and mail without it gets filtered
@@ -110,37 +137,21 @@ def send_mail(
     unsubscribe link on a password reset is how someone opts out of being able
     to log in.
     """
-    result = {"ok": False, "error": None, "message_id": None, "stream": stream}
+    result = {"ok": False, "error": None, "kind": None, "message_id": None, "stream": stream}
 
     if not get_setting("mail_enabled", True):
-        result["error"] = "Mail is disabled in system settings (mail_enabled)."
-        return result
-    if not valid_address(to):
-        result["error"] = f"Not a valid address: {to!r}"
+        result.update(kind="disabled", error="Mail is disabled in system settings (mail_enabled).")
+        _journal(stream)({"to": to, "subject": str(subject)[:200], **result})
         return result
 
-    user, password = _creds(stream)
-    host = os.environ.get("SMTP_HOST", "").strip()
-    port = int(os.environ.get("SMTP_PORT", "465") or 465)
-    sender = _from_address(stream)
-    if not (host and user and password):
-        result["error"] = f"SMTP credentials missing for the {stream} stream (.env)."
-        return result
-    if not valid_address(sender):
-        key = "mail_from_bulk" if stream == BULK else "mail_from_transactional"
-        result["error"] = f"No valid from-address configured ({key})."
-        return result
-
-    settings = mailkit.SmtpSettings(
-        host=host, port=port, user=user, password=password, sender=sender,
-        sender_name=str(get_setting("mail_from_name", "") or "").strip())
-    sent = mailkit.send(settings, to, subject, body, html=html, reply_to=reply_to,
+    sent = mailkit.send(settings_for(stream), to, subject, body, html=html, reply_to=reply_to,
                         # Bulk only: an unsubscribe link on a password reset is how
                         # someone opts out of being able to sign in.
                         unsubscribe_url=unsubscribe_url if stream == BULK else None,
-                        timeout=timeout)
+                        timeout=timeout, journal=_journal(stream))
     if not sent["ok"]:
-        result["error"] = f"{sent['error']} ({stream} stream)"
+        result.update(kind=sent["kind"], error=f"{sent['error']} ({stream} stream)")
+        print(f"[MAIL] FAILED {stream} -> {to} ({subject!r}): {sent['kind']}: {sent['error']}")
         return result
 
     result["ok"] = True

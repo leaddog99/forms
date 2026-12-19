@@ -170,7 +170,13 @@ def alert_curator(subject: str, body: str, html: str | None = None) -> None:
         if not mailer.is_configured():
             print("!! (mailer not configured — banner only)")
             return
-        mailer.send_mail(to, f"[BCC alert] {subject}", body, html=html)
-        print(f"!! alert emailed to {to}")
+        sent = mailer.send_mail(to, f"[BCC alert] {subject}", body, html=html)
+        if sent.get("ok"):
+            print(f"!! alert emailed to {to}")
+        else:
+            # The email was the alert; when it cannot go, the admin pages carry it.
+            print(f"!! alert email FAILED ({sent.get('kind')}: {sent.get('error')}) — banner stands")
+            raise_alert("mail", f"An alert email could not be sent ({sent.get('kind')}): "
+                                f"{sent.get('error')}", f"Subject: {subject}\n\n{body}")
     except Exception as e:  # noqa: BLE001 — alerting must never break the run
         print(f"!! alert email failed ({type(e).__name__}: {e}) — banner stands")

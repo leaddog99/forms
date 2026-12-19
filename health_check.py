@@ -22,7 +22,10 @@ expects; anything else is a failure, by name.
                 lines that mean a broken database path
   6. features   search returns a known recipe; dish, recipe and product similarity
                 return the item itself first at distance ~0
-  7. jobs       no job failed in the last 24 hours on a database error
+  7. mail       the mail server takes our sign-in for each stream (mailkit.probe, sends
+                nothing); no email in 24h failed for a reason that would fail them all
+                (logs/mail/, every send recorded through mailkit's journal)
+  8. jobs       no job failed in the last 24 hours on a database error
 
 G. what should have run, and did:
   tasks         the Windows scheduled tasks ran within their period, result 0
@@ -351,6 +354,62 @@ def check_features(r, conn) -> None:
                      look_at=["input/pipeline/vector_store.py"])
 
 
+MAIL_LOGS = HERE / "logs" / "mail"
+# mailkit's kinds that mean OUR side is broken (every message would fail alike);
+# "address" and "refused" are usually one person's typo or mailbox.
+MAIL_BROKEN = {"config", "connect", "tls", "timeout", "auth", "message", "other"}
+
+
+def check_mail(r) -> None:
+    """Can mail go, and did it? A sign-in email that fails must not stay silent."""
+    import mailkit
+    from input.pipeline import mailer
+    for stream in (mailer.TRANSACTIONAL, mailer.BULK):
+        settings = mailer.settings_for(stream)
+        if stream == mailer.BULK and not (settings.user and settings.password):
+            r.note("bulk mail has no credentials yet; nothing to test")
+            continue
+        p = mailkit.probe(settings)
+        if p["ok"]:
+            r.ok(f"the mail server accepts our {stream} sign-in ({p['elapsed_ms']} ms; nothing sent)")
+        else:
+            _problem(r, f"the mail server refused the {stream} stream: {p['kind']}: {p['error']}",
+                     expected=f"mailkit.probe signs in for the {stream} stream",
+                     evidence=[f"kind {p['kind']}: {p['error']}", f"host {settings.host}:{settings.port}"],
+                     look_at=[".env SMTP_HOST / SMTP_PORT / SMTP_TX_* / SMTP_BULK_*",
+                              "system_config mail_from_* (Mail settings)", "the mail provider's dashboard"])
+    since = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=24)
+    sent, failed = 0, []
+    for f in sorted(glob.glob(str(MAIL_LOGS / "*.jsonl")))[-2:]:
+        for line in open(f, encoding="utf-8", errors="replace"):
+            try:
+                e = json.loads(line)
+                at = dt.datetime.fromisoformat(e["at"])
+            except (ValueError, KeyError):
+                continue
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=dt.timezone.utc)
+            if at < since:
+                continue
+            if e.get("ok"):
+                sent += 1
+            else:
+                failed.append(e)
+    by_kind = Counter(e.get("kind") or "other" for e in failed)
+    for kind, n in by_kind.most_common():
+        ex = next(e for e in failed if (e.get("kind") or "other") == kind)
+        if kind in MAIL_BROKEN or n >= 5:
+            _problem(r, f"{n} email(s) failed in 24h: {kind}: {ex.get('error')}",
+                     expected="every email goes (a broken kind fails every message alike)",
+                     evidence=[f"first: {ex.get('at')} {ex.get('stream')} to {ex.get('to')} "
+                               f"subject {ex.get('subject')!r}", f"full records: logs/mail/{ex['at'][:10]}.jsonl"],
+                     look_at=["input/pipeline/mailer.py", "../mailkit (send)", ".env SMTP_*"])
+        else:
+            r.note(f"{n} email(s) not delivered in 24h ({kind}): e.g. to {ex.get('to')}: {ex.get('error')}")
+    if not any(k in MAIL_BROKEN for k in by_kind) and all(n < 5 for n in by_kind.values()):
+        r.ok(f"mail in the last 24h: {sent} sent, {len(failed)} not delivered")
+
+
 def check_jobs(r, conn) -> None:
     rows = conn.execute(
         "SELECT id, type, error_detail, log_filename FROM jobs WHERE status = 'error' "
@@ -576,6 +635,7 @@ def run(r) -> None:
                      ("db errors", lambda: check_db_errors(r)),
                      ("logs", lambda: check_logs(r)),
                      ("features", lambda: check_features(r, conn)),
+                     ("mail", lambda: check_mail(r)),
                      ("jobs", lambda: check_jobs(r, conn))):
         try:
             fn()
