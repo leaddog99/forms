@@ -980,6 +980,108 @@
       });
   }
 
+
+  // === Editor state that survives a reload (2026-12-19) =======================
+  // Chrome's Memory Saver discards a background tab and reloads it when you come
+  // back, and beforeunload never fires for a discard. The curator lost a domain
+  // this way: open the SEMrush link in another tab, adjust the query there,
+  // return, and the editor was blank — the open record and every unsaved edit
+  // lived only in page memory. So: the open record goes in the address bar and
+  // this tab's sessionStorage (which a discarded tab keeps), and while the Save
+  // button is lit, every field with an id is copied there too and put back after
+  // the reload. Saving or discarding (Save button dark again) drops the draft.
+  //
+  //   const keeper = LibraryShell.keepEditorState({ page: 'domains', param: 'domain',
+  //                    getSelected: () => selected, isDirty });
+  //   selected = keeper.initial();          // before the first load
+  //   loadAll().then(() => keeper.restore());
+  //
+  // Fields a page builds from JS state without ids are not covered.
+  function keepEditorState(opts) {
+    const KEY = 'bcc:editor:' + opts.page;
+    const PARAM = opts.param || 'sel';
+    const rootEl = () => document.querySelector(opts.root || '#page');
+    let ready = false, lastSel;
+
+    function readDraft() {
+      try { return JSON.parse(sessionStorage.getItem(KEY + ':draft') || 'null'); } catch (e) { return null; }
+    }
+    function persistSel() {
+      const sel = opts.getSelected();
+      if (sel === lastSel) return;
+      lastSel = sel;
+      try {
+        const u = new URL(window.location.href);
+        if (sel && sel !== '__new__') u.searchParams.set(PARAM, sel); else u.searchParams.delete(PARAM);
+        history.replaceState(history.state, '', u);
+        sessionStorage.setItem(KEY + ':sel', sel == null ? '' : String(sel));
+      } catch (e) { /* private mode */ }
+    }
+    function snapshot() {
+      const vals = {}, r = rootEl();
+      if (!r) return vals;
+      r.querySelectorAll('input[id],select[id],textarea[id]').forEach(function (el) {
+        if (el.type === 'file' || el.type === 'password' || el.type === 'button') return;
+        vals[el.id] = (el.type === 'checkbox' || el.type === 'radio') ? { c: el.checked } : { v: el.value };
+      });
+      return vals;
+    }
+    function saveDraft() {
+      if (!ready) return;
+      try {
+        if (!opts.isDirty()) { sessionStorage.removeItem(KEY + ':draft'); return; }
+        sessionStorage.setItem(KEY + ':draft', JSON.stringify(
+          { sel: opts.getSelected(), at: Date.now(), vals: snapshot() }));
+      } catch (e) { /* storage full / private mode */ }
+    }
+    function onEdit(e) { const r = rootEl(); if (r && r.contains(e.target)) setTimeout(saveDraft, 0); }
+    document.addEventListener('input', onEdit, true);
+    document.addEventListener('change', onEdit, true);
+    window.addEventListener('pagehide', saveDraft);
+    setInterval(function () { persistSel(); if (ready && !opts.isDirty()) saveDraft(); }, 500);
+
+    function apply(vals) {
+      let n = 0;
+      Object.keys(vals || {}).forEach(function (id) {
+        const el = document.getElementById(id), want = vals[id];
+        if (!el || !rootEl() || !rootEl().contains(el)) return;
+        if ('c' in want) { if (el.checked === want.c) return; el.checked = want.c; }
+        else { if (el.value === want.v) return; el.value = want.v; }
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        n++;
+      });
+      return n;
+    }
+    return {
+      // The record to open first: the address bar, else this tab's last one.
+      initial: function () {
+        try {
+          const fromUrl = new URL(window.location.href).searchParams.get(PARAM);
+          if (fromUrl) return fromUrl;
+          const d = readDraft();
+          if (d && d.sel) return d.sel;
+          return sessionStorage.getItem(KEY + ':sel') || null;
+        } catch (e) { return null; }
+      },
+      // After the page has loaded and rendered the record: put an unsaved draft back.
+      restore: function () {
+        const d = readDraft();
+        if (!d || d.sel !== opts.getSelected()) { ready = true; return; }
+        let n = apply(d.vals);
+        // Some blocks render a beat later (loaded lists, async panels): one more pass.
+        setTimeout(function () {
+          n += apply(d.vals);
+          ready = true;
+          if (n) flash('Restored your unsaved changes from before the page reloaded — Save to keep them.');
+          saveDraft();
+        }, 1200);
+      },
+      // Call when the user chose to discard (the Save button may stay lit briefly).
+      discard: function () { try { sessionStorage.removeItem(KEY + ':draft'); } catch (e) { /* */ } },
+    };
+  }
+
   const BRAND = 'Best Cooks Club';   // synchronous fallback; /branding is source of truth
 
   function init(opts) {
@@ -2148,6 +2250,7 @@
     fetchRole,
     refreshIdentity,
     initEditorNav,
+    keepEditorState,
     initIdentityBadge,
     hostOf,
     openSidebar,

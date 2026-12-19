@@ -90,7 +90,7 @@
     <main class="ed-content"><div class="ed-page" id="page"></div></main>
   </div>
 
-  <script src="/forms/library-shell.js?v=20261129b"></script>
+  <script src="/forms/library-shell.js?v=20261219a"></script>
   <script>
     const $ = (s) => document.querySelector(s);
 
@@ -220,6 +220,10 @@
     // a prompt fires only on the two paths that actually destroy work — switching
     // records and leaving the page. Nothing interrupts you for merely typing.
     function isDirty(){
+      // The "Add a domain" form has no Save button: anything typed there is unsaved.
+      if (selected === '__new__')
+        return ['newDomain', 'newName', 'newCountry', 'newCuisine', 'newEthnicity']
+          .some(id => (document.getElementById(id)?.value || '').trim());
       const b = document.getElementById('saveBtn');
       return !!(b && !b.disabled);
     }
@@ -227,9 +231,11 @@
     // to abort. No prompt when nothing is dirty, so the common path stays silent.
     function confirmDiscard(action){
       if (!isDirty()) return true;
-      return window.confirm(
+      const ok = window.confirm(
         `You have unsaved changes on this domain.\n\n${action}\n\n`
         + 'OK = discard them.  Cancel = stay and Save first.');
+      if (ok && typeof keeper !== 'undefined') keeper.discard();
+      return ok;
     }
     // THE SAVE BUTTON IS THE INDICATOR. An earlier pass added a fixed purple
     // "Unsaved changes" banner, and it was wrong twice over: it appeared on every
@@ -1931,7 +1937,10 @@
       const list = await r.json();
       domains = {};
       for (const d of list) domains[d.domain] = d;
-      if (!selected){ const first = sortedRows()[0]; if (first) selected = first.domain; }
+      // A remembered record that no longer exists (deleted elsewhere) falls back too.
+      if (!selected || (selected !== '__new__' && !domains[selected])){
+        const first = sortedRows()[0]; selected = first ? first.domain : null;
+      }
       renderList();
       renderDetail();
     }
@@ -2118,7 +2127,12 @@
       renderList();
     });
 
-    loadDomains();
+    // Survive a reload (Chrome discards background tabs): reopen the same domain
+    // and put back unsaved edits. See LibraryShell.keepEditorState.
+    var keeper = LibraryShell.keepEditorState({
+      page: 'domains', param: 'domain', getSelected: () => selected, isDirty });
+    selected = keeper.initial();
+    loadDomains().then(() => keeper.restore());
     loadRankStatus();
   </script>
 </body>

@@ -367,7 +367,7 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
 <link rel="stylesheet" href="/forms/book.css?v={asset_v("book.css")}">{panes_css}
 <link rel="stylesheet" href="/forms/library-shell.css?v=20261202a">
 <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
-<script src="/forms/library-shell.js?v=20261202b" defer></script>
+<script src="/forms/library-shell.js?v=20261219a" defer></script>
 <script src="/forms/book.js?v={asset_v("book.js")}" defer></script>
 <script type="application/ld+json">{_json_for_script(item_list)}</script>
 </head>
