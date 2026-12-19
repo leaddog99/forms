@@ -9,6 +9,77 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-19 (evening) — controlled beta locked down; break-in test and fixes; network clean-up; two-factor live
+
+**Controlled beta (93b40cf, 0905ed6, bb8a6d4).** No account by header alone. Member data is owner-checked. The admin host is staff-only. Image fetches are safe. Every host is members-only and signup is closed (system_config `signup_open`), with a 7-day admin unlock. DECIDED (user): the curated data is a licensable asset, so it is never served openly during the beta. Editors survive a reload (41034bd).
+
+**Two-factor for admin unlock (64bec51, a553617, c1d9370; authkit 38e0ea5, e793224).** Unlock needs the curator password, a signed-in staff account and a code from that person's authenticator app (authkit.totp); recovery codes are shown once and stored hashed. Setup shows a QR code drawn on our server (authkit.totp.qr_svg, segno; the secret never goes to a QR service), with the typed key as a fallback. Setup now RESUMES an unconfirmed secret: replacing it on every open broke the owner's first attempt (two phone entries, neither accepted). Verified live: the owner (user 5, the only staff account) enrolled at 18:22 and the first unlock with a code was at 18:29. DECIDED (user): the shared curator password stays; every admin account is the owner.
+
+**Hosts (99ef2af).** Only bestcooksclub.com (members) and recipes.tbotb.com (admin) are served, plus loopback. www redirects to the apex. bestcooks.club and bailey.tbotb.com get a 404 "not in use" (re-enabling is one edit in host_gate._DEFAULT_SERVED_HOSTS). backup_check now points at recipes.tbotb.com.
+
+**Break-in test.** About 60 internet probes (.git, .env, source, docs, traversal, wp/phpmyadmin): all 401 except healthz. In-process as a member:
+- Token forgery and role spoofing: all refused.
+- Self-promotion to admin: refused.
+- SQL injection: 12 probes, none got through.
+- Path traversal: refused.
+
+Found and fixed (5b83a0d):
+- One member could pull all 22,785 curated recipes (318 MB) in one request. Now non-staff get 100 rows per request and 3,000 rows per day (`member_page_cap`, `member_daily_curated_rows`).
+- CORS echoed any origin with credentials. Now `allow_credentials=False`.
+- No security headers. Now HSTS, X-Frame-Options, nosniff and Referrer-Policy.
+
+Logs June 25 to December 19 show no bulk pull from outside the office. Google has nothing indexed: the noindex header and robots `Disallow: /` kept it out.
+
+**Anti-scraping.**
+- Slowdown (cc4e8e0): past 60 data requests a minute, each extra request waits 250 ms longer, up to 8 s; staff and images are exempt (`slowdown_*` settings). Verified live.
+- The daily reading budget is now the `usage_daily` table (e53feb9) and survives restarts.
+- Cloudflare (bestcooksclub.com and bestcooks.club): AI training and agent crawlers blocked, managed robots.txt, and a rate-limit rule of 30 requests per 10 s on /recipes, /dishes and /book. The office addresses are on the IP Allow list, which skips every Cloudflare rule, so the rate limit has to be tested from a phone on cellular.
+
+**Sign-in limits (e53feb9; authkit 69ae734).** The old single per-address counter (8 failures locked the whole office out) is replaced by authkit.SigninThrottle:
+- Per account: 5 free tries, then waits of 1, 2, 4, 8 and 15 minutes. Failures are forgotten after an hour, and a success clears them. Admin unlock and two-factor have their own keys (`unlock:N`, `2fa:N`), so signing in again does not reset guesses at the curator password.
+- Per address: 30 failures in 15 minutes.
+- Every attempt is logged to `auth_attempts` and the last hour is replayed at startup.
+- An unknown email answers exactly like a wrong password ("Incorrect email or password.", same scrypt cost); before, it said the account didn't exist.
+- Settings: `signin_free_tries`, `signin_backoff_base_s`, `signin_backoff_cap_s`, `signin_per_address`.
+
+Research basis: OWASP and NIST 800-63B say to slow down rather than hard-lock, and to keep an address ceiling against spraying.
+
+**Daily health check: heavy readers (8c59608).** Notes, never failures:
+- `usage_daily` past half the budget, and [QUOTA] refusals;
+- [SLOW] minutes and peak rate;
+- failed sign-ins by account and address, with outside addresses flagged;
+- one address trying 5 or more accounts;
+- throttle waits.
+
+**Network.**
+- Router: the alpha-server forwards (80 and 1433 to 192.168.1.220) were still live because "Apply" was never pressed on 11-29. Deleted and applied 12-19.
+- Router: DMZ off, no IPv6 pinholes, Static NAT empty. UPnP turned OFF (Verizon TV and phone use Verizon's own locked rules; if TV or phone breaks, re-tick it and Apply).
+- BAILEY (bailey_lockdown.bat, run elevated, verified):
+  - Removed shares CDRIVE (all of C:\, Everyone Full) and Users. Nothing mapped them.
+  - Stopped and disabled IIS (:80), the PEM console (:8080) and SQL Server Express.
+  - Kept SSH (MARLEY standby sync), RemotePC and Postgres (pg_hba is localhost only).
+- Extra static IPs (.155–.158) not assigned: BAILEY would need its firewall limited first.
+
+**DECIDED (user): GO-PUBLIC CHECKLIST** (in memory project_controlled_beta_lockdown.md), done when signup opens or the site goes public:
+- Cloudflare Pro on bestcooksclub.com ($25/mo or $240/yr; both zones are on Free now) plus Turnstile.
+- Encryption, in this order:
+  1. encrypt the nightly backups on ADAM;
+  2. BitLocker on BAILEY (TPM-only, no startup PIN, recovery key kept off the machine);
+  3. the same on MARLEY.
+- No in-database encryption.
+
+**Open:**
+- Count single-recipe opens and book pages toward the reading budget; per-user limits on cook view (/cook/*).
+- Content-Security-Policy.
+- HttpOnly cookie sessions (authkit.js); redact internal fields for members.
+- Postgres listen_addresses → localhost (needs a PG restart).
+- Alpha machine .220 is still on (LAN only).
+- Test the Cloudflare rate limit from a phone on cellular.
+- The 04:31 dish-refresh job log still holds the pre-fix journal errors (they age out of the 24-hour window).
+- My test scripts' db_errors for today were moved to scratch so they don't false-alarm.
+
+---
+
 ## Session log — 2026-12-19 (afternoon) — llmkit fully adopted; the token journal was being emptied; daily health check
 
 **Token journal emptied 12-05 to 12-19 (f03918a).** On Postgres, `ensure_bcc_token_journal_table` dropped the table whenever the id column's type was not "INTEGER" (Postgres says BIGINT), so every write began by dropping it. The write path caught its own error and printed one line; every backup check passed. All cost rows from 12-05 to 12-19 are lost. The 136,988 rows from 05-15 to 12-05 survive only in the frozen SQLite copy (~/bcc_sqlite_frozen_2026-12-05/recipes.db), due for deletion around 12-21. DECIDED 12-19 (user): not copied; the journal starts fresh from 12-19, since history with a two-week hole would mislead cost figures more than help. Fixed: create-if-missing only. Takes effect live at the next BCC restart.
