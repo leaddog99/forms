@@ -26,6 +26,12 @@ expects; anything else is a failure, by name.
                 nothing); no email in 24h failed for a reason that would fail them all
                 (logs/mail/, every send recorded through mailkit's journal)
   8. jobs       no job failed in the last 24 hours on a database error
+  9. readers    (notes, never a failure: a limit reached means the defence worked)
+                heavy readers - who used most of the daily curated-row budget
+                (usage_daily), who hit it ([QUOTA] refused), who was slowed
+                ([SLOW], one line per minute slowed) - and sign-in guessing:
+                failed sign-ins by account and address (auth_attempts) and how
+                often the limits made someone wait ([AUTH] throttled)
 
 G. what should have run, and did:
   tasks         the Windows scheduled tasks ran within their period, result 0
@@ -568,6 +574,94 @@ def check_scheduled_jobs(r, conn) -> None:
         r.ok(f"all {len(rows)} scheduled jobs ran on time and succeeded")
 
 
+_SLOW_LINE = re.compile(r"\[SLOW\] (u\d+|ip\S+) at (\d+) data requests/min")
+_QUOTA_REFUSED = re.compile(r"\[QUOTA\] user (-?\d+) refused")
+_THROTTLED = re.compile(r"\[AUTH\] throttled (\S+) from (\S+)")
+OFFICE_ADDRESSES = {"108.20.73.154", "108.20.73.155", "127.0.0.1", "::1"}
+
+
+def _who(conn, uid) -> str:
+    try:
+        row = conn.execute("SELECT name, email, role FROM users WHERE user_id = ?", (int(uid),)).fetchone()
+    except (TypeError, ValueError):
+        row = None
+    if not row:
+        return f"user {uid} (account since deleted - a test account?)"
+    return f"user {uid} {row[0] or ''} <{row[1] or '?'}>{'' if (row[2] or 'member') == 'member' else ' (' + row[2] + ')'}"
+
+
+def check_heavy_readers(r, conn) -> None:
+    """Who leaned on the reading limits and the sign-in limits in the last 24h.
+    Notes only. The limits themselves (save_recipe_api: _curated_allowance,
+    _slowdown, _attempt_gate) do the refusing; this makes it visible."""
+    from input.pipeline.system_config import get_setting
+    try:
+        budget = max(1, int(get_setting("member_daily_curated_rows", 3000)))
+    except Exception:  # noqa: BLE001
+        budget = 3000
+    since = dt.datetime.now() - dt.timedelta(hours=24)
+    slowed, peak, refused, throttled = Counter(), {}, Counter(), Counter()
+    for line in _recent_lines(SERVER_LOG, since):
+        if m := _SLOW_LINE.search(line):
+            slowed[m.group(1)] += 1
+            peak[m.group(1)] = max(peak.get(m.group(1), 0), int(m.group(2)))
+        elif m := _QUOTA_REFUSED.search(line):
+            refused[m.group(1)] += 1
+        elif m := _THROTTLED.search(line):
+            throttled[(m.group(1), m.group(2))] += 1
+
+    # --- reading -------------------------------------------------------------
+    days = (dt.date.today() - dt.timedelta(days=1)).isoformat(), dt.date.today().isoformat()
+    try:
+        heavy = conn.execute("SELECT user_id, day, curated_rows FROM usage_daily "
+                             "WHERE day IN (?, ?) AND curated_rows >= ? ORDER BY curated_rows DESC",
+                             (*days, budget // 2)).fetchall()
+    except Exception:  # noqa: BLE001  (table appears on first curated read)
+        heavy = []
+    for uid, day, rows in heavy[:10]:
+        r.note(f"heavy reader: {_who(conn, uid)} read {rows} curated rows on {day} "
+               f"({round(100 * rows / budget)}% of the {budget}-row daily budget)"
+               + (f"; refused {refused[str(uid)]}x" if refused.get(str(uid)) else ""))
+    for uid, n in refused.items():
+        if not any(str(h[0]) == uid for h in heavy):
+            r.note(f"heavy reader: {_who(conn, uid)} hit the daily budget and was refused {n}x")
+    for key, n in slowed.most_common(10):
+        who = _who(conn, key[1:]) if key.startswith("u") else f"address {key[2:]}"
+        r.note(f"slowed: {who} for ~{n} minute(s), peak {peak[key]} data requests/min")
+    if not heavy and not refused and not slowed:
+        r.ok(f"no heavy readers in 24h (nobody past half the {budget}-row daily budget, nobody slowed)")
+
+    # --- sign-in guessing -------------------------------------------------------
+    try:
+        rows = conn.execute(
+            "SELECT account, address, count(*) FROM auth_attempts "
+            "WHERE ok = 0 AND at >= ? GROUP BY account, address ORDER BY count(*) DESC",
+            (since.timestamp(),)).fetchall()
+    except Exception:  # noqa: BLE001  (table appears on the first sign-in)
+        rows = []
+    total = sum(n for _, _, n in rows)
+    by_addr = Counter()
+    for acct, addr, n in rows:
+        by_addr[addr] += n
+    for acct, addr, n in rows[:8]:
+        if n < 3:
+            continue
+        name = _who(conn, acct.split(":")[1]) if re.match(r"^(uid|unlock|2fa):\d+$", acct or "") else (acct or "(no account)")
+        kind = {"unlock": "admin unlock", "2fa": "two-factor"}.get((acct or "").split(":")[0], "sign-in")
+        r.note(f"failed {kind}: {name} x{n} from {addr}"
+               + ("" if addr in OFFICE_ADDRESSES else "  <- outside the office"))
+    for addr, n in by_addr.most_common(3):
+        accts = sum(1 for _, a, _ in rows if a == addr)
+        if accts >= 5:
+            r.note(f"one address tried {accts} accounts ({n} failures): {addr} - looks like password spraying")
+    for (acct, addr), n in throttled.most_common(5):
+        r.note(f"sign-in limit made {acct} from {addr} wait {n}x")
+    if total == 0:
+        r.ok("no failed sign-ins in 24h")
+    elif not any(n >= 3 for _, _, n in rows) and not throttled:
+        r.ok(f"{total} failed sign-in(s) in 24h, none repeated 3+ times")
+
+
 def check_service(r) -> None:
     import subprocess
     out = subprocess.run(["sc", "query", "BCC"], capture_output=True, text=True, timeout=30).stdout
@@ -648,7 +742,8 @@ def run(r) -> None:
                      ("logs", lambda: check_logs(r)),
                      ("features", lambda: check_features(r, conn)),
                      ("mail", lambda: check_mail(r)),
-                     ("jobs", lambda: check_jobs(r, conn))):
+                     ("jobs", lambda: check_jobs(r, conn)),
+                     ("readers", lambda: check_heavy_readers(r, conn))):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
