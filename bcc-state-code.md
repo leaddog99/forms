@@ -9,6 +9,20 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-19 — imagekit adoption finished; kits stay libraries
+
+- **No local image code left in BCC.** Moved onto imagekit:
+  - the screenshot pipeline's `crop_above_fold` (`derive(crop=)`) and its size/blank checks (`inspect` + the new **`imagekit.tone_spread`**, imagekit 398e71a; the thresholds stay in BCC);
+  - `dish_photo_crop` (sent picture and cut; identical box and pixels, upright and sideways);
+  - `image_to_markdown` (sideways phone photos are now sent upright);
+  - `gen_cookbook_imgs` (compiled, not run: it calls the paid generator);
+  - `pdf_to_markdown` page shrink/encode (pdfium still draws the page).
+
+  The PDF move also fixed a latent crash: `pil_image.LANCZOS` does not exist on current Pillow Image objects, so any page over 2000 px raised. Letter pages at scale 1.5 never reach the cap. Commits 3cb24a0, 2de7832.
+- **Checked:** old vs new on each path gave the same outputs (pixel diff 0.0 apart from the noted rounding/upright changes). imagekit tests 46/46. A grep finds no Pillow import, resize or encode left in BCC. imagekit's `docs/adopting-in-recipes.md` marks the migration done.
+- **Live:** BCC restarted 13:31 (imagekit screenshot checks; job #4374 3/3, picture checked in Chrome) and 13:36 (PDF change; clean start-up). The PDF and dish-crop paths have not yet run on the live server; they first run on a real PDF or photo add.
+- **Decision (curator):** the kits stay plain Python libraries; no MCP server.
+
 ## Session log — 2026-12-18 (afternoon) — screenshots: clean pictures, one browser, capture moved into linkkit
 
 **Bad pictures fixed.** Grey-box grids: the ad rule `[class*='ad-container']` deleted Dotdash Meredith's whole `<article class="... sc-ad-container">`. Now nothing holding the h1, `<main>` or `<article>` is removed. A first version also protected anything with >400 chars of text, which kept OneTrust/Didomi banners; that clause is gone. Legal Sea Foods' Klaviyo popup opens ~3 s after load: there is now a second sweep before the shot, and open `aria-modal` dialogs are removed. Two block-page phrases were added. `/screenshot/{id}` is now `no-cache` + ETag (was max-age 1 day, so fixed pictures did not show).
@@ -19,7 +33,7 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 **Kits (curator rule: anything a kit covers goes through the kit).** The blob shrink is now `imagekit.derive`. The capture itself moved to **linkkit** (d0a492f): `linkkit.screenshot.shoot / shoot_many / ShotSettings`, with the worker in `linkkit/_shot_worker.py`. It has 8 pixel-checking tests against a local server, each key rule checked to fail when broken. BCC's `scripts/_capture_screenshot_worker.py` is deleted. BCC keeps its settings, the unblocker rung and the blob store (9397035). linkkit is installed editable in the BCC venv (`pip install --no-deps --no-build-isolation -e ../linkkit`; with build isolation pip hits a RecursionError). trafilatura is not installed in BCC; only linkkit's card reader uses it. f2n's link-card tests pass (8/8), and its `take()` is unchanged.
 
-**Needs a BCC restart** to load the linkkit path. The running server's old code calls the deleted worker script, so live-extract screenshots fail until then.
+**Restarted 12-19 13:23; verified live.** Between the worker's deletion and the restart, 8 capture attempts failed ("worker not found") on 4 addresses. The 3 YouTube recipes (34468, 34433, 34452) were re-shot by server-run job #4373 (6/6). christinecushing.com never became a recipe. Note: `mode=stale` deliberately skips rows with NO screenshot; use `mode=missing` for those.
 
 ## Session log — 2026-12-18 — the any-401 sign-out fixed; Bar Test Dish deleted
 
