@@ -14,13 +14,11 @@ layouts) pass silent validation and ship wrong recipes, so the
 quality premium is worth it for the rarely-called vision path.
 """
 import base64
-import io
 import time
 from mimetypes import guess_type
 from typing import Optional
 
 import anthropic
-from PIL import Image
 
 
 import llm  # central LLM gateway — auto-journals usage to bcc_token_journal
@@ -87,25 +85,13 @@ def _downscale_to_jpeg(image_bytes: bytes) -> bytes:
     Anthropic's 5MB base64 cap. HEIC/PNG/etc. all collapse to JPEG —
     text OCR doesn't benefit from lossless and the cap is what matters.
     """
-    with Image.open(io.BytesIO(image_bytes)) as img:
-        # Flatten alpha onto white so JPEG (no alpha channel) doesn't
-        # blacken transparent backgrounds.
-        if img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info):
-            background = Image.new("RGB", img.size, (255, 255, 255))
-            background.paste(img.convert("RGBA"), mask=img.convert("RGBA").split()[-1])
-            img = background
-        elif img.mode != "RGB":
-            img = img.convert("RGB")
-
-        w, h = img.size
-        long_edge = max(w, h)
-        if long_edge > _MAX_LONG_EDGE:
-            scale = _MAX_LONG_EDGE / long_edge
-            img = img.resize((int(w * scale), int(h * scale)), Image.LANCZOS)
-
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=_DOWNSCALE_JPEG_QUALITY, optimize=True)
-        return buf.getvalue()
+    # Through imagekit (curator: anything a kit covers goes through the kit):
+    # `contain` inside a square caps the long edge and never upscales;
+    # keep_alpha=False flattens transparency onto white; the phone's rotation
+    # is applied first, so the model reads the page the right way up.
+    from imagekit import derive
+    return derive(image_bytes, width=_MAX_LONG_EDGE, height=_MAX_LONG_EDGE, fit="contain",
+                  fmt="JPEG", quality=_DOWNSCALE_JPEG_QUALITY, keep_alpha=False).data
 
 
 def image_to_base64(image_path: str) -> tuple[str, str]:

@@ -2,10 +2,9 @@
 prototype (forms/cookbook-cookview.html). Saves JPEGs under
 GENERATED_DIR/cookbook/ so the app serves them at /generated/cookbook/<name>.jpg.
 Throwaway helper — safe to delete."""
-import io
 import save_recipe_api as api
 from image_gen_openai import _generate_image
-from PIL import Image
+from imagekit import derive
 
 OUT = api.GENERATED_DIR / "cookbook"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -48,8 +47,8 @@ for name, prompt in JOBS:
         continue
     print(f"[gen] {name} …", flush=True)
     raw = _generate_image(prompt + STYLE, orientation="landscape", quality="medium")
-    img = Image.open(io.BytesIO(raw)).convert("RGB")
-    img.save(out, "JPEG", quality=85, optimize=True, progressive=True)
+    img = derive(raw, width=10_000, fmt="JPEG", quality=85, keep_alpha=False)   # full size
+    out.write_bytes(img.data)
     print(f"[gen] saved /generated/cookbook/{name}.jpg ({img.width}x{img.height})", flush=True)
 
 print("DONE", flush=True)

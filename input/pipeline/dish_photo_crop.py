@@ -16,7 +16,6 @@ if crops look wrong.
 from __future__ import annotations
 
 import base64
-import io
 import uuid
 from typing import Any, Callable, Optional
 
@@ -62,14 +61,16 @@ def find_and_crop(image_bytes: bytes, *, create: Optional[Callable[..., Any]] = 
     info = {method, model, found, complete, what, box?, reason?}. Never raises."""
     info: dict = {"method": METHOD_ID, "model": MODEL, "found": False, "complete": False, "what": ""}
     try:
-        from PIL import Image, ImageOps
-        full = ImageOps.exif_transpose(Image.open(io.BytesIO(image_bytes))).convert("RGB")
-        fw, fh = full.size
-        scale = min(1.0, _MAX_SIDE / float(max(fw, fh)))
-        sent = full if scale == 1.0 else full.resize((max(1, round(fw * scale)), max(1, round(fh * scale))))
-        sw, sh = sent.size
-        buf = io.BytesIO()
-        sent.save(buf, format="JPEG", quality=85)
+        # Pixels through imagekit (curator: anything a kit covers goes through
+        # the kit). The box comes back in the SENT picture's pixels; derive's
+        # source_width/height are the upright original's, which is what the
+        # crop below is measured in.
+        from imagekit import Crop, derive
+        sent = derive(image_bytes, width=_MAX_SIDE, height=_MAX_SIDE, fit="contain",
+                      fmt="JPEG", quality=85, keep_alpha=False)
+        fw, fh = sent.source_width, sent.source_height
+        sw, sh = sent.width, sent.height
+        scale = sw / float(fw)
         if create is None:
             import llm
             create = llm.create
@@ -77,7 +78,7 @@ def find_and_crop(image_bytes: bytes, *, create: Optional[Callable[..., Any]] = 
                       tools=[_TOOL], tool_choice={"type": "tool", "name": _TOOL["name"]},
                       messages=[{"role": "user", "content": [
                           {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
-                                                       "data": base64.b64encode(buf.getvalue()).decode()}},
+                                                       "data": base64.b64encode(sent.data).decode()}},
                           {"type": "text", "text": f"The image is {sw} pixels wide and {sh} pixels high."}]}])
         data = next((b.input for b in resp.content if getattr(b, "type", None) == "tool_use"), None)
         if not isinstance(data, dict):
@@ -100,9 +101,9 @@ def find_and_crop(image_bytes: bytes, *, create: Optional[Callable[..., Any]] = 
             info["reason"] = "the dish photograph is too small to use"
             return None, info
         info["box"] = list(box)
-        out = io.BytesIO()
-        full.crop(box).save(out, format="JPEG", quality=92)
-        return out.getvalue(), info
+        cut = derive(image_bytes, width=w, fmt="JPEG", quality=92, keep_alpha=False,
+                     crop=Crop(box[0], box[1], w, h))
+        return cut.data, info
     except Exception as e:  # noqa: BLE001 - a hero is optional; never fail the extract over it
         log(f"[DISH-CROP] skipped: {type(e).__name__}: {str(e)[:160]}")
         info["reason"] = f"could not be run ({type(e).__name__})"

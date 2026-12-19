@@ -322,16 +322,15 @@ def crop_above_fold(raw_bytes: bytes) -> Optional[bytes]:
     crop, never pad or upscale.
     """
     try:
-        import io as _io
-        from PIL import Image
-        im = Image.open(_io.BytesIO(raw_bytes)).convert("RGB")
-        want_h = max(1, round(im.width * (CAPTURE_HEIGHT / float(VIEWPORT_W))))
-        if im.height <= want_h:
+        # Through imagekit (curator: anything a kit covers goes through the kit).
+        # max_bytes: a full-length element capture is ours and can be large.
+        from imagekit import Crop, derive, inspect
+        probe = inspect(raw_bytes, max_bytes=max(len(raw_bytes) + 1, 25 * 1024 * 1024))
+        want_h = max(1, round(probe.width * (CAPTURE_HEIGHT / float(VIEWPORT_W))))
+        if probe.height <= want_h:
             return raw_bytes
-        im = im.crop((0, 0, im.width, want_h))
-        out = _io.BytesIO()
-        im.save(out, format="PNG", optimize=True)
-        return out.getvalue()
+        return derive(raw_bytes, width=probe.width, fmt="PNG", keep_alpha=False,
+                      crop=Crop(0, 0, probe.width, want_h)).data
     except Exception as e:
         print(f"[screenshot] above-fold crop failed ({e}); keeping the full capture")
         return raw_bytes
@@ -376,9 +375,10 @@ def _to_blob_jpeg(raw_bytes: bytes, *, max_w: int = 800, quality: int = 65) -> O
     screenshot, which is honest and re-capturable; storing a 65px smudge is a
     permanent wrong answer that looks like a rendering bug on every surface."""
     try:
-        import io as _io
-        from PIL import Image
-        im = Image.open(_io.BytesIO(raw_bytes)).convert("RGB")
+        # Measured and encoded through imagekit (curator: anything a kit
+        # covers goes through the kit); the thresholds stay here, they are ours.
+        from imagekit import derive, inspect, tone_spread
+        im = inspect(raw_bytes, max_bytes=max(len(raw_bytes) + 1, 25 * 1024 * 1024))
         if im.width < MIN_USABLE_W:
             print(f"[screenshot] REFUSED a {im.width}x{im.height} capture — under "
                   f"{MIN_USABLE_W}px wide it is not a page view. Nothing stored; the "
@@ -388,8 +388,7 @@ def _to_blob_jpeg(raw_bytes: bytes, *, max_w: int = 800, quality: int = 65) -> O
         # Right size, no content. Same principle as the width guard: no screenshot is
         # honest and re-capturable, a blank one is a permanent wrong answer that reads
         # as a rendering bug on every surface that shows it.
-        from PIL import ImageStat
-        _sd = ImageStat.Stat(im.convert("L")).stddev[0]
+        _sd = tone_spread(raw_bytes)
         if _sd < MIN_USABLE_STDDEV:
             print(f"[screenshot] REFUSED a {im.width}x{im.height} capture — it is BLANK "
                   f"(luminance stddev {_sd:.2f} < {MIN_USABLE_STDDEV}; a real page view "
@@ -401,10 +400,7 @@ def _to_blob_jpeg(raw_bytes: bytes, *, max_w: int = 800, quality: int = 65) -> O
             print(f"[screenshot] WARNING: {im.width}x{im.height} capture is nearly blank "
                   f"(luminance stddev {_sd:.2f}). Stored anyway — below "
                   f"{MIN_USABLE_STDDEV} it would be refused. Worth an eyeball.")
-        # The pixels go through imagekit, as every other image here does
-        # (2026-12-18; its adoption notes listed this resize as a leftover copy).
         # `contain` never upscales, so a capture narrower than max_w keeps its size.
-        from imagekit import derive
         return derive(raw_bytes, width=max_w, fmt="JPEG", quality=quality,
                       keep_alpha=False).data
     except Exception as e:
