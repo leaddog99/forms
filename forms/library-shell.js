@@ -530,6 +530,14 @@
   // revisiting if tokens ever get longer-lived.
   function clearMasterToken() {
     try { localStorage.removeItem('app:master_token'); } catch (e) { /* private mode */ }
+    _dropMasterCookie();
+  }
+
+  // Unlocking also sets an HttpOnly cookie (for log links and job streams on
+  // the admin host, which cannot send headers). Script cannot clear an
+  // HttpOnly cookie, so ask the server to.
+  function _dropMasterCookie() {
+    try { window.fetch('/auth/master', { method: 'DELETE', keepalive: true }); } catch (e) { /* offline */ }
   }
 
   function signOut() {
@@ -539,6 +547,7 @@
       localStorage.removeItem('app:master_token');
       localStorage.removeItem('app:session_token');
     } catch (e) { /* private mode */ }
+    _dropMasterCookie();
     // The front door, not the user editor. This used to send everyone to
     // /forms/users.html, which is an ADMIN page and 404s on the customer host —
     // so signing out of bestcooksclub.com landed on a not-found page. `/` is the

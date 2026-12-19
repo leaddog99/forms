@@ -1804,6 +1804,45 @@ async def _public_host_gate(request: Request, call_next):
     return await call_next(request)
 
 
+# The admin host: everything beyond the customer list is staff only (see
+# host_gate.staff_only for why). A page navigation (a log link, an EventSource
+# stream) cannot send the X- headers, so unlocking also sets an HttpOnly cookie
+# carrying the same master token. The cookie is honoured for GET/HEAD only:
+# a write must still send the header, so another site can never make a
+# logged-in browser change anything (SameSite=Strict as well).
+MASTER_COOKIE = "bcc_master"
+
+
+@app.middleware("http")
+async def _admin_host_staff_gate(request: Request, call_next):
+    if not _host_gate.staff_only(request.headers.get("host", ""),
+                                 request.url.path, request.method):
+        return await call_next(request)
+    if request.method in ("GET", "HEAD") and auth_lib.verify_master_token(
+            request.cookies.get(MASTER_COOKIE)):
+        return await call_next(request)
+    from starlette.concurrency import run_in_threadpool
+    try:
+        caller = await run_in_threadpool(_resolve_caller, request)
+    except Exception as e:                # fail closed, and say why in the log
+        print(f"[STAFFGATE] caller lookup failed: {type(e).__name__}: {e}")
+        caller = None
+    if caller is not None and auth_lib.is_staff(caller):
+        return await call_next(request)
+    ip = (request.client.host if request.client else "?") or "?"
+    print(f"[STAFFGATE] {'anonymous' if caller is None else 'user ' + str(caller.get('user_id'))} "
+          f"refused {request.method} {request.url.path} from {ip}")
+    status = 401 if caller is None else 403
+    msg = ("Staff only. Unlock admin to continue." if caller is None else
+           "Staff only. This account is not staff, or admin is locked — unlock admin to continue.")
+    if "text/html" in (request.headers.get("accept") or ""):
+        return HTMLResponse(_NOT_FOUND_HTML.replace("That page isn't here", "Staff only")
+                            .replace("The link may be wrong, or the page may live on a different part of the site.",
+                                     "Unlock admin on any admin page, then open this link again."),
+                            status_code=status)
+    return JSONResponse({"detail": msg}, status_code=status)
+
+
 _NOT_FOUND_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Not found</title><style>
@@ -2252,6 +2291,7 @@ def recipe_memberships_endpoint(recipe_id: str, user_id: int = PLACEHOLDER_USER_
 # rest of the list machinery is; only the decorator has to be up here.
 @app.get("/recipes/search")
 def search_recipes(
+    request: Request,
     user_id: int = PLACEHOLDER_USER_ID,
     q: str = "",
     cuisine: str = "",
@@ -2267,6 +2307,8 @@ def search_recipes(
     """Faceted recipe search: one page of rows PLUS the counts every dropdown
     needs, in a single round trip. See _recipes_search_impl for the why.
     `source` = web | video | social (the lane tab)."""
+    if user_id != 0:                      # a member's store is theirs to search
+        _require_owner(request, user_id)
     return _recipes_search_impl(
         user_id=user_id, q=q, cuisine=cuisine, ethnicity=ethnicity,
         chapter=chapter, domain=domain, source=source, sort=sort, limit=limit,
@@ -2421,7 +2463,7 @@ def _dish_cohort_ranked(conn, dish_name: str, want: int, exclude_recipe_id=None)
 
 
 @app.post("/recipes/similar-master")
-def similar_master_recipes(payload: dict = Body(...)):
+def similar_master_recipes(request: Request, payload: dict = Body(...)):
     """Recommender: given a recipe (the one on screen — may be unsaved), return
     the curated MASTER recipes most like it. Two tiers:
 
@@ -2436,6 +2478,7 @@ def similar_master_recipes(payload: dict = Body(...)):
     Body: {"recipe": {...}, "k": <optional int, default 8>}. Each result:
     recipe_id, name, dish, grade, rank_score, distance (null in dish mode),
     preview_image, bcc_url, source_url."""
+    _require_signed_in(request)   # a paid model call; no check before 2026-12-19
     recipe = (payload or {}).get("recipe") or {}
     want = max(1, min(int((payload or {}).get("k") or 8), 25))
     from input.pipeline.embeddings import (
@@ -2641,10 +2684,11 @@ def normalize_ingredient_preview(payload: dict = Body(...)):
 # endpoint uses. When the users layer lands, this is one of the places
 # that needs a real check ("can target_user_id see source?").
 @app.post("/recipes/{recipe_id}/claim")
-def claim_recipe(recipe_id: str, target_user_id: int = Form(...)):
+def claim_recipe(recipe_id: str, request: Request, target_user_id: int = Form(...)):
     if target_user_id == 0:
         raise HTTPException(status_code=403,
                             detail="Cannot claim into master collection")
+    _require_owner(request, target_user_id)   # copies INTO that account
     if target_user_id < 0:
         raise HTTPException(status_code=400, detail="target_user_id must be positive")
 
@@ -2769,6 +2813,7 @@ def claim_recipe(recipe_id: str, target_user_id: int = Form(...)):
 @app.post("/images/fetch")
 async def fetch_image_from_url(request: Request):
     """Body: {url: "https://..."}. Returns {url, bytes, source_url}."""
+    _require_signed_in(request)
     try:
         body = await request.json()
     except Exception:
@@ -2781,22 +2826,11 @@ async def fetch_image_from_url(request: Request):
     if not (source_url.startswith("http://") or source_url.startswith("https://")):
         raise HTTPException(status_code=400,
                             detail="URL must be http(s)://")
-    # SSRF-lite: reject obvious internal hostnames. This isn't a full
-    # network-level protection (real one would resolve DNS + check
-    # against RFC1918 ranges + IPv6 link-local) but kills the most
-    # common foot-shooting vectors.
-    from urllib.parse import urlparse
-    host = (urlparse(source_url).hostname or "").lower()
-    bad_hosts = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
-    bad_prefixes = ("192.168.", "10.", "172.16.", "172.17.", "172.18.",
-                    "172.19.", "172.20.", "172.21.", "172.22.", "172.23.",
-                    "172.24.", "172.25.", "172.26.", "172.27.", "172.28.",
-                    "172.29.", "172.30.", "172.31.", "169.254.", "fe80:")
-    if host in bad_hosts or any(host.startswith(p) for p in bad_prefixes):
-        raise HTTPException(status_code=400,
-                            detail="URL points at an internal/private host")
-
-    import requests as _rq
+    # THE SERVER FETCHES AN ADDRESS A PERSON TYPED, so it goes through linkkit's
+    # Fetcher: every address a name resolves to is checked, the connection is
+    # made to the checked address, and each redirect hop is checked again.
+    # Until 2026-12-19 this was a list of hostname prefixes checked once, which
+    # a redirect, a name resolving to 127.0.0.1, or a decimal IP walked past.
     MAX_BYTES = 50 * 1024 * 1024  # 50 MB
     # PREFER THE FULL-SIZE ORIGINAL. Publishers routinely advertise a resize
     # derivative as their canonical image — m.xiachufang.com puts
@@ -2812,31 +2846,46 @@ async def fetch_image_from_url(request: Request):
     except Exception:
         _full = None
 
-    def _open(u):
-        r = _rq.get(u, timeout=30, stream=True, headers={
-            "User-Agent": "BCC-image-coopt/1.0 (recipes.tbotb.com)",
-        })
-        r.raise_for_status()
-        return r
+    from linkkit.fetch import Fetcher, FetchRefused
 
-    try:
-        # stream=True so we can size-check before fully buffering
+    def _get(u):
+        f = Fetcher(deadline_s=30.0, read_timeout=30.0, wayback=False)
+        try:
+            got = f.get(u, cap=MAX_BYTES + 1, accept="image/*,*/*;q=0.5")
+        finally:
+            f.close()
+        if not (200 <= got.status < 300):
+            raise RuntimeError(f"HTTP {got.status}")
+        return got
+
+    def _fetch_both():
         if _full and _full != source_url:
             try:
-                resp = _open(_full)
-                _fetch_url = _full
+                got = _get(_full)
                 print(f"[IMAGES] full-size original used: {_full[:90]}")
+                return got, _full
+            except FetchRefused:
+                raise
             except Exception as e:
                 print(f"[IMAGES] full-size probe failed ({type(e).__name__}); "
                       f"using the URL as given")
-                resp = _open(source_url)
-        else:
-            resp = _open(source_url)
-    except _rq.RequestException as e:
-        raise HTTPException(status_code=502,
-                            detail=f"Source fetch failed: {type(e).__name__}: {e}") from e
+        return _get(source_url), source_url
 
-    content_type = (resp.headers.get("content-type") or "").lower().split(";")[0].strip()
+    from starlette.concurrency import run_in_threadpool
+    try:
+        resp, _fetch_url = await run_in_threadpool(_fetch_both)
+    except FetchRefused as e:
+        raise HTTPException(status_code=400, detail=f"That address can't be fetched: {e}") from None
+    except Exception as e:
+        # linkkit refuses a private address at connect time (after DNS), which
+        # arrives as a ConnectError: still the caller's address, so a 400.
+        if "is not a public address" in str(e):
+            raise HTTPException(status_code=400,
+                                detail="That address can't be fetched: it is not a public address.") from None
+        raise HTTPException(status_code=502,
+                            detail=f"Source fetch failed: {type(e).__name__}: {e}") from None
+
+    content_type = resp.content_type
     if not content_type.startswith("image/"):
         raise HTTPException(status_code=400,
                             detail=f"Source URL didn't return an image (content-type: {content_type or 'unknown'})")
@@ -2848,14 +2897,13 @@ async def fetch_image_from_url(request: Request):
     }
     ext = ext_by_mime.get(content_type, ".jpg")
 
-    # Stream into memory with the size cap enforced as bytes arrive.
-    buf = bytearray()
-    for chunk in resp.iter_content(chunk_size=64 * 1024):
-        if chunk:
-            buf.extend(chunk)
-            if len(buf) > MAX_BYTES:
-                raise HTTPException(status_code=413,
-                                    detail=f"Source image exceeds {MAX_BYTES // (1024*1024)} MB cap")
+    # The Fetcher caps the body as it arrives (one byte over the cap = too big).
+    buf = resp.body
+    if len(buf) > MAX_BYTES or resp.truncated:
+        raise HTTPException(status_code=413,
+                            detail=f"Source image exceeds {MAX_BYTES // (1024*1024)} MB cap"
+                                   if len(buf) > MAX_BYTES else
+                                   "Source image did not arrive in time")
     if not buf:
         raise HTTPException(status_code=502, detail="Source returned 0 bytes")
 
@@ -2890,7 +2938,8 @@ async def fetch_image_from_url(request: Request):
 # distinct from the AI-generated `<recipe_id>.jpg` files in the directory
 # listing.
 @app.post("/images")
-async def upload_image(image: UploadFile = File(...)):
+async def upload_image(request: Request, image: UploadFile = File(...)):
+    _require_signed_in(request)           # storage is spent for someone
     if not image.content_type or not image.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="File must be an image")
     # Map content_type to a reasonable extension. Pillow could sniff
@@ -2979,6 +3028,12 @@ async def generate_recipe_image_endpoint(
     owner = _find_recipe_owner(recipe_id)
     if owner is None:
         raise HTTPException(status_code=404, detail="Recipe not found")
+    # It writes the picture onto the recipe and pays for it: the owner (or a
+    # curator for the curated collection) only. No check before 2026-12-19.
+    if owner == 0:
+        _require_perm(request, "edit_master")
+    else:
+        _require_owner(request, owner)
     table = _recipes_table_for(owner)
     with _db() as conn:
         row = conn.execute(
@@ -3130,11 +3185,16 @@ def _user_search_defaults(conn, user_id: int) -> Optional[dict]:
 
 
 @app.get("/search-defaults")
-def get_search_defaults(user_id: int = PLACEHOLDER_USER_ID):
+def get_search_defaults(request: Request, user_id: int = PLACEHOLDER_USER_ID):
     """The merged defaults the recipe editor's Clear resets to, plus both
-    records it was merged from and the keys a default may take."""
+    records it was merged from and the keys a default may take. Someone else's
+    record is not read: a caller who is not that user gets the system defaults."""
     system = _system_search_defaults()
     user = None
+    caller = _resolve_caller(request)
+    if not caller or (int(caller.get("user_id", -1)) != int(user_id)
+                      and not auth_lib.can(caller, "admin_ui")):
+        user_id = -1                      # matches no record
     try:
         with _db() as conn:
             user = _user_search_defaults(conn, user_id)
@@ -3254,6 +3314,38 @@ def _require_self_or_perm(request: Request, user_id: int, perm: str) -> dict:
     return _require_perm(request, perm)
 
 
+def _require_owner(request: Request, user_id: int) -> dict:
+    """The caller may act on `user_id`'s own data: it is them, or unlocked staff
+    with admin_ui (the store picker lets a curator open a member's recipes).
+
+    Until 2026-12-19 these endpoints trusted `?user_id=` outright, so anyone on
+    the internet could list, save into or delete any member's recipes and menus
+    by changing one number. user_id 0 (the curated collection) resolves only
+    with the master token, so "it is them" covers it too."""
+    caller = _resolve_caller(request)
+    if caller is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Your session has expired or you are not signed in. "
+                   "Sign in again to continue.")
+    if int(caller.get("user_id", -1)) == int(user_id) or auth_lib.can(caller, "admin_ui"):
+        return caller
+    raise HTTPException(status_code=403,
+                        detail="That belongs to another account.")
+
+
+def _require_signed_in(request: Request) -> dict:
+    """Any signed-in caller. For endpoints that spend storage or money on the
+    caller's behalf and have no owner of their own."""
+    caller = _resolve_caller(request)
+    if caller is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Your session has expired or you are not signed in. "
+                   "Sign in again to continue.")
+    return caller
+
+
 # Brute-force throttle for POST /auth/master. scrypt already costs ~100ms per
 # attempt, but a password endpoint reachable from the internet deserves an
 # explicit ceiling. In-process is sufficient: one uvicorn worker today, and the
@@ -3302,7 +3394,23 @@ async def auth_master(request: Request):
         raise HTTPException(status_code=503, detail="Master token secret unavailable.")
     _MASTER_FAILS.pop(ip, None)
     print(f"[AUTH] master login OK from {ip}")
-    return {"token": token, "expires_in": auth_lib.MASTER_TOKEN_TTL}
+    resp = JSONResponse({"token": token, "expires_in": auth_lib.MASTER_TOKEN_TTL})
+    # For page navigations on the admin host (log links, job streams), which
+    # cannot carry the header. GET only; see _admin_host_staff_gate.
+    resp.set_cookie(MASTER_COOKIE, token, max_age=auth_lib.MASTER_TOKEN_TTL,
+                    httponly=True, samesite="strict",
+                    secure=(request.url.scheme == "https"
+                            or request.headers.get("x-forwarded-proto") == "https"))
+    return resp
+
+
+@app.delete("/auth/master")
+def auth_master_lock():
+    """Lock admin: drop the navigation cookie. The client drops its own copy of
+    the token from localStorage."""
+    resp = JSONResponse({"locked": True})
+    resp.delete_cookie(MASTER_COOKIE)
+    return resp
 
 
 def _require_perm(request: Request, perm: str) -> dict:
@@ -6329,15 +6437,17 @@ async def curated_approve_endpoint(name: str, request: Request):
 # is a small personal junction on the possess side; the corpus is never involved.
 
 @app.get("/menus")
-def menus_list_endpoint(user_id: int = PLACEHOLDER_USER_ID):
+def menus_list_endpoint(request: Request, user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     with _db() as conn:
         return {"menus": ms.list_menus(conn, user_id), "categories": ms.CATEGORIES}
 
 
 @app.post("/menus")
-def menus_create_endpoint(payload: dict = Body(default={}),
+def menus_create_endpoint(request: Request, payload: dict = Body(default={}),
                           user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     try:
         with _db() as conn:
@@ -6347,7 +6457,8 @@ def menus_create_endpoint(payload: dict = Body(default={}),
 
 
 @app.get("/menus/{menu_id}")
-def menus_get_endpoint(menu_id: int, user_id: int = PLACEHOLDER_USER_ID):
+def menus_get_endpoint(request: Request, menu_id: int, user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     with _db() as conn:
         m = ms.get_menu(conn, user_id, menu_id,
@@ -6358,8 +6469,9 @@ def menus_get_endpoint(menu_id: int, user_id: int = PLACEHOLDER_USER_ID):
 
 
 @app.put("/menus/{menu_id}")
-def menus_update_endpoint(menu_id: int, payload: dict = Body(default={}),
+def menus_update_endpoint(request: Request, menu_id: int, payload: dict = Body(default={}),
                           user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     try:
         with _db() as conn:
@@ -6372,7 +6484,8 @@ def menus_update_endpoint(menu_id: int, payload: dict = Body(default={}),
 
 
 @app.delete("/menus/{menu_id}")
-def menus_delete_endpoint(menu_id: int, user_id: int = PLACEHOLDER_USER_ID):
+def menus_delete_endpoint(request: Request, menu_id: int, user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     with _db() as conn:
         ok = ms.delete_menu(conn, user_id, menu_id)
@@ -6382,8 +6495,9 @@ def menus_delete_endpoint(menu_id: int, user_id: int = PLACEHOLDER_USER_ID):
 
 
 @app.post("/menus/{menu_id}/recipes")
-def menus_add_recipe_endpoint(menu_id: int, payload: dict = Body(default={}),
+def menus_add_recipe_endpoint(request: Request, menu_id: int, payload: dict = Body(default={}),
                               user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     rid = (payload.get("recipe_id") or "").strip()
     if not rid:
@@ -6400,8 +6514,9 @@ def menus_add_recipe_endpoint(menu_id: int, payload: dict = Body(default={}),
 
 
 @app.delete("/menus/{menu_id}/recipes/{recipe_id}")
-def menus_remove_recipe_endpoint(menu_id: int, recipe_id: str,
+def menus_remove_recipe_endpoint(request: Request, menu_id: int, recipe_id: str,
                                  user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     with _db() as conn:
         ok = ms.remove_recipe(conn, user_id, menu_id, recipe_id)
@@ -6411,9 +6526,10 @@ def menus_remove_recipe_endpoint(menu_id: int, recipe_id: str,
 
 
 @app.put("/menus/{menu_id}/recipes/{recipe_id}")
-def menus_multiplier_endpoint(menu_id: int, recipe_id: str,
+def menus_multiplier_endpoint(request: Request, menu_id: int, recipe_id: str,
                               payload: dict = Body(default={}),
                               user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     with _db() as conn:
         ok = ms.set_multiplier(conn, user_id, menu_id, recipe_id,
@@ -6425,7 +6541,8 @@ def menus_multiplier_endpoint(menu_id: int, recipe_id: str,
 
 
 @app.post("/menus/{menu_id}/shopping/build")
-def menus_build_list_endpoint(menu_id: int, user_id: int = PLACEHOLDER_USER_ID):
+def menus_build_list_endpoint(request: Request, menu_id: int, user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     """Parse (cached per recipe) -> scale -> conservative merge -> persisted
     checklist. In-process: one cheap haiku call at most, seconds."""
     import menus_store as ms
@@ -6441,8 +6558,9 @@ def menus_build_list_endpoint(menu_id: int, user_id: int = PLACEHOLDER_USER_ID):
 
 
 @app.post("/menus/{menu_id}/shopping/items")
-def menus_add_item_endpoint(menu_id: int, payload: dict = Body(default={}),
+def menus_add_item_endpoint(request: Request, menu_id: int, payload: dict = Body(default={}),
                             user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     try:
         with _db() as conn:
@@ -6456,9 +6574,10 @@ def menus_add_item_endpoint(menu_id: int, payload: dict = Body(default={}),
 
 
 @app.put("/menus/{menu_id}/shopping/items/{item_id}")
-def menus_item_state_endpoint(menu_id: int, item_id: int,
+def menus_item_state_endpoint(request: Request, menu_id: int, item_id: int,
                               payload: dict = Body(default={}),
                               user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     with _db() as conn:
         ok = ms.set_item_state(conn, user_id, menu_id, item_id, payload)
@@ -6469,8 +6588,9 @@ def menus_item_state_endpoint(menu_id: int, item_id: int,
 
 
 @app.delete("/menus/{menu_id}/shopping/items/{item_id}")
-def menus_delete_item_endpoint(menu_id: int, item_id: int,
+def menus_delete_item_endpoint(request: Request, menu_id: int, item_id: int,
                                user_id: int = PLACEHOLDER_USER_ID):
+    _require_owner(request, user_id)
     import menus_store as ms
     with _db() as conn:
         ok = ms.delete_item(conn, user_id, menu_id, item_id)
@@ -13710,13 +13830,14 @@ def cook_rework_endpoint(recipe_id: str, request: Request, user_id: int = PLACEH
 
 
 @app.post("/recipes/{recipe_id}/notes-ask")
-def notes_ask_endpoint(recipe_id: str, payload: dict = Body(...)):
+def notes_ask_endpoint(recipe_id: str, request: Request, payload: dict = Body(...)):
     """Chef's-Notes chat: a grounded, recipe-context Q&A whose answer the user keeps
     as a Chef's Notes block. Reuses cook_ask's grounding (this recipe + our KB +
     general cooking knowledge, brand-safe, cooking-only), but journals under
     operation='notes_chat' so this feature's spend is legible per-feature AND
     per-user in bcc_token_journal. Personal, on-device content (the split's local
     'possess & use' side) — never flows to the corpus. Degrades to a friendly 503."""
+    _require_signed_in(request)   # a paid model call; no check before 2026-12-19
     question = (payload.get("question") or "").strip()
     try:
         user_id = int(payload.get("user_id", PLACEHOLDER_USER_ID))
@@ -15320,8 +15441,10 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
 
 
 @app.get("/recipes")
-def list_recipes(user_id: int = PLACEHOLDER_USER_ID, summary: int = 0,
+def list_recipes(request: Request, user_id: int = PLACEHOLDER_USER_ID, summary: int = 0,
                  limit: int = 0, offset: int = 0, sort: str = DEFAULT_SORT):
+    if user_id != 0:                      # the curated collection is public to read
+        _require_owner(request, user_id)
     table = _recipes_table_for(user_id)
     # An unknown key means the client offers a sort this server has never heard
     # of — almost always a deploy skew. Fall back to the default rather than
@@ -16523,10 +16646,12 @@ async def save_recipe(request: Request):
         # recipes landing on user 1). The header is authoritative for
         # which user owns the write; the hidden form field stays as a
         # last-resort fallback when no header is set.
-        caller = _resolve_caller(request)
-        caller_uid = (caller or {}).get("user_id")
-        if caller_uid is not None and int(caller_uid) > 0:
-            payload["user_id"] = int(caller_uid)
+        #
+        # 2026-12-19: no caller is now a 401. Before, an anonymous request kept
+        # whatever user_id its body named, so anyone could write into any
+        # member's recipes.
+        caller = _require_signed_in(request)
+        payload["user_id"] = int(caller["user_id"])
     result = await asyncio.to_thread(_save_recipe_core, payload)
 
     # REDACT OPERATIONAL DETAIL FOR NON-STAFF. A member who bookmarklets a
@@ -16707,6 +16832,8 @@ def delete_recipe(recipe_id: str, request: Request, user_id: int = PLACEHOLDER_U
     # auth pass; today the trust model is "client sent the right uid".
     if user_id == 0:
         _require_perm(request, "delete_master")
+    else:
+        _require_owner(request, user_id)
     table = _recipes_table_for(user_id)
     print(f"[DELETE] Delete recipe endpoint called for: {recipe_id} user_id={user_id} table={table}")
     try:
@@ -18080,6 +18207,7 @@ async def measure_recipe_endpoint(request: Request):
     forward), runs the deterministic engine with the LLM fallback for misses
     (this is the deliberate, user-clicked moment), and returns _measurements.
     Does NOT save — the form merges the result and the next save persists it."""
+    _require_signed_in(request)   # a paid model call; no check before 2026-12-19
     print("[MEASURE] Refresh-measurements endpoint called")
     try:
         payload = await request.json()

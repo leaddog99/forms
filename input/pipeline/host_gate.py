@@ -83,6 +83,11 @@ _ALLOW: tuple[tuple[str, frozenset[str]], ...] = (
     (r"/forms/install\.html", frozenset({"GET"})),       # the grab bookmarklet
     (r"/forms/importing\.html", frozenset({"GET"})),     # the bookmarklet's in-progress page
     (r"/forms/cook\.html", frozenset({"GET"})),
+    # Customer-menu pages that were missing (2026-12-19): menus, the iPhone
+    # Shortcut page and the privacy page all 404'd on the customer host.
+    (r"/forms/menus\.html", frozenset({"GET"})),
+    (r"/forms/shortcut_install\.html", frozenset({"GET"})),
+    (r"/forms/privacy\.html", frozenset({"GET"})),
     (r"/forms/[^/]+\.(css|js)", frozenset({"GET"})),     # shared shell assets
     (r"/r/.+", frozenset({"GET"})),                      # short permalink -> the form
     (r"/", frozenset({"GET"})),
@@ -141,7 +146,9 @@ _ALLOW: tuple[tuple[str, frozenset[str]], ...] = (
     (r"/stage-capture", frozenset({"POST"})),           # the CSP-fallback door (typed capture)
     (r"/capture-source", frozenset({"GET"})),           # what kind of page; what to expect
     (r"/staged-markdown.*", frozenset({"GET"})),
-    (r"/stage-image", frozenset({"POST"})),
+    (r"/stage-image(/[^/]+)?", frozenset({"POST"})),  # the bookmarklet posts to /stage-image/<token>
+    (r"/stage-share", frozenset({"POST"})),             # the phone door (iPhone Shortcut, paste page)
+    (r"/images", frozenset({"POST"})),                  # photo upload from the form (signed in)
     (r"/staged-image.*", frozenset({"GET"})),
     (r"/images/.*", frozenset({"POST"})),               # own-recipe uploads
     (r"/url-metadata.*", frozenset({"GET"})),
@@ -149,6 +156,15 @@ _ALLOW: tuple[tuple[str, frozenset[str]], ...] = (
 
     # --- the cook view: the end-user surface --------------------------------
     (r"/cook/.*", frozenset({"GET", "POST"})),
+
+    # --- a customer's own menus and settings (2026-12-19) -------------------
+    # Every one of these checks the owner itself (_require_owner); until that
+    # date they trusted ?user_id= and were left off this list, which hid the
+    # hole here and broke the features.
+    (r"/menus(/.*)?", frozenset({"GET", "POST", "PUT", "DELETE"})),
+    (r"/search-defaults", frozenset({"GET"})),
+    (r"/users", frozenset({"GET"})),                    # a member sees only their own record
+    (r"/public-score", frozenset({"GET"})),             # arithmetic on numbers the caller sent
 
     # --- curated content, READ ONLY ----------------------------------------
     # Customers browse dishes/collections; they never write them. Writes fall
@@ -194,3 +210,36 @@ def blocked_reason(host: str, path: str, method: str) -> Optional[str]:
     if is_allowed(path, method):
         return None
     return f"public-host block {host} {method} {path}"
+
+
+# --- The admin host: staff only beyond the customer list (2026-12-19) ----------
+# Every other host serves the whole app, and Cloudflare Access was taken off
+# recipes.tbotb.com in July, so until this date the jobs list, system settings,
+# logs, the enrichment API and every unguarded write (delete a product, change a
+# scheduled job, start a paid refresh) answered anyone on the internet.
+#
+# So the admin host serves the customer list to everyone (those routes check
+# their own callers, exactly as on the public host), and everything else only to
+# unlocked staff. The exceptions are what a staff member needs BEFORE unlocking:
+# the pages themselves (code, no data) and the unlock endpoint.
+
+_ADMIN_OPEN: tuple[tuple[str, frozenset[str]], ...] = (
+    (r"/forms/.*", frozenset({"GET"})),
+    (r"/auth/master", frozenset({"POST", "DELETE"})),
+    (r"/favicon\.ico", frozenset({"GET"})),
+)
+_ADMIN_OPEN_COMPILED = tuple((re.compile(rf"^{pat}$"), meths) for pat, meths in _ADMIN_OPEN)
+
+
+def staff_only(host: str, path: str, method: str) -> bool:
+    """True when this request needs an unlocked staff caller. Never on a public
+    host (blocked_reason has already decided there). OPTIONS always passes:
+    a CORS preflight carries no credentials by design."""
+    m = (method or "GET").upper()
+    if m == "OPTIONS" or is_public_host(host):
+        return False
+    if is_allowed(path, m):
+        return False
+    if m == "HEAD":
+        m = "GET"
+    return not any(rx.match(path) and m in meths for rx, meths in _ADMIN_OPEN_COMPILED)
