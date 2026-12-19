@@ -683,17 +683,27 @@ def totp_status(conn: sqlite3.Connection, user_id: int) -> dict:
 
 def totp_begin(conn: sqlite3.Connection, user_id: int, account: str,
                issuer: str = "Best Cooks Club") -> Optional[dict]:
-    """Start (or restart) setup: a new pending secret. The enabled one, if any,
-    keeps working until the new one is confirmed."""
+    """Start (or resume) setup. The enabled secret, if any, keeps working until
+    the new one is confirmed.
+
+    RESUME, don't replace (2026-12-19): an unconfirmed pending secret is shown
+    again rather than swapped for a new one. Replacing it on every open meant
+    the phone entry added from the first QR stopped matching the moment the
+    dialog was reopened - the owner ended up with two phone entries, neither
+    accepted, and the guessing limit kicked in. One pending secret per account
+    until it is confirmed."""
     from authkit import totp
     secret = _token_secret()
     if not secret:
         return None
     ensure_totp_columns(conn)
-    s = totp.new_secret()
-    conn.execute("UPDATE users SET totp_pending = ? WHERE user_id = ?",
-                 (totp.seal(secret, s), user_id))
-    conn.commit()
+    row = conn.execute("SELECT totp_pending FROM users WHERE user_id = ?", (user_id,)).fetchone()
+    s = totp.unseal(secret, row[0]) if row and row[0] else None
+    if not s:
+        s = totp.new_secret()
+        conn.execute("UPDATE users SET totp_pending = ? WHERE user_id = ?",
+                     (totp.seal(secret, s), user_id))
+        conn.commit()
     uri = totp.otpauth_uri(s, account, issuer)
     return {"secret": s, "otpauth_uri": uri, "qr_svg": totp.qr_svg(uri)}
 
