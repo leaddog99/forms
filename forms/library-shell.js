@@ -575,7 +575,7 @@
     }).then(async function (r) {
       if (!r.ok) {
         const d = await r.json().catch(function () { return {}; });
-        onError(r.status === 429 ? 'Too many attempts — wait 15 minutes.'
+        onError(r.status === 429 ? (d.detail || 'Too many attempts. Try again in a few minutes.')
               : r.status === 503 ? 'No master password is configured on this instance.'
               : (d.detail || 'Incorrect password or code.'));
         return null;

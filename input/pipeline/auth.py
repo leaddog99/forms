@@ -768,3 +768,47 @@ def totp_disable(conn: sqlite3.Connection, user_id: int) -> bool:
         "totp_recovery = NULL, totp_enabled_at = NULL WHERE user_id = ?", (user_id,))
     conn.commit()
     return bool(cur.rowcount)
+
+
+# === Sign-in attempts log — 2026-12-19 =======================================
+# Every password / code check that can be guessed at (sign-in, admin unlock,
+# two-factor setup, sign-up, verification mail) writes one row. It is the
+# durable half of authkit.SigninThrottle: on startup the last hour is replayed
+# into the throttle, so a restart no longer wipes the counters. It is also the
+# audit trail health_check reads ("who is failing, from where").
+#   kind     login | unlock | 2fa_setup | 2fa_confirm | signup | verify_mail
+#   account  the throttle's per-account key ('uid:5' or a lower-cased unknown
+#            email); empty for endpoints with no account
+#   ok       1 success, 0 failure;  detail  short reason ('password', 'code' ...)
+def ensure_auth_attempts(conn) -> None:
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS auth_attempts (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            at       DOUBLE PRECISION NOT NULL,
+            kind     TEXT NOT NULL,
+            account  TEXT,
+            user_id  INTEGER,
+            address  TEXT,
+            ok       INTEGER NOT NULL,
+            detail   TEXT
+        )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_auth_attempts_at ON auth_attempts(at)")
+    conn.commit()
+
+
+def log_auth_attempt(conn, *, kind: str, account: str | None, user_id: int | None,
+                     address: str, ok: bool, detail: str = "", at: float | None = None) -> None:
+
+    conn.execute(
+        "INSERT INTO auth_attempts (at, kind, account, user_id, address, ok, detail) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (at if at is not None else time.time(), kind, account or "", user_id, address,
+         1 if ok else 0, detail))
+    conn.commit()
+
+
+def recent_auth_attempts(conn, since: float) -> list:
+    """(at, address, account, ok) since `since`, oldest first — for seeding."""
+    return conn.execute(
+        "SELECT at, address, account, ok FROM auth_attempts WHERE at >= ? ORDER BY at, id",
+        (since,)).fetchall()

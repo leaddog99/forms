@@ -3416,20 +3416,91 @@ def _require_signed_in(request: Request) -> dict:
     return caller
 
 
-# Brute-force throttle for POST /auth/master. scrypt already costs ~100ms per
-# attempt, but a password endpoint reachable from the internet deserves an
-# explicit ceiling. In-process is sufficient: one uvicorn worker today, and the
-# real perimeter is Cloudflare Access.
-_MASTER_FAILS: dict[str, list[float]] = {}
-_MASTER_FAIL_WINDOW = 900     # 15 min
-_MASTER_FAIL_MAX = 8
+# Guessing limits for every password / code check (2026-12-19). Was one
+# per-address list shared by all auth endpoints: 8 failures from an address
+# locked that whole address out for 15 minutes - the office is one address.
+# Now authkit.SigninThrottle with two counters (OWASP/NIST: slow down, never
+# hard-lock an account, or anyone who knows an email can lock its owner out):
+#   per ACCOUNT  `signin_free_tries` failures (5), then each try waits longer:
+#                `signin_backoff_base_s` (60 s) doubling to `signin_backoff_cap_s`
+#                (15 min); failures older than an hour are forgotten; a success
+#                clears it. Admin unlock and two-factor have their own account
+#                keys ('unlock:5', '2fa:5'), so signing in again does not reset
+#                guesses at the curator password.
+#   per ADDRESS  `signin_per_address` failures (30) in 15 min across all
+#                accounts - catches one machine spraying a password over many
+#                accounts; high enough that the office never trips it.
+# Every attempt is logged to auth_attempts and the last hour is replayed on
+# startup, so a restart no longer resets the counters.
+_SIGNIN_THROTTLE = None
+_SIGNIN_LOCK = threading.Lock()
+# A real scrypt hash of a random string: an unknown email is checked against it
+# so that answer costs the same ~100 ms as a wrong password.
+_DUMMY_HASH = auth_lib.hash_password(os.urandom(16).hex())
 
 
-def _master_throttled(ip: str) -> bool:
-    now = time.time()
-    hits = [t for t in _MASTER_FAILS.get(ip, []) if now - t < _MASTER_FAIL_WINDOW]
-    _MASTER_FAILS[ip] = hits
-    return len(hits) >= _MASTER_FAIL_MAX
+def _signin_throttle():
+    global _SIGNIN_THROTTLE
+    if _SIGNIN_THROTTLE is not None:
+        return _SIGNIN_THROTTLE
+    with _SIGNIN_LOCK:
+        if _SIGNIN_THROTTLE is None:
+            from authkit.throttle import SigninThrottle
+            from input.pipeline.system_config import get_setting
+
+            def _int(key, default):
+                try:
+                    return max(1, int(get_setting(key, default)))
+                except Exception:
+                    return default
+            th = SigninThrottle(window_s=15 * 60,
+                                max_per_address=_int("signin_per_address", 30),
+                                email_free=_int("signin_free_tries", 5),
+                                email_base_s=_int("signin_backoff_base_s", 60),
+                                email_cap_s=_int("signin_backoff_cap_s", 15 * 60),
+                                email_window_s=60 * 60)
+            try:
+                with _db() as conn:
+                    auth_lib.ensure_auth_attempts(conn)
+                    rows = auth_lib.recent_auth_attempts(conn, time.time() - 60 * 60)
+                th.seed((r[0], r[1], r[2], bool(r[3])) for r in rows)
+                print(f"[AUTH] sign-in limits loaded; replayed {len(rows)} attempts from the last hour")
+            except Exception as e:
+                print(f"[AUTH] WARNING: could not replay sign-in attempts ({e}); counters start empty")
+            _SIGNIN_THROTTLE = th
+    return _SIGNIN_THROTTLE
+
+
+def _client_ip(request: Request) -> str:
+    return (request.client.host if request.client else "?") or "?"
+
+
+def _attempt_gate(request: Request, account: str | None = None) -> None:
+    """429 if this address or account must wait. Call BEFORE checking the
+    password, so a blocked guess is never evaluated."""
+    wait = _signin_throttle().retry_after(_client_ip(request), account)
+    if wait:
+        mins = max(1, -(-int(wait) // 60))
+        print(f"[AUTH] throttled {account or '-'} from {_client_ip(request)} ({wait}s)")
+        raise HTTPException(status_code=429,
+                            detail=f"Too many attempts. Try again in {mins} minute{'s' if mins != 1 else ''}.",
+                            headers={"Retry-After": str(int(wait))})
+
+
+def _attempt_record(request: Request, kind: str, account: str | None,
+                    user_id: int | None, ok: bool, detail: str = "") -> None:
+    ip = _client_ip(request)
+    th = _signin_throttle()
+    if ok:
+        th.succeeded(account)
+    else:
+        th.failed(ip, account)
+    try:
+        with _db() as conn:
+            auth_lib.log_auth_attempt(conn, kind=kind, account=account, user_id=user_id,
+                                      address=ip, ok=ok, detail=detail)
+    except Exception as e:
+        print(f"[AUTH] WARNING: attempt log write failed: {e}")
 
 
 @app.post("/auth/master")
@@ -3441,10 +3512,8 @@ async def auth_master(request: Request):
 
     Returns 503 when no password is configured — that is the fail-closed state,
     not an error to route around. Set one with: python set_master_password.py"""
-    ip = (request.client.host if request.client else "?") or "?"
-    if _master_throttled(ip):
-        raise HTTPException(status_code=429,
-                            detail="Too many attempts. Wait 15 minutes and try again.")
+    ip = _client_ip(request)
+    _attempt_gate(request)
     if not auth_lib.master_password_configured():
         raise HTTPException(
             status_code=503,
@@ -3469,6 +3538,8 @@ async def auth_master(request: Request):
             detail="Sign in with your own staff account first, then unlock admin. "
                    "(Unlocking needs your two-factor code.)")
     uid = int(caller["user_id"])
+    acct = f"unlock:{uid}"
+    _attempt_gate(request, acct)
     with _db() as conn:
         enrolled = auth_lib.totp_status(conn, uid)["enabled"]
     if not enrolled:
@@ -3477,19 +3548,19 @@ async def auth_master(request: Request):
             detail="Set up two-factor sign-in first: menu → Two-factor sign-in. "
                    "Admin can't be unlocked without it.")
     if not auth_lib.verify_master_password(password):
-        _MASTER_FAILS.setdefault(ip, []).append(time.time())
+        _attempt_record(request, "unlock", acct, uid, False, "password")
         print(f"[AUTH] master login FAILED (password) for user {uid} from {ip}")
         raise HTTPException(status_code=401, detail="Incorrect password or code.")
     with _db() as conn:
         how = auth_lib.totp_check(conn, uid, code)
     if not how:
-        _MASTER_FAILS.setdefault(ip, []).append(time.time())
+        _attempt_record(request, "unlock", acct, uid, False, "code")
         print(f"[AUTH] master login FAILED (two-factor code) for user {uid} from {ip}")
         raise HTTPException(status_code=401, detail="Incorrect password or code.")
     token = auth_lib.mint_master_token()
     if not token:
         raise HTTPException(status_code=503, detail="Master token secret unavailable.")
-    _MASTER_FAILS.pop(ip, None)
+    _attempt_record(request, "unlock", acct, uid, True, how)
     print(f"[AUTH] master login OK for user {uid} ({how}) from {ip}")
     if how == "recovery":
         with _db() as conn:
@@ -3667,11 +3738,10 @@ def two_factor_status(request: Request):
 async def two_factor_setup(request: Request):
     """Step 1: re-enter your account password (a borrowed session must not be
     able to bind its own phone), get a new secret for your authenticator app."""
-    ip = (request.client.host if request.client else "?") or "?"
-    if _master_throttled(ip):
-        raise HTTPException(status_code=429, detail="Too many attempts. Wait 15 minutes and try again.")
+    ip = _client_ip(request)
     caller = _require_own_session(request)
     uid = int(caller["user_id"])
+    _attempt_gate(request, f"2fa:{uid}")
     try:
         payload = await request.json()
     except Exception:
@@ -3679,7 +3749,7 @@ async def two_factor_setup(request: Request):
     with _db() as conn:
         if not auth_lib.verify_password((payload or {}).get("password") or "",
                                         auth_lib.user_password_hash(conn, uid)):
-            _MASTER_FAILS.setdefault(ip, []).append(time.time())
+            _attempt_record(request, "2fa_setup", f"2fa:{uid}", uid, False, "password")
             print(f"[AUTH] two-factor setup: wrong password for user {uid} from {ip}")
             raise HTTPException(status_code=401, detail="Incorrect password.")
         out = auth_lib.totp_begin(conn, uid, caller.get("email") or f"user {uid}")
@@ -3693,11 +3763,9 @@ async def two_factor_setup(request: Request):
 async def two_factor_confirm(request: Request):
     """Step 2: the first code from the app turns it on. Returns the recovery
     codes - the only time they are ever shown."""
-    ip = (request.client.host if request.client else "?") or "?"
-    if _master_throttled(ip):
-        raise HTTPException(status_code=429, detail="Too many attempts. Wait 15 minutes and try again.")
     caller = _require_own_session(request)
     uid = int(caller["user_id"])
+    _attempt_gate(request, f"2fa:{uid}")
     try:
         payload = await request.json()
     except Exception:
@@ -3705,9 +3773,10 @@ async def two_factor_confirm(request: Request):
     with _db() as conn:
         codes = auth_lib.totp_confirm(conn, uid, str((payload or {}).get("code") or ""))
     if not codes:
-        _MASTER_FAILS.setdefault(ip, []).append(time.time())
+        _attempt_record(request, "2fa_confirm", f"2fa:{uid}", uid, False, "code")
         raise HTTPException(status_code=401,
                             detail="That code didn't match. Check the phone's clock and try the newest code.")
+    _attempt_record(request, "2fa_confirm", f"2fa:{uid}", uid, True)
     print(f"[AUTH] two-factor turned ON for user {uid}")
     return {"enabled": True, "recovery_codes": codes}
 
@@ -3796,26 +3865,36 @@ async def auth_login(request: Request):
 
     The token is returned and sent back as X-Session-Token. It is bound to the
     uid it was minted for, so it cannot be replayed as another account."""
-    ip = (request.client.host if request.client else "?") or "?"
-    if _master_throttled(ip):          # same per-IP ceiling as the curator login
-        raise HTTPException(status_code=429,
-                            detail="Too many attempts. Wait 15 minutes and try again.")
+    ip = _client_ip(request)
     try:
         payload = await request.json()
     except Exception:
         payload = {}
     payload = payload or {}
     password = payload.get("password") or ""
+    email = str(payload.get("email") or "").strip().lower()
+    wrong = "Incorrect password." if payload.get("user_id") is not None else "Incorrect email or password."
     with _db() as conn:
         auth_lib.ensure_password_column(conn)
         uid = payload.get("user_id")
-        if uid is None and payload.get("email"):
+        if uid is None and email:
             row = conn.execute("SELECT user_id FROM users WHERE lower(email) = lower(?)",
-                               (payload["email"],)).fetchone()
+                               (email,)).fetchone()
             uid = row[0] if row else None
+            if uid is None:
+                # Unknown address: count it, and answer exactly like a wrong
+                # password (same text, same scrypt cost) so the form can't be
+                # used to find out who has an account.
+                _attempt_gate(request, f"email:{email}")
+                auth_lib.verify_password(password, _DUMMY_HASH)
+                _attempt_record(request, "login", f"email:{email}", None, False, "unknown")
+                print(f"[AUTH] login FAILED (unknown email) from {ip}")
+                raise HTTPException(status_code=401, detail=wrong)
         if uid is None:
             raise HTTPException(status_code=400, detail="user_id or email required.")
         uid = int(uid)
+        acct = f"uid:{uid}"
+        _attempt_gate(request, acct)
         stored = auth_lib.user_password_hash(conn, uid)
     if not stored:
         raise HTTPException(
@@ -3825,14 +3904,14 @@ async def auth_login(request: Request):
                    "still work from the user picker — sign in there and set one "
                    "on your own record.")
     if not auth_lib.verify_password(password, stored):
-        _MASTER_FAILS.setdefault(ip, []).append(time.time())
+        _attempt_record(request, "login", acct, uid, False, "password")
         print(f"[AUTH] login FAILED for user {uid} from {ip}")
-        raise HTTPException(status_code=401, detail="Incorrect password.")
+        raise HTTPException(status_code=401, detail=wrong)
     token = auth_lib.mint_user_token(uid)
     if not token:
         raise HTTPException(status_code=503, detail="Token secret unavailable — "
                                                     "run set_master_password.py.")
-    _MASTER_FAILS.pop(ip, None)
+    _attempt_record(request, "login", acct, uid, True)
     print(f"[AUTH] login OK user {uid} from {ip}")
     resp = JSONResponse({"user_id": uid, "token": token, "expires_in": auth_lib.USER_TOKEN_TTL})
     _set_session_cookie(resp, request, token)
@@ -3955,9 +4034,7 @@ async def auth_signup(request: Request):
         raise HTTPException(status_code=403,
                             detail="Best Cooks Club is in a private beta and isn't taking "
                                    "new members right now.")
-    if _master_throttled(ip):
-        raise HTTPException(status_code=429,
-                            detail="Too many attempts. Wait 15 minutes and try again.")
+    _attempt_gate(request)
     try:
         payload = await request.json()
     except Exception:
@@ -3998,7 +4075,7 @@ async def auth_signup(request: Request):
         auth_lib.set_user_password(conn, uid, password)   # commits
         auth_lib.ensure_email_verification_columns(conn)
     token = auth_lib.mint_user_token(uid)
-    _MASTER_FAILS.pop(ip, None)
+    _attempt_record(request, "signup", None, uid, True)
     print(f"[AUTH] signup: user {uid} <{email}> from {ip}")
 
     # Send the confirmation, but do NOT fail the signup if mail is down. The
@@ -4049,10 +4126,7 @@ async def auth_send_verification(request: Request):
     Self-service or manage_users — the same rule as setting a password. Rate
     limited on the shared per-IP ceiling, because an unauthenticated-feeling
     endpoint that sends mail is a way to use us to spam a third party."""
-    ip = (request.client.host if request.client else "?") or "?"
-    if _master_throttled(ip):
-        raise HTTPException(status_code=429,
-                            detail="Too many attempts. Wait 15 minutes and try again.")
+    _attempt_gate(request)
     try:
         payload = await request.json()
     except Exception:
@@ -15776,8 +15850,33 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
 # (GET /recipes?user_id=0, 318 MB). The recipes are the company's asset, so a
 # non-staff caller gets at most `member_page_cap` rows a request (the app's own
 # list asks for 100) and `member_daily_curated_rows` rows a day. Staff are
-# unlimited. The day's tally lives in memory: a restart resets it (v1).
-_CURATED_TALLY: dict = {}
+# unlimited. The day's tally is the usage_daily table (one row per person per
+# day, 2026-12-19), so a restart no longer resets it and the history stays.
+_USAGE_DAILY_READY = False
+
+
+def _usage_daily_add(uid: int, day: str, rows: int) -> int:
+    """Add `rows` to (uid, day); -> the total BEFORE adding."""
+    global _USAGE_DAILY_READY
+    with _db() as conn:
+        if not _USAGE_DAILY_READY:
+            conn.execute("""CREATE TABLE IF NOT EXISTS usage_daily (
+                                user_id      INTEGER NOT NULL,
+                                day          TEXT NOT NULL,
+                                curated_rows INTEGER NOT NULL DEFAULT 0,
+                                PRIMARY KEY (user_id, day))""")
+            conn.commit()
+            _USAGE_DAILY_READY = True
+        row = conn.execute("SELECT curated_rows FROM usage_daily WHERE user_id = ? AND day = ?",
+                           (uid, day)).fetchone()
+        used = int(row[0]) if row else 0
+        if rows:
+            conn.execute("INSERT INTO usage_daily (user_id, day, curated_rows) VALUES (?, ?, ?) "
+                         "ON CONFLICT (user_id, day) DO UPDATE SET "
+                         "curated_rows = usage_daily.curated_rows + excluded.curated_rows",
+                         (uid, day, rows))
+            conn.commit()
+    return used
 
 
 def _curated_allowance(request: Request, limit: int) -> int:
@@ -15793,15 +15892,16 @@ def _curated_allowance(request: Request, limit: int) -> int:
     except Exception:
         cap, budget = 100, 3000
     lim = cap if (not limit or limit <= 0 or limit > cap) else int(limit)
-    uid = caller.get("user_id", "?")
+    try:
+        uid = int(caller.get("user_id"))
+    except (TypeError, ValueError):
+        uid = -1                          # no identifiable caller: one shared bucket
     day = time.strftime("%Y-%m-%d")
-    for k in [k for k in _CURATED_TALLY if k[1] != day]:
-        _CURATED_TALLY.pop(k, None)
-    used = _CURATED_TALLY.get((uid, day), 0)
+    used = _usage_daily_add(uid, day, 0)
     if used >= budget:
         print(f"[QUOTA] user {uid} refused: {used} curated rows today (budget {budget})")
         raise HTTPException(status_code=429, detail="You've reached today's browsing limit. Please come back tomorrow.")
-    _CURATED_TALLY[(uid, day)] = used + lim
+    _usage_daily_add(uid, day, lim)
     if used < budget * 0.8 <= used + lim:
         print(f"[QUOTA] user {uid} passed 80% of today's curated budget ({used + lim}/{budget})")
     return lim

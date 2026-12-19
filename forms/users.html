@@ -70,7 +70,7 @@
     <main class="ed-content"><div class="ed-page" id="page"></div></main>
   </div>
 
-  <script src="/forms/library-shell.js?v=20261219b"></script>
+  <script src="/forms/library-shell.js?v=20261219c"></script>
   <script>
     const $ = (s) => document.querySelector(s);
 
@@ -507,7 +507,7 @@
           show(d.detail || 'No master password is configured. Run: python set_master_password.py', true);
           return;
         }
-        if (r.status === 429) { show('Too many attempts. Wait 15 minutes.', true); return; }
+        if (r.status === 429) { const d429 = await r.json().catch(() => ({})); show(d429.detail || 'Too many attempts. Try again in a few minutes.', true); return; }
         if (!r.ok) {
           const d = await r.json().catch(() => ({}));
           show(d.detail || 'Incorrect password or code.', true); return;
