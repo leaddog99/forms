@@ -137,6 +137,49 @@ def _map_error(e: psycopg.Error) -> sqlite3.Error:
     return DatabaseError(msg)
 
 
+# --------------------------------------------------------------------------- error record
+
+# Every error this connection raises is also written to logs/db_errors/<date>.jsonl,
+# with the app line that ran the statement, BEFORE the caller sees it. A caller
+# that catches the error and carries on leaves no trace otherwise: from 12-05 to
+# 12-19 the token journal's setup dropped the table on every write, the write
+# failed, a try/except printed one line in a log nobody read, and two weeks of
+# rows were lost. health_check.py reads these files every morning.
+_APP_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_ERROR_DIR = os.path.join(_APP_ROOT, "logs", "db_errors")
+_OWN_FILES = ("pg_compat.py", os.path.join("pipeline", "db.py"), "contextlib.py")
+
+
+def _call_site() -> str:
+    """The first frame outside this module, db.py and contextlib: the app line."""
+    import sys
+    f = sys._getframe(2)
+    while f is not None:
+        fn = f.f_code.co_filename
+        if not fn.endswith(_OWN_FILES):
+            rel = os.path.relpath(fn, _APP_ROOT) if fn.startswith(_APP_ROOT) else fn
+            return f"{rel.replace(os.sep, '/')}:{f.f_lineno} {f.f_code.co_name}"
+        f = f.f_back
+    return "?"
+
+
+def _record_error(e: BaseException, sql: Any) -> None:
+    """Best effort: recording must never turn into a second failure."""
+    try:
+        import json
+        import sys
+        now = time.strftime("%Y-%m-%dT%H:%M:%S")
+        entry = {"at": now, "pid": os.getpid(),
+                 "process": os.path.basename(sys.argv[0] if sys.argv and sys.argv[0] else "?"),
+                 "site": _call_site(), "kind": type(e).__name__, "error": _first_line(e)[:300],
+                 "sql": " ".join(str(sql or "").split())[:200]}
+        os.makedirs(_ERROR_DIR, exist_ok=True)
+        with open(os.path.join(_ERROR_DIR, now[:10] + ".jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps(entry) + "\n")
+    except Exception:
+        pass
+
+
 # --------------------------------------------------------------------------- adapters
 
 
@@ -721,11 +764,20 @@ class Connection:
         try:
             pg.execute(verb)
         except psycopg.Error as e:
-            raise _map_error(e) from e
+            mapped = _map_error(e)
+            _record_error(mapped, verb)
+            raise mapped from e
         finally:
             self._pool.putconn(pg)
 
     def _run(self, cur: Cursor, sql: str, params, *, many: bool) -> None:
+        try:
+            self._run_statement(cur, sql, params, many=many)
+        except sqlite3.Error as e:      # UnportedSQL and every mapped server error
+            _record_error(e, sql)
+            raise
+
+    def _run_statement(self, cur: Cursor, sql: str, params, *, many: bool) -> None:
         if self._closed:
             raise ProgrammingError("Cannot operate on a closed database.")
         if _ANY_DDL.match(str(sql)):

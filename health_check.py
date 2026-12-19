@@ -1,0 +1,481 @@
+"""health_check.py — does the app still do what it should? Run every morning with the
+backup check (section F of backup_check.py, one email and one alert for both).
+
+Why it exists: from 2026-12-05 to 12-19 every token-journal write dropped the journal
+table on Postgres (a SQLite-era type check). The write path caught its own error and
+printed one line in a log nobody read; nothing failed visibly, and two weeks of cost
+records were lost. A backup check proves the data was COPIED; this proves the app is
+not quietly destroying or failing to write it. Each check states the answer it
+expects; anything else is a failure, by name.
+
+  1. tables     no table that existed yesterday is gone
+  2. rows       no table lost half its rows overnight (the journal lost ~100% at
+                every write); a smaller drop in a table not expected to shrink is a note
+  3. journal    bcc_token_journal was not recreated (its lowest id is unchanged) and
+                a write of two rows keeps both (the exact test that would have caught
+                12-05); the two test rows are then deleted
+  4. db errors  every error the database layer raised in the last 24 hours, swallowed
+                or not (pg_compat writes them to logs/db_errors/). A missing table or
+                column, unported SQLite, a syntax error, a table "already exists" =
+                failure; uniqueness clashes and lock waits = a counted note
+  5. logs       the server log and job logs of the last 24 hours hold none of the
+                lines that mean a broken database path
+  6. features   search returns a known recipe; dish, recipe and product similarity
+                return the item itself first at distance ~0
+  7. jobs       no job failed in the last 24 hours on a database error
+
+G. what should have run, and did:
+  tasks         the Windows scheduled tasks ran within their period, result 0
+  schedule      the hourly schedule finished within 2h; dish refresh passes on time
+  scheduled     every enabled scheduled job ran within 1.5x its interval and succeeded
+  service       the BCC service is running
+  daily writers a table written on 10+ of the previous 14 days was written yesterday
+                or today (catches a process that stopped without any error at all)
+
+    python health_check.py           # print the report; exit 1 on any failure
+State between runs: logs/health_state.json (yesterday's tables and row counts).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import glob
+import json
+import os
+import re
+import sys
+import urllib.request
+from collections import Counter
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+STATE = HERE / "logs" / "health_state.json"
+ERRORS_DIR = HERE / "logs" / "db_errors"
+SERVER_LOG = HERE / "uvicorn_stdout.log"
+JOB_LOGS = HERE / "logs"
+SEARCH_URL = "http://127.0.0.1:8009/recipes/search?user_id=0&q=chowder&limit=5&facets=0"
+
+# A drop this large in one day is a failure in any table (the journal: ~100%).
+SHRINK_FAIL = 0.5
+# Tables that shrink by design, and by how much a day is still normal.
+EXPECTED_SHRINK = {
+    "page_fetch_cache": 0.9,     # purged by age
+    "llm_extract_cache": 0.5,    # rebuilt per URL
+    "dish_run_data_points": 0.5, # delete-and-replace per dish refresh
+    "system_alerts": 1.0,
+}
+# Lines that mean a broken database path, wherever they appear.
+BAD_LOG_LINES = re.compile(
+    r"UnportedSQL|no such table|no such column|syntax error at or near|"
+    r"relation \"[^\"]+\" does not exist|journal (?:\w+ )?failed|"
+    r"token-journal write failed", re.I)
+# Error kinds/messages from logs/db_errors that are always a failure.
+DB_ERROR_FAIL = re.compile(r"UnportedSQL|no such table|no such column|syntax error|"
+                           r"already exists|does not exist|DataError|ProgrammingError", re.I)
+# Recorded errors that are part of normal work: (site prefix, message part, why).
+# Add an entry only with the reason it is normal.
+EXPECTED_DB_ERRORS: list[tuple[str, str, str]] = []
+
+
+class Report:
+    """The same three calls as backup_check.Report, so either can be passed in."""
+    def __init__(self):
+        self.lines, self.fails = [], []
+
+    def ok(self, msg):
+        self.lines.append(f"  ok    {msg}")
+
+    def note(self, msg):
+        self.lines.append(f"  note  {msg}")
+
+    def fail(self, msg):
+        self.lines.append(f"  FAIL  {msg}")
+        self.fails.append(msg)
+
+
+def _conn():
+    from dotenv import load_dotenv
+    load_dotenv(HERE / ".env")
+    from input.pipeline.db import connect
+    return connect("recipes.db")
+
+
+def _counts(conn) -> dict[str, int]:
+    tables = [r[0] for r in conn.execute(
+        "SELECT table_name FROM information_schema.tables "
+        "WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY 1").fetchall()]
+    return {t: conn.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tables}
+
+
+def check_tables_and_rows(r, conn, prev: dict) -> dict:
+    counts = _counts(conn)
+    before = prev.get("counts") or {}
+    if not before:
+        r.note(f"first run: {len(counts)} tables recorded; row changes are judged from tomorrow")
+        return counts
+    gone = sorted(set(before) - set(counts))
+    for t in gone:
+        r.fail(f"table {t} is GONE (it had {before[t]:,} rows yesterday)")
+    if not gone:
+        r.ok(f"all {len(before)} tables from yesterday still exist ({len(counts)} now)")
+    shrank = 0
+    for t, n in sorted(counts.items()):
+        b = before.get(t)
+        if not b or n >= b:
+            continue
+        lost = (b - n) / b
+        allowed = EXPECTED_SHRINK.get(t)
+        if allowed is not None and lost <= allowed:
+            continue
+        shrank += 1
+        if lost >= SHRINK_FAIL and b >= 20:
+            r.fail(f"table {t} lost {lost:.0%} of its rows overnight ({b:,} -> {n:,})")
+        else:
+            r.note(f"table {t} shrank {b:,} -> {n:,} ({lost:.1%})")
+    if not shrank:
+        r.ok("no table lost rows it should keep")
+    return counts
+
+
+def check_journal(r, conn, prev: dict) -> int | None:
+    from input.pipeline.token_journal import write_usage_entries
+    lo = conn.execute("SELECT min(id) FROM bcc_token_journal").fetchone()[0]
+    was = prev.get("journal_min_id")
+    if was is not None and lo is not None and lo != was:
+        r.fail(f"bcc_token_journal was recreated: its lowest id moved {was} -> {lo}")
+    entry = {"operation": "health_check", "model": "none", "input_tokens": 0,
+             "output_tokens": 0, "meta": {"ok": True, "provider": "health_check"}}
+    write_usage_entries(conn, user_id=0, recipe_id=None, entries=[entry])
+    write_usage_entries(_conn(), user_id=0, recipe_id=None, entries=[entry])
+    n = conn.execute("SELECT count(*) FROM bcc_token_journal WHERE operation = 'health_check'").fetchone()[0]
+    conn.execute("DELETE FROM bcc_token_journal WHERE operation = 'health_check'")
+    conn.commit()
+    if n == 2:
+        r.ok("token journal keeps what is written (2 test rows written from 2 connections, both read back, deleted)")
+    else:
+        r.fail(f"token journal: wrote 2 test rows, {n} read back")
+    day = conn.execute("SELECT count(*) FROM bcc_token_journal "
+                       "WHERE created_at::timestamptz > now() - interval '24 hours'").fetchone()[0]
+    r.note(f"token journal: {day:,} model calls recorded in the last 24 hours")
+    return lo if lo is not None else was
+
+
+def check_db_errors(r) -> None:
+    since = dt.datetime.now() - dt.timedelta(hours=24)
+    entries = []
+    for f in sorted(glob.glob(str(ERRORS_DIR / "*.jsonl")))[-2:]:
+        for line in open(f, encoding="utf-8", errors="replace"):
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if dt.datetime.fromisoformat(e["at"]) >= since:
+                entries.append(e)
+    if not ERRORS_DIR.exists():
+        r.fail("logs/db_errors/ does not exist: the database layer is not recording its errors")
+        return
+    groups = Counter((e["site"], e["kind"], re.sub(r"\d+", "N", e["error"])[:120]) for e in entries)
+    bad = normal = 0
+    for (site, kind, msg), n in groups.most_common():
+        why = next((w for s, m, w in EXPECTED_DB_ERRORS if site.startswith(s) and m in msg), None)
+        if why:
+            normal += n
+        elif DB_ERROR_FAIL.search(kind) or DB_ERROR_FAIL.search(msg):
+            bad += n
+            r.fail(f"database error x{n} at {site}: {kind}: {msg}")
+        else:
+            r.note(f"database error x{n} at {site}: {kind}: {msg}")
+    if not bad:
+        r.ok(f"no database errors that mean a broken path ({len(entries)} recorded in 24h"
+             + (f", {normal} of them normal" if normal else "") + ")")
+
+
+def _recent_lines(path: Path, since: dt.datetime, tail_bytes: int = 40_000_000):
+    """Lines of a big log from the last 24 hours (stamped '[YYYY-MM-DD HH:MM:SS...')."""
+    if not path.exists():
+        return []
+    with open(path, "rb") as fh:
+        fh.seek(max(0, path.stat().st_size - tail_bytes))
+        text = fh.read().decode("utf-8", errors="replace")
+    keep, on = [], False
+    stamp = re.compile(r"^\[(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)")
+    for line in text.splitlines():
+        m = stamp.match(line)
+        if m:
+            on = dt.datetime.fromisoformat(m.group(1)) >= since
+        if on:
+            keep.append(line)
+    return keep
+
+
+def check_logs(r) -> None:
+    since = dt.datetime.now() - dt.timedelta(hours=24)
+    hits = Counter()
+    for line in _recent_lines(SERVER_LOG, since):
+        m = BAD_LOG_LINES.search(line)
+        if m:
+            hits[("server log", m.group(0).lower())] += 1
+    for f in glob.glob(str(JOB_LOGS / "*.log")):
+        if dt.datetime.fromtimestamp(os.path.getmtime(f)) < since:
+            continue
+        for line in open(f, encoding="utf-8", errors="replace"):
+            m = BAD_LOG_LINES.search(line)
+            if m:
+                hits[(os.path.basename(f)[:60], m.group(0).lower())] += 1
+    for (where, what), n in hits.most_common(15):
+        r.fail(f"log line x{n} in {where}: '{what}'")
+    if not hits:
+        r.ok("server and job logs of the last 24h hold no broken-database lines")
+
+
+def _vec(x):
+    import numpy as np
+    if isinstance(x, (bytes, bytearray, memoryview)):
+        return np.frombuffer(bytes(x), dtype=np.float32)
+    return np.asarray(x, dtype=np.float32)
+
+
+def check_features(r, conn) -> None:
+    try:
+        with urllib.request.urlopen(SEARCH_URL, timeout=30) as resp:
+            rows = json.loads(resp.read()).get("rows") or []
+        names = [((x.get("data") or {}).get("name") or "") for x in rows]
+        if any("chowder" in n.lower() for n in names):
+            r.ok(f"search 'chowder' finds chowders ({len(rows)} rows, first: {names[0][:50]})")
+        else:
+            r.fail(f"search 'chowder' found no chowder (rows: {names[:3]})")
+    except Exception as e:  # noqa: BLE001
+        r.fail(f"search did not answer: {type(e).__name__}: {e}")
+    from input.pipeline import vector_store as vs
+    probes = (
+        ("dish similarity", "SELECT name, embedding FROM dishes WHERE embedding IS NOT NULL ORDER BY name LIMIT 1",
+         lambda v: vs.find_similar_dishes(conn, v, k=5), "name"),
+        ("recipe similarity", "SELECT id, embedding FROM master_recipes WHERE embedding IS NOT NULL ORDER BY id LIMIT 1",
+         lambda v: vs.find_similar_master_recipes(conn, v, k=5), "id"),
+        ("product similarity", "SELECT product_id, embedding FROM products WHERE embedding IS NOT NULL ORDER BY product_id LIMIT 1",
+         lambda v: vs.find_similar_products(conn, v, k=5), "product_id"),
+    )
+    for label, sql, run, key in probes:
+        try:
+            row = conn.execute(sql).fetchone()
+            if not row:
+                r.note(f"{label}: nothing has an embedding to test with")
+                continue
+            hits = run(_vec(row[1]))
+            top = hits[0] if hits else {}
+            if hits and str(top.get(key)) == str(row[0]) and float(top.get("distance", 1)) < 0.01:
+                r.ok(f"{label}: finds the item itself first, then {len(hits) - 1} neighbours")
+            else:
+                r.fail(f"{label}: asked with {row[0]!r}'s own vector, got {[h.get(key) for h in hits[:3]]}")
+        except Exception as e:  # noqa: BLE001
+            r.fail(f"{label} raised {type(e).__name__}: {e}")
+
+
+def check_jobs(r, conn) -> None:
+    rows = conn.execute(
+        "SELECT id, type, error_detail FROM jobs WHERE status = 'error' "
+        "AND finished_at::timestamptz > now() - interval '24 hours' ORDER BY id").fetchall()
+    db_bad = [x for x in rows if DB_ERROR_FAIL.search(x[2] or "") or BAD_LOG_LINES.search(x[2] or "")]
+    for jid, typ, err in db_bad:
+        r.fail(f"job #{jid} {typ} failed on a database error: {(err or '')[:140]}")
+    others = len(rows) - len(db_bad)
+    if not db_bad:
+        r.ok("no job failed on a database error in the last 24h"
+             + (f" ({others} failed for other reasons)" if others else ""))
+    elif others:
+        r.note(f"{others} more job(s) failed for other reasons")
+
+# --------------------------------------------------------------- G. what should have run
+
+# Windows scheduled tasks this app depends on, and the most hours that may pass
+# between runs. (The backup check is this program; it cannot judge itself.)
+EXPECTED_TASKS = {
+    "BCC Recipes DB Backup": 26,   # nightly 01:30: backup, standby sync, offsite
+    "BCC Dish Schedule": 2,        # hourly: bcc_schedule.bat -> due dish refreshes + scheduled jobs
+}
+SCHEDULE_LOG = HERE / "jobs_schedule.log"
+# A table written on at least this many of the 14 days before yesterday is written
+# by something that runs daily; if nothing reached it yesterday or today, that
+# something stopped.
+DAILY_DAYS = 10
+_TS_COLUMNS = ("created_at", "updated_at", "ts", "captured_at", "fetched_at", "at")
+
+
+def check_tasks(r) -> None:
+    import subprocess
+    for name, max_h in EXPECTED_TASKS.items():
+        out = subprocess.run(["schtasks", "/Query", "/TN", name, "/FO", "LIST", "/V"],
+                             capture_output=True, text=True, timeout=60).stdout
+        res = re.search(r"Last Result:\s*(-?\d+)", out)
+        when = re.search(r"Last Run Time:\s*(.+)", out)
+        if not res or not when:
+            r.fail(f"scheduled task '{name}' was not found (it should exist and run every {max_h}h "
+                   f"or less; a hand run without admin rights cannot see it)")
+            continue
+        code = int(res.group(1))
+        try:
+            last = dt.datetime.strptime(when.group(1).strip(), "%m/%d/%Y %I:%M:%S %p")
+        except ValueError:
+            r.fail(f"scheduled task '{name}': cannot read its last run time {when.group(1).strip()!r}")
+            continue
+        age = (dt.datetime.now() - last).total_seconds() / 3600
+        if age > max_h:
+            r.fail(f"scheduled task '{name}' has not run for {age:.0f}h (expected every {max_h}h or less)")
+        elif code not in (0, 267009):          # 267009 = running now
+            r.fail(f"scheduled task '{name}' last run ended with result {code} (0x{code & 0xFFFFFFFF:X})")
+        else:
+            r.ok(f"scheduled task '{name}' ran {age:.1f}h ago, result 0")
+
+
+def check_dish_schedule(r) -> None:
+    """bcc_schedule.bat appends a '---- exit N (date) ----' line every hour, and either
+    runs a pass of due dish refreshes or says how long ago the last pass was."""
+    if not SCHEDULE_LOG.exists():
+        r.fail("jobs_schedule.log is missing: the hourly schedule has never written")
+        return
+    with open(SCHEDULE_LOG, "rb") as fh:
+        fh.seek(max(0, SCHEDULE_LOG.stat().st_size - 400_000))
+        tail = fh.read().decode("utf-8", errors="replace")
+    exits = re.findall(r"---- exit (-?\d+) \(\w+ (\d\d/\d\d/\d{4} [\d:]+)\.\d+\) ----", tail)
+    if not exits:
+        r.fail("jobs_schedule.log has no finished hourly run in its last 400 KB")
+        return
+    code, when = exits[-1]
+    age = (dt.datetime.now() - dt.datetime.strptime(when, "%m/%d/%Y %H:%M:%S")).total_seconds() / 3600
+    if age > 2:
+        r.fail(f"the hourly schedule last finished {age:.0f}h ago")
+    elif code != "0":
+        r.fail(f"the hourly schedule's last run exited {code}")
+    else:
+        r.ok(f"the hourly schedule finished {age * 60:.0f} min ago, exit 0")
+    lp = re.findall(r"Last pass ([\d.]+)h ago; interval is (\d+)h", tail.split("---- exit")[-2] if tail.count("---- exit") > 1 else tail)
+    if lp:
+        ago, every = float(lp[-1][0]), float(lp[-1][1])
+        if ago > every * 1.5:
+            r.fail(f"dish refresh passes: the last was {ago:.0f}h ago, they are due every {every:.0f}h")
+        else:
+            r.ok(f"dish refresh passes on time (last {ago:.0f}h ago, due every {every:.0f}h)")
+
+
+def check_scheduled_jobs(r, conn) -> None:
+    rows = conn.execute(
+        "SELECT name, interval_hours, last_run_at::text, last_status, last_job_id "
+        "FROM scheduled_jobs WHERE enabled = 1 ORDER BY name").fetchall()
+    now = dt.datetime.now(dt.timezone.utc)
+    late = 0
+    for name, every, last, status, job_id in rows:
+        if not last:
+            r.fail(f"scheduled job '{name}' has never run (due every {every:g}h)")
+            late += 1
+            continue
+        t = dt.datetime.fromisoformat(last.replace(" ", "T").replace("Z", "+00:00"))
+        if t.tzinfo is None:
+            t = t.replace(tzinfo=dt.timezone.utc)
+        age = (now - t).total_seconds() / 3600
+        if age > every * 1.5 + 2:
+            r.fail(f"scheduled job '{name}' last ran {age:.0f}h ago; it is due every {every:g}h")
+            late += 1
+        elif status != "success":
+            r.fail(f"scheduled job '{name}' last run (job #{job_id}) ended '{status}'")
+            late += 1
+    if not late:
+        r.ok(f"all {len(rows)} scheduled jobs ran on time and succeeded")
+
+
+def check_service(r) -> None:
+    import subprocess
+    out = subprocess.run(["sc", "query", "BCC"], capture_output=True, text=True, timeout=30).stdout
+    if "RUNNING" in out:
+        r.ok("the BCC service is running")
+    else:
+        r.fail("the BCC service is NOT running: " + " ".join(out.split())[:120])
+
+
+def check_daily_writers(r, conn) -> None:
+    """Tables something writes every day: did anything write them yesterday or today?"""
+    cols = {}
+    for t, c in conn.execute("SELECT table_name, column_name FROM information_schema.columns "
+                             "WHERE table_schema = 'public'").fetchall():
+        cols.setdefault(t, set()).add(c)
+    today = dt.date.today()
+    lo, hi = (today - dt.timedelta(days=16)).isoformat(), (today - dt.timedelta(days=1)).isoformat()
+    stopped, watched = [], 0
+    for t in sorted(cols):
+        c = next((x for x in _TS_COLUMNS if x in cols[t]), None)
+        if not c:
+            continue
+        day = f'left("{c}"::text, 10)'
+        before, recent = conn.execute(
+            f'SELECT count(DISTINCT {day}) FILTER (WHERE {day} < ?), '
+            f'count(*) FILTER (WHERE {day} >= ?) FROM "{t}" WHERE {day} >= ?',
+            (hi, hi, lo)).fetchone()
+        if (before or 0) >= DAILY_DAYS:
+            watched += 1
+            if not recent:
+                stopped.append((t, c, before))
+    for t, c, n in stopped:
+        r.fail(f"table {t} was written on {n} of the 14 days before yesterday, and nothing since "
+               f"(by {c}): whatever writes it has stopped")
+    if not stopped:
+        r.ok(f"every table written daily ({watched} of them) was written yesterday or today")
+
+
+def run_expected(r, conn) -> None:
+    for name, fn in (("tasks", lambda: check_tasks(r)),
+                     ("hourly schedule", lambda: check_dish_schedule(r)),
+                     ("scheduled jobs", lambda: check_scheduled_jobs(r, conn)),
+                     ("service", lambda: check_service(r)),
+                     ("daily writers", lambda: check_daily_writers(r, conn))):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            r.fail(f"the {name} check itself failed: {type(e).__name__}: {e}")
+
+
+def run(r) -> None:
+    """Add sections F and G's lines to a report (backup_check's, or our own)."""
+    prev = {}
+    if STATE.exists():
+        try:
+            prev = json.loads(STATE.read_text(encoding="utf-8"))
+        except ValueError:
+            prev = {}
+    try:
+        conn = _conn()
+    except Exception as e:  # noqa: BLE001
+        r.fail(f"could not open the database: {type(e).__name__}: {e}")
+        return
+    state = {"at": dt.datetime.now().isoformat(timespec="seconds")}
+    for name, fn in (("tables", lambda: state.__setitem__("counts", check_tables_and_rows(r, conn, prev))),
+                     ("journal", lambda: state.__setitem__("journal_min_id", check_journal(r, conn, prev))),
+                     ("db errors", lambda: check_db_errors(r)),
+                     ("logs", lambda: check_logs(r)),
+                     ("features", lambda: check_features(r, conn)),
+                     ("jobs", lambda: check_jobs(r, conn))):
+        try:
+            fn()
+        except Exception as e:  # noqa: BLE001
+            r.fail(f"the {name} check itself failed: {type(e).__name__}: {e}")
+    r.lines.append("G. what should have run")
+    run_expected(r, conn)
+    if "counts" in state:            # keep yesterday's numbers if today's count failed
+        STATE.parent.mkdir(exist_ok=True)
+        STATE.write_text(json.dumps({**prev, **state}, indent=1), encoding="utf-8")
+
+
+def main() -> int:
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+    r = Report()
+    r.lines.append("F. app health")
+    run(r)
+    print(f"HEALTH CHECK {dt.datetime.now():%Y-%m-%d %H:%M}: "
+          + (f"{len(r.fails)} PROBLEM(S)" if r.fails else "all good"))
+    print("\n".join(r.lines))
+    return 1 if r.fails else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -23,6 +23,9 @@ backup wrote about itself:
                meant to load. "standby sync exit code: 0" proves the script ended, not
                that the standby has the data.
   E. offsite   Google Drive holds a recipes_*.sql.gz from last night.
+  F. app       health_check.py: tables and rows kept, token journal keeps what is
+               written, database errors (swallowed ones too), log lines, search and
+               similarity answer as expected, jobs. Added 2026-12-19.
   On Postgres (DB_BACKEND=postgres, from the engine cut-over) A reads the bcc_*.dump
   instead: restore-verified, fresh, not shrunken; D compares against its counts.json;
   E looks for bcc_*.dump.
@@ -404,6 +407,15 @@ def main() -> int:
                 check_bailey(r, snap)
         else:
             check_cloud(r)
+    # F. Is the app itself still writing and finding what it should? (health_check.py:
+    # the token journal was emptied at every write for two weeks while every backup
+    # passed, because a backup only proves the data was copied.)
+    r.lines.append("F. app health")
+    try:
+        import health_check
+        health_check.run(r)
+    except Exception as e:  # noqa: BLE001
+        r.fail(f"the app health check could not run: {type(e).__name__}: {e}")
     head = (f"BACKUP CHECK {dt.datetime.now():%Y-%m-%d %H:%M} on {__import__('socket').gethostname()}: "
             + (f"{len(r.fails)} PROBLEM(S)" if r.fails else "all good"))
     body = head + "\n\n" + "\n".join(r.lines)
