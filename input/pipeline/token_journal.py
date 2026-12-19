@@ -33,14 +33,10 @@ from typing import Any, Optional
 
 
 def ensure_bcc_token_journal_table(conn: sqlite3.Connection) -> None:
-    # One-time migration: if a legacy TEXT-PK version of this table exists
-    # (from earlier in this dev cycle), drop it. The app didn't ship; only
-    # transient dev rows live there.
-    info = conn.execute("PRAGMA table_info(bcc_token_journal)").fetchall()
-    if info:
-        id_col = next((row for row in info if row[1] == "id"), None)
-        if id_col and id_col[2].upper() != "INTEGER":
-            conn.execute("DROP TABLE bcc_token_journal")
+    # Create-if-missing ONLY. Never drop: a type check that dropped this table
+    # when its id was not "INTEGER" (a one-off SQLite clean-up) read Postgres's
+    # "BIGINT" as wrong and emptied the journal on EVERY write from the 12-05
+    # cut-over to 12-19 - all cost rows of those two weeks were lost.
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS bcc_token_journal (
