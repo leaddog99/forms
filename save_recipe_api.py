@@ -3148,7 +3148,17 @@ def get_search_defaults(user_id: int = PLACEHOLDER_USER_ID):
 
 
 @app.get("/users")
-def list_users():
+def list_users(request: Request):
+    """Accounts. manage_users sees every account; anyone else signed in sees only
+    their own record (the store picker then offers just themselves). Until
+    2026-12-19 this had no check at all and listed every member's email address
+    to anyone on the internet."""
+    caller = _resolve_caller(request)
+    if caller is None:
+        raise HTTPException(status_code=401,
+                            detail="Your session has expired or you are not signed in. "
+                                   "Sign in again to continue.")
+    only = None if auth_lib.can(caller, "manage_users") else int(caller["user_id"])
     try:
         with _db() as conn:
             auth_lib.ensure_password_column(conn)
@@ -3157,7 +3167,8 @@ def list_users():
                 "SELECT user_id, ghost_uuid, email, name, status, "
                 "subscription_tier, role, created_at, updated_at, password_hash, "
                 "COALESCE(email_verified, 0), email_verified_at, search_defaults "
-                "FROM users ORDER BY user_id"
+                "FROM users " + ("WHERE user_id = ? " if only is not None else "")
+                + "ORDER BY user_id", ((only,) if only is not None else ())
             ).fetchall()
             return [
                 {
@@ -3837,12 +3848,22 @@ async def update_user(user_id: int, request: Request):
     if user_id == 0:
         raise HTTPException(status_code=403,
                             detail="user_id 0 is reserved for master_recipes")
+    # Your own name, email and search defaults are yours to change; anything that
+    # decides what an account may do (role, status, tier, ghost link), and anyone
+    # else's record, needs manage_users. Until 2026-12-19 there was no check here.
+    caller = _require_self_or_perm(request, user_id, "manage_users")
     try:
         payload = await request.json()
     except Exception as e:
         raise HTTPException(status_code=400, detail=f"Bad JSON: {e}") from e
 
     allowed = {"name", "email", "status", "subscription_tier", "ghost_uuid", "role", "search_defaults"}
+    if not auth_lib.can(caller, "manage_users"):
+        privileged = sorted(k for k in payload if k in allowed - {"name", "email", "search_defaults"})
+        if privileged:
+            raise HTTPException(status_code=403,
+                                detail=f"Changing {', '.join(privileged)} needs the "
+                                       f"'manage_users' permission.")
     sets = []
     params: list = []
     for k in allowed:
@@ -3871,6 +3892,12 @@ async def update_user(user_id: int, request: Request):
             v = role_norm
         sets.append(f"{k} = ?")
         params.append(v)
+        if k == "email":
+            # A different address is unproven until its own link is clicked. SET
+            # expressions read the OLD row, so an unchanged address keeps its flag.
+            sets.append("email_verified = CASE WHEN lower(COALESCE(email, '')) = "
+                        "lower(COALESCE(?, '')) THEN email_verified ELSE 0 END")
+            params.append(v)
     if not sets:
         raise HTTPException(status_code=400, detail="no updatable fields in body")
     now = datetime.now(timezone.utc).isoformat()
@@ -3908,14 +3935,15 @@ async def update_user(user_id: int, request: Request):
 
 
 @app.delete("/users/{user_id}")
-def delete_user(user_id: int):
-    """Refuse to delete a user that still owns recipes — orphans break
+def delete_user(user_id: int, request: Request):
+    """manage_users only (until 2026-12-19 there was no check). Refuse to delete a user that still owns recipes — orphans break
     referential expectations elsewhere (token journal, claim provenance,
     sidebar lookups). Caller must reassign or delete those recipes first.
     user_id 0 is master, never deletable from here."""
     if user_id == 0:
         raise HTTPException(status_code=403,
                             detail="user_id 0 is reserved for master_recipes")
+    _require_perm(request, "manage_users")
     try:
         with _db() as conn:
             count = conn.execute(

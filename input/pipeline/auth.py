@@ -10,13 +10,10 @@ The permission map lives here (in code, not schema) so we can evolve
 the rules without a migration. Add a new permission key, add it to the
 roles that should have it, redeploy.
 
-User identification today: the frontend sends X-Self-User-Id on each
-request (read from the localStorage `app:self_user_id` set at picker
-login). `resolve_user(request)` looks it up. Pre-Ghost this trusts the
-client header for MEMBER identities — acceptable only because the
-perimeter is closed (Cloudflare Access in front of the tunnel). When
-Ghost integrates, the same function reads + verifies the Ghost session
-JWT cookie instead; callers and gates don't change.
+User identification: the frontend sends X-Self-User-Id (a claim) with
+X-Session-Token (the proof, from POST /auth/login or /auth/signup), or an
+API key (bookmarklets). `resolve_user` accepts the claim only with a valid
+token for that uid. Staff roles also need X-Master-Token.
 
 MASTER (user 0) IS NOT HEADER-GRANTABLE — 2026-07-29.
 Until this date `X-Self-User-Id: 0` alone returned a synthetic 'owner'
@@ -361,11 +358,9 @@ def resolve_api_key(conn: sqlite3.Connection, key: Optional[str],
 # Same primitives as the master password, with the user_id bound INTO the
 # signature so a token minted for one account cannot be replayed as another.
 #
-# Rollout without a flag day: a password being set is what enforces it. An
-# account with a password_hash must present a valid token and the
-# X-Self-User-Id header alone is refused; an account without one still resolves
-# by header (logged, loudly). Set passwords one at a time and each account
-# hardens as you go — no global switch to flip and forget.
+# Every account needs a session token (or an API key); the X-Self-User-Id
+# header alone is refused for all of them (2026-12-19; until then an account
+# without a password resolved by header, the rollout's way to avoid a flag day).
 
 USER_TOKEN_TTL = 30 * 24 * 3600      # a customer session, not an admin one
 
@@ -594,20 +589,14 @@ def resolve_user(conn: sqlite3.Connection, self_user_id_header: Optional[str],
     if not row:
         return None
 
-    # If this account has a password, the header alone is NOT enough — a valid
-    # session token for this exact uid is required. An API key already proved
-    # identity cryptographically, so it satisfies this too.
-    #
-    # Accounts with no password still resolve by header, which is how the
-    # rollout avoids a flag day: each account hardens the moment a password is
-    # set. The warning is deliberately noisy — an un-passworded account is a
-    # spoofable one and should not go unnoticed.
-    if not api_key and user_password_hash(conn, uid):
-        if not verify_user_token(session_token, uid):
-            return None
-    elif not api_key:
-        print(f"[AUTH] user {uid} resolved by UNVERIFIED header "
-              f"(no password set on this account)")
+    # The header is only a CLAIM: a valid session token for this exact uid (or
+    # an API key, which already proved identity) is required, always. Until
+    # 2026-12-19 an account with NO password resolved by the header alone, so
+    # the rollout could harden accounts one at a time; by then every account
+    # had a password, and accounts created without one (mail-in) would have
+    # been usable by anyone who sent their number. Gone, not narrowed.
+    if not api_key and not verify_user_token(session_token, uid):
+        return None
 
     # STAFF PERMISSIONS REQUIRE THE CURATOR PASSWORD — not just uid 0.
     # Gating only uid 0 left an identical bypass one number away: user 5 carries
