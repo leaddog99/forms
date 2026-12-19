@@ -694,7 +694,8 @@ def totp_begin(conn: sqlite3.Connection, user_id: int, account: str,
     conn.execute("UPDATE users SET totp_pending = ? WHERE user_id = ?",
                  (totp.seal(secret, s), user_id))
     conn.commit()
-    return {"secret": s, "otpauth_uri": totp.otpauth_uri(s, account, issuer)}
+    uri = totp.otpauth_uri(s, account, issuer)
+    return {"secret": s, "otpauth_uri": uri, "qr_svg": totp.qr_svg(uri)}
 
 
 def totp_confirm(conn: sqlite3.Connection, user_id: int, code: str) -> Optional[list[str]]:

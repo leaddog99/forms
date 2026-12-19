@@ -1146,9 +1146,18 @@
     });
     function showKey(d) {
       const grouped = d.secret.replace(/(.{4})/g, '$1 ').trim();
+      // QR first (2026-12-19): the SVG is drawn by our server (authkit.totp.qr_svg),
+      // so the secret never goes to a QR service. The typed key stays as the
+      // fallback for a phone whose camera won't cooperate, or a server without segno.
+      const qr = (d.qr_svg && /^<svg[\s>]/.test(d.qr_svg)) ? d.qr_svg : '';
       const f = frame('Add it to your authenticator app',
-        '<p style="margin:0 0 8px">In the app choose <i>Add account → Enter a setup key</i> and type this key ' +
-        '(time-based). On a phone with the app installed you can tap the link instead.</p>' +
+        (qr
+          ? '<p style="margin:0 0 8px">In the app tap <i>+ → Scan a QR code</i> and point the phone at this:</p>' +
+            '<div style="display:flex;justify-content:center;margin:0 0 10px">' + qr + '</div>' +
+            '<p style="margin:0 0 6px;font-size:.85rem;color:var(--muted,#6b5b4f)">Can\'t scan? Choose ' +
+            '<i>Enter a setup key</i> instead and type this (time-based):</p>'
+          : '<p style="margin:0 0 8px">In the app choose <i>Add account → Enter a setup key</i> and type this key ' +
+            '(time-based). On a phone with the app installed you can tap the link instead.</p>') +
         '<div style="font:600 1.05rem ui-monospace,Consolas,monospace;letter-spacing:.04em;background:#faf6f1;' +
         'border-radius:8px;padding:10px 12px;user-select:all">' + escapeHtml(grouped) + '</div>' +
         '<p style="margin:8px 0 12px"><a href="' + escapeHtml(d.otpauth_uri) + '">Open in authenticator app</a></p>' +
