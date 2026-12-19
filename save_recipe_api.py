@@ -1811,6 +1811,64 @@ async def _public_host_gate(request: Request, call_next):
 # a write must still send the header, so another site can never make a
 # logged-in browser change anything (SameSite=Strict as well).
 MASTER_COOKIE = "bcc_master"
+SESSION_COOKIE = "bcc_session"
+
+
+def _cookie_secure(request: Request) -> bool:
+    return (request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto") == "https")
+
+
+def _set_session_cookie(resp, request: Request, token: str) -> None:
+    """The member session as an HttpOnly cookie, so page navigations, pictures
+    and the cook view (which sends no headers) count as signed in. SameSite=
+    Strict: another site can never make the browser send it."""
+    resp.set_cookie(SESSION_COOKIE, token, max_age=auth_lib.USER_TOKEN_TTL,
+                    httponly=True, samesite="strict", secure=_cookie_secure(request))
+
+
+def _caller_or_cookie(request: Request) -> Optional[dict]:
+    """Who is calling, by header first, then by the session or master cookie."""
+    caller = _resolve_caller(request)
+    if caller is not None:
+        return caller
+    if auth_lib.verify_master_token(request.cookies.get(MASTER_COOKIE)):
+        return auth_lib.MASTER_USER
+    tok = request.cookies.get(SESSION_COOKIE)
+    if tok and "." in tok:
+        with _db() as conn:
+            return auth_lib.resolve_user(conn, tok.split(".", 1)[0], None, None, tok)
+    return None
+
+
+_MEMBERS_ONLY_HTML = """<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Members only</title><style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
+background:#faf6f1;color:#1f1611;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+.b{text-align:center;padding:32px;max-width:26rem}h1{font-size:1.4rem;margin:0 0 8px}
+p{color:#6b5b4f;margin:0 0 20px;line-height:1.5}
+a{display:inline-block;padding:10px 20px;background:#b8602a;color:#fff;
+text-decoration:none;border-radius:9px;font-weight:600}
+</style></head><body><div class="b">
+<h1>Members only</h1>
+<p>Best Cooks Club is in a private beta. Sign in to continue.</p>
+<a href="/">Sign in</a>
+</div><script>
+/* A member signed in before the session cookie existed holds the token only in
+   this browser's storage, which a page navigation cannot send. Trade it for the
+   cookie once, then come back. Throttled so a bad token cannot loop. */
+try {
+  var t = localStorage.getItem('app:session_token'), m = localStorage.getItem('app:master_token'),
+      u = localStorage.getItem('app:self_user_id'), last = +sessionStorage.getItem('bcc_heal') || 0;
+  if ((t || m) && Date.now() - last > 60000) {
+    sessionStorage.setItem('bcc_heal', String(Date.now()));
+    var h = {}; if (u !== null) h['X-Self-User-Id'] = u;
+    if (t) h['X-Session-Token'] = t; if (m) h['X-Master-Token'] = m;
+    fetch('/auth/session', {method: 'POST', headers: h}).then(function (r) { if (r.ok) location.reload(); });
+  }
+} catch (e) {}
+</script></body></html>"""
 
 
 @app.middleware("http")
@@ -3394,13 +3452,62 @@ async def auth_master(request: Request):
         raise HTTPException(status_code=503, detail="Master token secret unavailable.")
     _MASTER_FAILS.pop(ip, None)
     print(f"[AUTH] master login OK from {ip}")
-    resp = JSONResponse({"token": token, "expires_in": auth_lib.MASTER_TOKEN_TTL})
+    resp = JSONResponse({"token": token, "expires_in": auth_lib.master_token_ttl()})
     # For page navigations on the admin host (log links, job streams), which
     # cannot carry the header. GET only; see _admin_host_staff_gate.
-    resp.set_cookie(MASTER_COOKIE, token, max_age=auth_lib.MASTER_TOKEN_TTL,
+    resp.set_cookie(MASTER_COOKIE, token, max_age=auth_lib.master_token_ttl(),
                     httponly=True, samesite="strict",
                     secure=(request.url.scheme == "https"
                             or request.headers.get("x-forwarded-proto") == "https"))
+    return resp
+
+
+@app.middleware("http")
+async def _members_only_gate(request: Request, call_next):
+    """Controlled beta: a caller who is not signed in gets the members-only page
+    (or a 401 for an API call), except for what signing in itself needs. See
+    host_gate.anonymous_ok. Registered last, so it runs first."""
+    if _host_gate.anonymous_ok(request.url.path, request.method):
+        return await call_next(request)
+    from starlette.concurrency import run_in_threadpool
+    try:
+        caller = await run_in_threadpool(_caller_or_cookie, request)
+    except Exception as e:                # fail closed, and say why in the log
+        print(f"[MEMBERGATE] caller lookup failed: {type(e).__name__}: {e}")
+        caller = None
+    if caller is not None:
+        return await call_next(request)
+    ip = (request.client.host if request.client else "?") or "?"
+    print(f"[MEMBERGATE] anonymous refused {request.method} {request.url.path} from {ip}")
+    if "text/html" in (request.headers.get("accept") or ""):
+        return HTMLResponse(_MEMBERS_ONLY_HTML, status_code=401)
+    return JSONResponse({"detail": "Members only. Sign in to continue."}, status_code=401)
+
+
+@app.post("/auth/session")
+def auth_session(request: Request):
+    """Trade header credentials for the navigation cookies (members signed in
+    before the cookies existed; the shell calls this once per tab)."""
+    caller = _resolve_caller(request)
+    if caller is None:
+        raise HTTPException(status_code=401, detail="Not signed in.")
+    resp = JSONResponse({"ok": True, "user_id": caller.get("user_id")})
+    tok = request.headers.get("x-session-token")
+    if tok and auth_lib.verify_user_token(tok, int(caller.get("user_id", -1))):
+        _set_session_cookie(resp, request, tok)
+    mtok = request.headers.get("x-master-token")
+    if auth_lib.verify_master_token(mtok):
+        resp.set_cookie(MASTER_COOKIE, mtok, max_age=auth_lib.master_token_ttl(),
+                        httponly=True, samesite="strict", secure=_cookie_secure(request))
+    return resp
+
+
+@app.delete("/auth/session")
+def auth_session_end():
+    """Sign out: drop both cookies (script cannot clear HttpOnly ones)."""
+    resp = JSONResponse({"signed_out": True})
+    resp.delete_cookie(SESSION_COOKIE)
+    resp.delete_cookie(MASTER_COOKIE)
     return resp
 
 
@@ -3457,6 +3564,7 @@ def auth_me(request: Request):
             # appears is how the client ends up guessing, which is the drift this
             # endpoint now exists to prevent.
             "enrich_available": False,
+            "signup_open": _signup_open(),
         }
     role = user.get("role") or "member"
     return {
@@ -3525,7 +3633,9 @@ async def auth_login(request: Request):
                                                     "run set_master_password.py.")
     _MASTER_FAILS.pop(ip, None)
     print(f"[AUTH] login OK user {uid} from {ip}")
-    return {"user_id": uid, "token": token, "expires_in": auth_lib.USER_TOKEN_TTL}
+    resp = JSONResponse({"user_id": uid, "token": token, "expires_in": auth_lib.USER_TOKEN_TTL})
+    _set_session_cookie(resp, request, token)
+    return resp
 
 
 @app.get("/admin/home-summary")
@@ -3613,6 +3723,16 @@ def admin_home_summary(request: Request):
     return out
 
 
+def _signup_open() -> bool:
+    """Self-signup is OFF unless system_config says otherwise (closed beta)."""
+    try:
+        from input.pipeline.system_config import get_setting
+        return str(get_setting("signup_open", False)).strip().lower() in ("1", "true", "yes", "on")
+    except Exception as e:                # fail closed
+        print(f"[AUTH] signup_open unreadable, treating as closed: {e}")
+        return False
+
+
 @app.post("/auth/signup")
 async def auth_signup(request: Request):
     """Public self-signup: {email, password, name?} -> a member account + token.
@@ -3627,6 +3747,13 @@ async def auth_signup(request: Request):
     there is no mail infrastructure — so an address here is claimed, not proven.
     Worth wiring before the site is promoted."""
     ip = (request.client.host if request.client else "?") or "?"
+    # CONTROLLED BETA (2026-12-19): no new accounts unless system_config
+    # signup_open is true. Staff still create accounts through POST /users.
+    if not _signup_open():
+        print(f"[AUTH] signup refused (beta closed) from {ip}")
+        raise HTTPException(status_code=403,
+                            detail="Best Cooks Club is in a private beta and isn't taking "
+                                   "new members right now.")
     if _master_throttled(ip):
         raise HTTPException(status_code=429,
                             detail="Too many attempts. Wait 15 minutes and try again.")
@@ -3683,9 +3810,12 @@ async def auth_signup(request: Request):
     if not sent.get("ok"):
         print(f"[AUTH] signup verification mail FAILED for {uid}: {sent.get('error')}")
 
-    return {"user_id": uid, "email": email, "name": name, "role": "member",
-            "token": token, "expires_in": auth_lib.USER_TOKEN_TTL,
-            "verification_sent": bool(sent.get("ok"))}
+    resp = JSONResponse({"user_id": uid, "email": email, "name": name, "role": "member",
+                         "token": token, "expires_in": auth_lib.USER_TOKEN_TTL,
+                         "verification_sent": bool(sent.get("ok"))})
+    if token:
+        _set_session_cookie(resp, request, token)
+    return resp
 
 
 # === Email verification ======================================================

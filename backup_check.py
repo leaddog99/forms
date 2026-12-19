@@ -279,15 +279,19 @@ def check_task(r: Report) -> None:
 def _standby_search(name: str) -> dict:
     """The standby's answer to SEARCH: over SSH to its own port when it has no tunnel."""
     if name in STANDBY_SSH:
+        import health_check
+        h = health_check.staff_headers()
+        hdrs = "@{" + ";".join(f"'{k}'='{v}'" for k, v in h.items()) + "}"
         ps = (f"(Invoke-WebRequest -Uri 'http://127.0.0.1:8009{SEARCH}' -UseBasicParsing "
-              f"-TimeoutSec 45).Content")
+              f"-Headers {hdrs} -TimeoutSec 45).Content")
         out = subprocess.run(["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", STANDBY_SSH[name],
                               f'powershell -NoProfile -Command "{ps}"'],
                              capture_output=True, text=True, timeout=90)
         if out.returncode != 0:
             raise RuntimeError((out.stderr or out.stdout).strip().splitlines()[-1][:160])
         return json.loads(out.stdout)
-    with urllib.request.urlopen(f"{BAILEY}{SEARCH}", timeout=45) as resp:
+    import health_check
+    with urllib.request.urlopen(health_check.staff_request(f"{BAILEY}{SEARCH}"), timeout=45) as resp:
         return json.load(resp)
 
 

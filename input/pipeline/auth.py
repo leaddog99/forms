@@ -123,7 +123,7 @@ def permissions_for(role: str) -> list[str]:
 # existing values.
 
 _SCRYPT_N, _SCRYPT_R, _SCRYPT_P = 2 ** 14, 8, 1
-MASTER_TOKEN_TTL = 12 * 3600          # a curator session, not a permanent grant
+MASTER_TOKEN_TTL = 7 * 24 * 3600      # default only; master_token_ttl() reads the setting
 
 
 def hash_password(password: str) -> str:
@@ -168,8 +168,22 @@ def verify_master_password(password: str) -> bool:
     return verify_password(password, os.environ.get("BCC_MASTER_PASSWORD"))
 
 
-def mint_master_token(ttl: int = MASTER_TOKEN_TTL) -> Optional[str]:
+def master_token_ttl() -> int:
+    """How long an admin unlock lasts: system_config `master_session_hours`,
+    default 168 (7 days; the curator found 12 hours too short, 2026-12-19),
+    clamped to 1..720 hours. Unreadable setting -> the default."""
+    hours = 168
+    try:
+        from input.pipeline.system_config import get_setting
+        hours = int(float(get_setting("master_session_hours", 168)))
+    except Exception:
+        pass
+    return max(1, min(hours, 720)) * 3600
+
+
+def mint_master_token(ttl: Optional[int] = None) -> Optional[str]:
     """`<expiry>.<hex sig>` — opaque to the client, verifiable without state."""
+    ttl = ttl or master_token_ttl()
     secret = _token_secret()
     if not secret:
         return None

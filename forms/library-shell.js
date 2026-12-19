@@ -525,7 +525,7 @@
   //
   // The curator token is a stateless HMAC, so "discard" is client-side only: it
   // is gone from THIS browser, but a token copied elsewhere stays valid until it
-  // expires (12h). Real revocation needs a server-side blocklist. Acceptable
+  // expires (master_session_hours, default 7 days). Real revocation needs a server-side blocklist. Acceptable
   // while the token can only be obtained by knowing the password — worth
   // revisiting if tokens ever get longer-lived.
   function clearMasterToken() {
@@ -547,7 +547,7 @@
       localStorage.removeItem('app:master_token');
       localStorage.removeItem('app:session_token');
     } catch (e) { /* private mode */ }
-    _dropMasterCookie();
+    try { window.fetch('/auth/session', { method: 'DELETE', keepalive: true }); } catch (e) { /* offline */ }
     // The front door, not the user editor. This used to send everyone to
     // /forms/users.html, which is an ADMIN page and 404s on the customer host —
     // so signing out of bestcooksclub.com landed on a not-found page. `/` is the
@@ -791,7 +791,7 @@
   //
   // This existed only as the header's inline unlock link, so any FLOW that hit a
   // 403 mid-task had no way to ask for the credential it actually needed. The
-  // master token lasts MASTER_TOKEN_TTL (12h), so a curator who unlocked
+  // master token lasts master_session_hours (default 7 days), so a curator who unlocked
   // yesterday morning is silently demoted today with no prompt anywhere.
   //
   // Returns {ok:true} once /auth/master accepts the password and the token is
@@ -928,6 +928,17 @@
       // Just append; the spacer will be inserted before us by initNav.
       headerInner.appendChild(badge);
     }
+
+    // Members-only beta: page navigations, pictures and the cook view need the
+    // session cookie. A browser signed in before the cookie existed holds only
+    // the header token, so trade it for the cookie once per tab.
+    try {
+      if ((localStorage.getItem('app:session_token') || localStorage.getItem('app:master_token'))
+          && !sessionStorage.getItem('bcc_cookie_synced')) {
+        sessionStorage.setItem('bcc_cookie_synced', '1');
+        window.fetch('/auth/session', { method: 'POST' });
+      }
+    } catch (e) { /* private mode */ }
 
     // Hydrate via /auth/me. patchFetch already attaches X-Self-User-Id.
     window.fetch('/auth/me')

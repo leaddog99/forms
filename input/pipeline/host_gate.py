@@ -125,6 +125,7 @@ _ALLOW: tuple[tuple[str, frozenset[str]], ...] = (
     # otherwise the mail is fine and the link is dead on arrival.
     (r"/auth/verify", frozenset({"GET"})),
     (r"/auth/send-verification", frozenset({"POST"})),
+    (r"/auth/session", frozenset({"POST", "DELETE"})),  # header session -> navigation cookie
 
     # --- a customer's own recipes ------------------------------------------
     (r"/recipes", frozenset({"GET", "POST"})),
@@ -226,6 +227,7 @@ def blocked_reason(host: str, path: str, method: str) -> Optional[str]:
 _ADMIN_OPEN: tuple[tuple[str, frozenset[str]], ...] = (
     (r"/forms/.*", frozenset({"GET"})),
     (r"/auth/master", frozenset({"POST", "DELETE"})),
+    (r"/auth/session", frozenset({"POST", "DELETE"})),
     (r"/favicon\.ico", frozenset({"GET"})),
 )
 _ADMIN_OPEN_COMPILED = tuple((re.compile(rf"^{pat}$"), meths) for pat, meths in _ADMIN_OPEN)
@@ -243,3 +245,36 @@ def staff_only(host: str, path: str, method: str) -> bool:
     if m == "HEAD":
         m = "GET"
     return not any(rx.match(path) and m in meths for rx, meths in _ADMIN_OPEN_COMPILED)
+
+
+# --- Controlled beta: members only, on every host (2026-12-19) -----------------
+# The curator: "right now visitors should get nothing but a message". So an
+# anonymous caller reaches only what signing in needs, plus the bookmarklet's
+# hand-off doors (they take a page IN under a random token and give nothing out;
+# the signed-in popup does the rest). Everything else needs a signed-in member,
+# by header (pages, bookmarklet key) or by the session cookie (navigations).
+
+_ANON_OPEN: tuple[tuple[str, frozenset[str]], ...] = (
+    (r"/", frozenset({"GET"})),                                   # home = the sign-in form
+    (r"/forms/[^/]+\.(css|js|png|svg|ico|jpg|webp|woff2?)", frozenset({"GET"})),  # code + chrome, no data
+    (r"/branding", frozenset({"GET"})),
+    (r"/robots\.txt", frozenset({"GET"})),
+    (r"/favicon\.ico", frozenset({"GET"})),
+    (r"/healthz", frozenset({"GET"})),
+    (r"/auth/(me|login|verify)", frozenset({"GET", "POST"})),
+    (r"/auth/signup", frozenset({"POST"})),                       # refuses while the beta is closed
+    (r"/auth/(master|session)", frozenset({"POST", "DELETE"})),
+    (r"/stage-(markdown|capture|share)", frozenset({"POST"})),
+    (r"/stage-image(/[^/]+)?", frozenset({"POST"})),
+)
+_ANON_OPEN_COMPILED = tuple((re.compile(rf"^{pat}$"), meths) for pat, meths in _ANON_OPEN)
+
+
+def anonymous_ok(path: str, method: str) -> bool:
+    """True when a caller who is not signed in may make this request."""
+    m = (method or "GET").upper()
+    if m == "OPTIONS":
+        return True
+    if m == "HEAD":
+        m = "GET"
+    return any(rx.match(path) and m in meths for rx, meths in _ANON_OPEN_COMPILED)

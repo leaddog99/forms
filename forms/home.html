@@ -97,7 +97,9 @@
       pwf.el.querySelectorAll('.ed-field')[1].hidden = !up;
       $('#switchLine').innerHTML = up
         ? 'Already have an account? <button type="button" class="link" id="toSignin">Sign in</button>'
-        : 'New here? <button type="button" class="link" id="toSignup">Create an account</button>';
+        : (window.__bccSignupOpen
+            ? 'New here? <button type="button" class="link" id="toSignup">Create an account</button>'
+            : 'Best Cooks Club is in a private beta — membership is by invitation.');
       const a = $('#toSignup'), b = $('#toSignin');
       if (a) a.addEventListener('click', () => { mode = 'signup'; say(''); renderAuthMode(); });
       if (b) b.addEventListener('click', () => { mode = 'signin'; say(''); renderAuthMode(); });
@@ -131,7 +133,7 @@
     (async function init() {
       let me = null;
       try { const r = await fetch('/auth/me'); me = r.ok ? await r.json() : null; } catch (e) {}
-      if (!me || !me.user) { $('#anon').hidden = false; renderAuthMode(); return; }
+      if (!me || !me.user) { window.__bccSignupOpen = !!(me && me.signup_open); $('#anon').hidden = false; renderAuthMode(); return; }
       $('#known').hidden = false;
       $('#tagline').textContent = 'Signed in as ' + (me.user.name || ('user ' + me.user.user_id));
       // Customer burger only. Every admin page 404s on this host by design, so

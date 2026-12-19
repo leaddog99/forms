@@ -306,9 +306,21 @@ def _vec(x):
     return np.asarray(x, dtype=np.float32)
 
 
+def staff_headers() -> dict:
+    """The server is members-only (controlled beta, 2026-12-19), so a check signs
+    in as the curator with a 10-minute token minted from this machine's secret."""
+    from input.pipeline import auth as auth_lib
+    tok = auth_lib.mint_master_token(ttl=600)
+    return {"X-Self-User-Id": "0", "X-Master-Token": tok} if tok else {}
+
+
+def staff_request(url: str) -> urllib.request.Request:
+    return urllib.request.Request(url, headers=staff_headers())
+
+
 def check_features(r, conn) -> None:
     try:
-        with urllib.request.urlopen(SEARCH_URL, timeout=30) as resp:
+        with urllib.request.urlopen(staff_request(SEARCH_URL), timeout=30) as resp:
             rows = json.loads(resp.read()).get("rows") or []
         names = [((x.get("data") or {}).get("name") or "") for x in rows]
         if any("chowder" in n.lower() for n in names):
