@@ -3505,6 +3505,70 @@ async def auth_master(request: Request):
     return resp
 
 
+# --- Slowdown (tarpit) for heavy readers (2026-12-19) ---------------------------
+# A person browsing makes a few data requests a minute; a script makes hundreds.
+# Past `slowdown_free_per_min` data requests in the last 60 s, each further
+# request from that account (or address, when anonymous) waits a little longer:
+# `slowdown_step_ms` per request over, capped at `slowdown_max_ms`. A human never
+# notices; a scraper slows to a crawl without being told it was caught. Staff
+# are exempt. Registered BEFORE the members gate, so it runs just inside it and
+# reads the caller that gate resolved (request.state.bcc_caller). The office
+# addresses are on Cloudflare's IP Allow list, which skips Cloudflare's own rate
+# limit; this one applies to everyone.
+import asyncio as _asyncio
+from collections import deque as _deque
+
+_SLOW_PATHS = re.compile(r"^/(recipes|r/|dishes|book|chapters|cookbooks|collections|chefs|search)")
+_SLOW_SKIP_EXT = re.compile(r"\.(jpe?g|png|webp|gif|svg|avif|ico)$", re.I)
+_SLOW_HITS: dict = {}
+_SLOW_CFG = {"at": 0.0, "free": 60, "step": 250, "max": 8000}
+_SLOW_LOGGED: dict = {}
+
+
+def _slow_cfg() -> dict:
+    now = time.time()
+    if now - _SLOW_CFG["at"] > 60:
+        try:
+            from input.pipeline.system_config import get_setting
+            _SLOW_CFG.update(free=int(get_setting("slowdown_free_per_min", 60)),
+                             step=int(get_setting("slowdown_step_ms", 250)),
+                             max=int(get_setting("slowdown_max_ms", 8000)))
+        except Exception as e:
+            print(f"[SLOW] settings unreadable, keeping {_SLOW_CFG}: {e}")
+        _SLOW_CFG["at"] = now
+    return _SLOW_CFG
+
+
+@app.middleware("http")
+async def _slowdown(request: Request, call_next):
+    path = request.url.path
+    if (request.method == "OPTIONS" or not _SLOW_PATHS.match(path)
+            or "/media/" in path or _SLOW_SKIP_EXT.search(path)):   # pictures in a grid are not reads
+        return await call_next(request)
+    caller = getattr(request.state, "bcc_caller", None)
+    if caller is not None and auth_lib.is_staff(caller):
+        return await call_next(request)
+    key = (f"u{caller.get('user_id')}" if caller else
+           "ip" + ((request.client.host if request.client else "?") or "?"))
+    now = time.time()
+    hits = _SLOW_HITS.setdefault(key, _deque())
+    while hits and now - hits[0] > 60:
+        hits.popleft()
+    hits.append(now)
+    if len(_SLOW_HITS) > 5000:                      # forget idle keys
+        for k in [k for k, d in _SLOW_HITS.items() if not d or now - d[-1] > 60]:
+            _SLOW_HITS.pop(k, None)
+    cfg = _slow_cfg()
+    over = len(hits) - cfg["free"]
+    if over > 0:
+        delay_ms = min(cfg["max"], over * cfg["step"])
+        if now - _SLOW_LOGGED.get(key, 0) > 60:
+            _SLOW_LOGGED[key] = now
+            print(f"[SLOW] {key} at {len(hits)} data requests/min — delaying {delay_ms} ms ({request.url.path})")
+        await _asyncio.sleep(delay_ms / 1000)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def _members_only_gate(request: Request, call_next):
     """Controlled beta: a caller who is not signed in gets the members-only page
@@ -3519,6 +3583,7 @@ async def _members_only_gate(request: Request, call_next):
         print(f"[MEMBERGATE] caller lookup failed: {type(e).__name__}: {e}")
         caller = None
     if caller is not None:
+        request.state.bcc_caller = caller     # the slowdown reads it; no second lookup
         return await call_next(request)
     ip = (request.client.host if request.client else "?") or "?"
     print(f"[MEMBERGATE] anonymous refused {request.method} {request.url.path} from {ip}")
