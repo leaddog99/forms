@@ -1706,11 +1706,15 @@ print("[OK] Database initialized successfully")
 
 print("[NET] Setting up CORS...")
 
-# CORS for frontend interaction
+# CORS for frontend interaction. Any origin may call us (the bookmarklet runs
+# on publishers' pages and authenticates with a key in a header), but never
+# WITH CREDENTIALS: allow_credentials=True made Starlette echo the caller's
+# Origin and let any website read responses to a member's cookie-carrying
+# request (pentest 2026-12-19). Our own pages are same-origin and need no CORS.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -1931,6 +1935,12 @@ print(f"[NET] Public-host gate active for: {', '.join(sorted(_host_gate.public_h
 async def _noindex_header(request: Request, call_next):
     resp = await call_next(request)
     resp.headers["X-Robots-Tag"] = "noindex, nofollow"
+    # Browser hardening (pentest 2026-12-19): HTTPS only, no framing by other
+    # sites (clickjacking), no MIME sniffing, no full URLs leaked to other sites.
+    resp.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
+    resp.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     return resp
 
 
@@ -2367,6 +2377,8 @@ def search_recipes(
     `source` = web | video | social (the lane tab)."""
     if user_id != 0:                      # a member's store is theirs to search
         _require_owner(request, user_id)
+    else:
+        limit = _curated_allowance(request, limit)
     return _recipes_search_impl(
         user_id=user_id, q=q, cuisine=cuisine, ethnicity=ethnicity,
         chapter=chapter, domain=domain, source=source, sort=sort, limit=limit,
@@ -15694,11 +15706,49 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     }
 
 
+# --- Curated data: page cap + daily budget for non-staff (pentest 2026-12-19) ---
+# One member account could pull all 22,785 curated recipes in a single request
+# (GET /recipes?user_id=0, 318 MB). The recipes are the company's asset, so a
+# non-staff caller gets at most `member_page_cap` rows a request (the app's own
+# list asks for 100) and `member_daily_curated_rows` rows a day. Staff are
+# unlimited. The day's tally lives in memory: a restart resets it (v1).
+_CURATED_TALLY: dict = {}
+
+
+def _curated_allowance(request: Request, limit: int) -> int:
+    """-> the limit to use for a curated (user_id=0) read; 429 when the day's
+    budget is spent. Staff get their limit unchanged."""
+    caller = _caller_or_cookie(request) or {}
+    if auth_lib.is_staff(caller):
+        return limit
+    from input.pipeline.system_config import get_setting
+    try:
+        cap = max(1, int(get_setting("member_page_cap", 100)))
+        budget = max(0, int(get_setting("member_daily_curated_rows", 3000)))
+    except Exception:
+        cap, budget = 100, 3000
+    lim = cap if (not limit or limit <= 0 or limit > cap) else int(limit)
+    uid = caller.get("user_id", "?")
+    day = time.strftime("%Y-%m-%d")
+    for k in [k for k in _CURATED_TALLY if k[1] != day]:
+        _CURATED_TALLY.pop(k, None)
+    used = _CURATED_TALLY.get((uid, day), 0)
+    if used >= budget:
+        print(f"[QUOTA] user {uid} refused: {used} curated rows today (budget {budget})")
+        raise HTTPException(status_code=429, detail="You've reached today's browsing limit. Please come back tomorrow.")
+    _CURATED_TALLY[(uid, day)] = used + lim
+    if used < budget * 0.8 <= used + lim:
+        print(f"[QUOTA] user {uid} passed 80% of today's curated budget ({used + lim}/{budget})")
+    return lim
+
+
 @app.get("/recipes")
 def list_recipes(request: Request, user_id: int = PLACEHOLDER_USER_ID, summary: int = 0,
                  limit: int = 0, offset: int = 0, sort: str = DEFAULT_SORT):
-    if user_id != 0:                      # the curated collection is public to read
+    if user_id != 0:
         _require_owner(request, user_id)
+    else:                                 # curated: capped for non-staff
+        limit = _curated_allowance(request, limit)
     table = _recipes_table_for(user_id)
     # An unknown key means the client offers a sort this server has never heard
     # of — almost always a deploy skew. Fall back to the default rather than
