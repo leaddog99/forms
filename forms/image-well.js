@@ -207,7 +207,10 @@
     }
     img.addEventListener('load', () => {
       const w = img.naturalWidth, h = img.naturalHeight;
-      if (w && h) frame.style.aspectRatio = `${w} / ${h}`;
+      // The frame takes the picture's shape, but never taller than 4:5: a 9:16
+      // reel frame filled the whole column (2026-12-19). Taller pictures are
+      // shown centre-cropped (object-fit: cover); the stored picture is untouched.
+      if (w && h) frame.style.aspectRatio = (h / w > 1.25) ? '4 / 5' : `${w} / ${h}`;
     });
     img.addEventListener('error', () => frame.style.removeProperty('aspect-ratio'));
 
