@@ -35,19 +35,27 @@ recipes in that person's Best Cooks Club account.
    verdict for the From domain, and whether it is an automatic message
    (`Auto-Submitted`, bounces, list mail, which are never answered). This is the
    inbound half of the kit; f2n can use it too.
-4. **BCC pulls out the links.** Only `http(s)` URLs are taken, from the text body
-   and the HTML links. Tracking wrappers (newsletter click-trackers, Google's
-   `/url?q=`) are unwrapped and our own domains are dropped. Duplicates are
+4. **BCC pulls out the links.** Only `http(s)` URLs are taken, from the text body,
+   the HTML links, and a forwarded message attached whole (Outlook's "Forward as
+   attachment", the workaround TripIt tells Outlook users to use). Wrappers are
+   unwrapped: newsletter click-trackers, Google's `/url?q=`, and Outlook Safe Links
+   (`safelinks.protection.outlook.com`, which rewrites every link in a forwarded
+   message). Our own domains are dropped. Duplicates are
    removed, with a cap per message (say 10). Nothing else in the message is
    acted on. Attachments are ignored in v1; a photographed recipe card is a
    possible v2.
 5. **Identity decides what happens** (next section).
-6. **The links are imported** through the same server-side URL path as the form's
-   URL door (fetch policy, extraction, save), run as a job in the user's name. It
-   is not a second pipeline. Each link's outcome (saved, not a recipe, could not
-   fetch) is recorded.
-7. **The reply** lists what was added, with links to each recipe, and anything
-   that could not be imported, with the reason in plain words.
+6. **The links are imported at once**, while the message is being handled: a job
+   is spawned for the message the moment it arrives (as the dish editor's Refresh
+   does), not left for the hourly schedule. It runs the same server-side URL path
+   as the form's URL door (fetch policy, extraction, save) in the user's name. It
+   is not a second pipeline. A link already in the corpus costs nothing (the
+   extraction cache). Target: the reply within a minute or two of sending, the way
+   TripIt answers "in a matter of seconds". Only mail over a cap waits (Limits).
+   Each link's outcome (saved, not a recipe, could not fetch) is recorded.
+7. **The reply** lists what was added, with a link to each recipe and a one-click
+   **Remove** beside each, and anything that could not be imported, with the
+   reason in plain words. Every verified sender gets a reply: no silent outcomes.
 
 ## Who sent it: spoofing
 
@@ -74,6 +82,14 @@ The cost is that people on a small domain with no DMARC record cannot mail in.
 The drop is logged with the reason, so if it turns out to matter, a later version
 can answer such senders with a confirmation link that carries no recipes in it.
 
+**Unknown senders.** TripIt creates an account automatically for any new address
+that forwards a booking, and adds the trip to it. That is frictionless, and it is
+also TripIt's most common complaint: people forward from a second address and the
+trip "disappears" into an account they never knew existed. We do the same on the
+data side (a provisional account is created and the links are imported into it,
+so nothing waits), but the reply says so plainly and its link claims the account.
+An account never claimed within 30 days is deleted with its imports.
+
 **The one-click link** is the same signed, expiring purpose token the
 email-verification flow already uses (`auth.mint_purpose_token`), bound to the
 From address and to the held links. Clicking it proves the person controls that
@@ -87,6 +103,19 @@ a v2, the curator's call; v1 can match the primary address only.
 
 ## Limits and cost
 
+Why limits matter more here than at TripIt: a forwarded airline confirmation is
+parsed by a template for a fraction of a cent, while each recipe link can cost a
+paid page fetch and a model call. Sending 1,000 messages "for fun" is easy, so
+the limits have to make that cheap for us:
+- **Forged mail costs nothing.** It fails DMARC and Cloudflare refuses it, or BCC
+  drops it on receipt, before any fetch or model call.
+- **Repeats cost nothing.** The same link sent 1,000 times is imported once
+  (deduplicated per member), and a link already in the corpus costs no fetch.
+- **A real, verified address sending a flood** hits the per-sender limits below.
+  The overflow is recorded and answered with ONE reply an hour ("you've sent a
+  lot; the rest will be added tomorrow"), never one reply per message.
+- Normal use (a few links a day) never comes near a limit.
+
 - **Per sender:** 20 links a day and 5 messages an hour, per From address. Over
   the limit, links are held with a note in the reply, not silently dropped.
 - **Per day, everyone:** a global cap on imports (system_config `mail_in_daily_cap`),
@@ -97,6 +126,21 @@ a v2, the curator's call; v1 can match the primary address only.
 - **Cloudflare:** Email Routing and Email Workers are free at this volume. The
   Workers free plan can fail on large messages ("allocation error"); if that
   shows up, the Worker moves to Workers Paid ($5/month).
+
+## Lessons from TripIt (researched 2026-12-19)
+
+TripIt's `plans@tripit.com` is the model for this door: forward a confirmation
+from your registered address, and it appears in your account within seconds.
+What its customers have complained about, and what this design does about each:
+
+| TripIt problem | Here |
+| --- | --- |
+| Mail from an address not on the account silently creates a second account, or is discarded with no notice | every verified sender gets a reply saying what happened and to which account |
+| Imports break when a vendor changes its email layout | we read only the links; the recipe page goes through the same extraction as the URL door, which does not depend on the email's layout |
+| Outlook rewrites forwarded mail (TripIt says to forward as an attachment instead) | attached forwards are read, and Safe Links are unwrapped |
+| Wrong data imported (dates, flight numbers, AM vs PM), and support first blamed the user | the reply links every recipe, so a wrong extraction is seen at once, with Remove beside it |
+| A colleague's forwarded itinerary was auto-imported into someone's account (Fodor's, a flight she never booked) | only the sender's own verified address adds to an account, and the reply shows exactly what was added |
+| Users uneasy about mailing a general address that "never asked for any security details" | the account page explains the rule (only mail your provider vouches for is accepted) and lists everything mailed in |
 
 ## Data
 
