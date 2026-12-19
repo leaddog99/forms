@@ -52,6 +52,45 @@ def public_hosts() -> frozenset[str]:
     return frozenset(_DEFAULT_PUBLIC_HOSTS)
 
 
+# --- Served hosts: which names answer at all (2026-12-19) ----------------------
+# The curator, during the controlled beta: members use bestcooksclub.com, staff
+# use recipes.tbotb.com, every other name is switched off for now. Loopback
+# names stay open so health_check, backup_check's standby probe and the batch
+# jobs (all on 127.0.0.1:8009) keep working. www.bestcooksclub.com redirects to
+# the apex rather than serving a second copy. Override with BCC_SERVED_HOSTS
+# (comma-separated); to re-open bestcooks.club or bailey.tbotb.com later, add
+# them there or to this tuple. Nothing was deleted: the public-host list above
+# still names bestcooks.club, so re-opening it restores the customer surface.
+_DEFAULT_SERVED_HOSTS = (
+    "bestcooksclub.com", "recipes.tbotb.com",
+    "127.0.0.1", "localhost", "::1", "[::1]",
+)
+_REDIRECT_HOSTS = {"www.bestcooksclub.com": "bestcooksclub.com"}
+
+
+def _bare(host: Optional[str]) -> str:
+    h = (host or "").strip().lower()
+    if h.startswith("["):                 # [::1]:8009
+        return h.split("]")[0] + "]"
+    return h.split(":")[0]
+
+
+def served_hosts() -> frozenset[str]:
+    raw = os.environ.get("BCC_SERVED_HOSTS")
+    if raw:
+        return frozenset(h.strip().lower() for h in raw.split(",") if h.strip())
+    return frozenset(_DEFAULT_SERVED_HOSTS)
+
+
+def redirect_target(host: Optional[str]) -> Optional[str]:
+    """The host to 301 to, or None."""
+    return _REDIRECT_HOSTS.get(_bare(host))
+
+
+def host_served(host: Optional[str]) -> bool:
+    return _bare(host) in served_hosts()
+
+
 def is_public_host(host: Optional[str]) -> bool:
     if not host:
         return False

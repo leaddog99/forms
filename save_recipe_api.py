@@ -3497,7 +3497,7 @@ async def auth_master(request: Request):
 async def _members_only_gate(request: Request, call_next):
     """Controlled beta: a caller who is not signed in gets the members-only page
     (or a 401 for an API call), except for what signing in itself needs. See
-    host_gate.anonymous_ok. Registered last, so it runs first."""
+    host_gate.anonymous_ok. Runs right after _served_host_gate (registered after it)."""
     if _host_gate.anonymous_ok(request.url.path, request.method):
         return await call_next(request)
     from starlette.concurrency import run_in_threadpool
@@ -3513,6 +3513,32 @@ async def _members_only_gate(request: Request, call_next):
     if "text/html" in (request.headers.get("accept") or ""):
         return HTMLResponse(_MEMBERS_ONLY_HTML, status_code=401)
     return JSONResponse({"detail": "Members only. Sign in to continue."}, status_code=401)
+
+
+_HOST_OFF_HTML = ("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Not in use</title>"
+                  "<meta name='robots' content='noindex'></head><body style='font-family:system-ui;"
+                  "max-width:32rem;margin:4rem auto;padding:0 1rem'><h1>This address is not in use</h1>"
+                  "<p>Best Cooks Club lives at <a href='https://bestcooksclub.com/'>bestcooksclub.com</a>.</p>"
+                  "</body></html>")
+
+
+@app.middleware("http")
+async def _served_host_gate(request: Request, call_next):
+    """Only the hosts in host_gate.served_hosts answer; www.bestcooksclub.com
+    redirects to the apex. Registered after the members gate, so it runs before
+    it: a switched-off name never reaches any other check."""
+    host = request.headers.get("host", "")
+    target = _host_gate.redirect_target(host)
+    if target:
+        from starlette.responses import RedirectResponse
+        q = ("?" + request.url.query) if request.url.query else ""
+        return RedirectResponse(f"https://{target}{request.url.path}{q}", status_code=301)
+    if _host_gate.host_served(host):
+        return await call_next(request)
+    print(f"[HOSTOFF] {host or '(no host)'} {request.method} {request.url.path}")
+    if "text/html" in (request.headers.get("accept") or ""):
+        return HTMLResponse(_HOST_OFF_HTML, status_code=404)
+    return JSONResponse({"detail": "Not Found"}, status_code=404)
 
 
 @app.post("/auth/session")

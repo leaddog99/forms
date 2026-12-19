@@ -56,7 +56,7 @@ HERE = Path(__file__).resolve().parent
 ADAM = Path(r"\\Adam\tbotb\Backups\recipes-db")
 LOG = HERE / "backup.log"
 TASK = "BCC Recipes DB Backup"
-BAILEY = "https://bailey.tbotb.com"
+BAILEY = "https://recipes.tbotb.com"  # bailey.tbotb.com switched off 2026-12-19 (same machine)
 # The standby each live host feeds, and how to ask it for its recipe count: BAILEY through
 # its tunnel name; MARLEY_SVR (2026-12-01, warm, no tunnel) over SSH to its own port 8009.
 STANDBY_OF = {"BAILEY": "MARLEY_SVR", "MARLEY_SVR": "BAILEY", "MARLEY2": "BAILEY"}
