@@ -8073,6 +8073,12 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (!box || !cap) return;
       box.innerHTML = ''; box.style.display = 'none';
       const v = currentVideo;
+      // Tall videos (Facebook reels, YouTube Shorts) are 9:16: the 16:9 box
+      // squeezed them (2026-12-19). Phone-width, centred; wide videos unchanged.
+      const _tall = !!v && /facebook\.com\/reel\/|youtube\.com\/shorts\//i.test(_vUrl(v) + ' ' + (v.embedUrl || ''));
+      box.style.aspectRatio = _tall ? '9 / 16' : '16 / 9';
+      box.style.maxWidth = _tall ? '300px' : '';
+      box.style.marginLeft = box.style.marginRight = _tall ? 'auto' : '';
       if (!v) { cap.textContent = status || ''; return; }
       let href = _vUrl(v);
       // A site-relative contentUrl (pre-2026-06-29 rows) resolves against OUR
@@ -8101,7 +8107,11 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         a.addEventListener('click', (e) => {
           e.preventDefault();
           const sep = embed.includes('?') ? '&' : '?';
-          box.innerHTML = `<iframe src="${E(embed + sep + 'autoplay=1&rel=0')}" title="${E(v.name || 'Video')}" style="position:absolute;inset:0;width:100%;height:100%;border:0" `
+          // Facebook's player lays itself out for the width it is told; give it
+          // the box's own so a reel fills the tall box instead of letterboxing.
+          const fbSize = /facebook\.com\/plugins\/video/i.test(embed)
+            ? `&width=${Math.round(box.clientWidth) || 300}&height=${Math.round(box.clientHeight) || 533}` : '';
+          box.innerHTML = `<iframe src="${E(embed + sep + 'autoplay=1&rel=0' + fbSize)}" title="${E(v.name || 'Video')}" style="position:absolute;inset:0;width:100%;height:100%;border:0" `
             + 'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
         });
         return;
