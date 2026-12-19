@@ -564,17 +564,20 @@
   // reload for in-flight work that must survive the unlock (the bookmarklet
   // staged-import retry) — the header's inline link still reloads, since there
   // the whole point is to re-render the page as a curator.
+  // Two-factor since 2026-12-19: `opts.code` is the 6-digit code from the
+  // signed-in staff member's authenticator app (or a recovery code).
   function unlockAdmin(password, onError, opts) {
     const doReload = !(opts && opts.reload === false);
     return window.fetch('/auth/master', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: password })
-    }).then(function (r) {
+      body: JSON.stringify({ password: password, code: (opts && opts.code) || '' })
+    }).then(async function (r) {
       if (!r.ok) {
+        const d = await r.json().catch(function () { return {}; });
         onError(r.status === 429 ? 'Too many attempts — wait 15 minutes.'
               : r.status === 503 ? 'No master password is configured on this instance.'
-              : 'Incorrect password.');
+              : (d.detail || 'Incorrect password or code.'));
         return null;
       }
       return r.json();
@@ -811,6 +814,9 @@
         '<p style="margin:0 0 16px;color:var(--muted,#6b5b4f);font-size:.9rem;line-height:1.45">' +
         escapeHtml(opts.message || 'Your curator session has expired. Enter the master password to continue.') + '</p>' +
         '<div class="ud-pw"></div>' +
+        '<label style="display:block;font-size:.85rem;margin:10px 0 4px">Code from your authenticator app</label>' +
+        '<input class="ud-code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456 or a recovery code" ' +
+        'style="width:100%;box-sizing:border-box;padding:8px 10px;font:inherit;border:1px solid var(--border,#e6dccf);border-radius:8px">' +
         '<div class="ud-msg" style="font-size:.85rem;min-height:1.2em;margin:4px 0 12px;color:#a3382b"></div>' +
         '<div style="display:flex;gap:8px;justify-content:flex-end">' +
         '<button type="button" class="ud-cancel" style="padding:9px 16px;font:inherit;background:none;' +
@@ -844,7 +850,10 @@
 
       async function attempt() {
         const pw = pwInput.value || '';
+        const codeInput = ov.querySelector('.ud-code');
+        const code = (codeInput.value || '').trim();
         if (!pw) { msg.textContent = 'Enter the master password.'; return; }
+        if (!code) { msg.textContent = 'Enter the code from your authenticator app.'; codeInput.focus(); return; }
         go.disabled = true; msg.style.color = 'var(--muted,#6b5b4f)'; msg.textContent = 'Unlocking…';
         try {
           // reload:false — the caller has work in flight (a staged capture) that
@@ -852,8 +861,8 @@
           const ok = await unlockAdmin(pw, function (err) {
             msg.style.color = '#a3382b';
             msg.textContent = err || 'Incorrect password.';
-          }, { reload: false });
-          if (!ok) { pwf.clear(); pwInput.focus(); return; }
+          }, { reload: false, code: code });
+          if (!ok) { codeInput.value = ''; codeInput.focus(); return; }
           try { refreshIdentity(); } catch (e) { /* non-fatal */ }
           close({ ok: true });
         } catch (e) {
@@ -863,6 +872,7 @@
       }
       go.addEventListener('click', attempt);
       pwInput.addEventListener('keydown', e => { if (e.key === 'Enter') attempt(); });
+      ov.querySelector('.ud-code').addEventListener('keydown', e => { if (e.key === 'Enter') attempt(); });
     });
   }
 
@@ -1080,6 +1090,94 @@
       // Call when the user chose to discard (the Save button may stay lit briefly).
       discard: function () { try { sessionStorage.removeItem(KEY + ':draft'); } catch (e) { /* */ } },
     };
+  }
+
+
+  // === Two-factor setup dialog (2026-12-19) ====================================
+  // Password -> key for the authenticator app -> first code -> recovery codes.
+  function twoFactorDialog() {
+    const ov = document.createElement('div');
+    ov.style.cssText = 'position:fixed;inset:0;z-index:1300;background:rgba(42,33,27,.45);' +
+      'display:flex;align-items:center;justify-content:center;padding:24px';
+    const box = document.createElement('div');
+    box.style.cssText = 'background:#fff;border-radius:14px;padding:26px 28px;max-width:30rem;width:100%;' +
+      'box-shadow:0 12px 36px rgba(60,40,20,.3);font-size:.92rem;line-height:1.5';
+    ov.appendChild(box);
+    document.body.appendChild(ov);
+    const inputCss = 'width:100%;box-sizing:border-box;padding:8px 10px;font:inherit;' +
+      'border:1px solid var(--border,#e6dccf);border-radius:8px;margin:4px 0 10px';
+    const btnCss = 'padding:9px 18px;font:inherit;font-weight:600;background:var(--accent,#b8602a);' +
+      'color:#fff;border:none;border-radius:8px;cursor:pointer';
+    const close = function () { ov.remove(); };
+    ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+    function frame(title, body) {
+      box.innerHTML = '<h2 style="margin:0 0 8px;font-size:1.2rem">' + escapeHtml(title) + '</h2>' + body +
+        '<div class="tf-msg" style="min-height:1.2em;color:#a3382b;font-size:.85rem;margin:4px 0 10px"></div>' +
+        '<div style="display:flex;gap:8px;justify-content:flex-end">' +
+        '<button type="button" class="tf-close" style="padding:9px 16px;font:inherit;background:none;' +
+        'border:1px solid var(--border,#e6dccf);border-radius:8px;cursor:pointer">Close</button>' +
+        '<button type="button" class="tf-go" style="' + btnCss + '">Next</button></div>';
+      box.querySelector('.tf-close').addEventListener('click', close);
+      return { msg: box.querySelector('.tf-msg'), go: box.querySelector('.tf-go') };
+    }
+    async function post(url, body) {
+      const r = await window.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                                          body: JSON.stringify(body) });
+      const d = await r.json().catch(function () { return {}; });
+      if (!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+      return d;
+    }
+    window.fetch('/auth/2fa').then(function (r) { return r.ok ? r.json() : {}; }).then(function (st) {
+      const f = frame('Two-factor sign-in',
+        '<p style="margin:0 0 10px">' + (st.enabled
+          ? 'Two-factor is <b>on</b> (' + (st.recovery_left || 0) + ' recovery codes left). Setting it up again ' +
+            'replaces the authenticator entry and the recovery codes.'
+          : 'Unlocking admin needs a code from an authenticator app on your phone ' +
+            '(Google Authenticator, Microsoft Authenticator, 1Password…).') + '</p>' +
+        '<label>Your account password</label><input type="password" class="tf-pw" autocomplete="current-password" style="' + inputCss + '">');
+      const pw = box.querySelector('.tf-pw'); pw.focus();
+      async function step1() {
+        f.msg.textContent = '';
+        try { showKey(await post('/auth/2fa/setup', { password: pw.value })); }
+        catch (e) { f.msg.textContent = e.message; pw.value = ''; pw.focus(); }
+      }
+      f.go.addEventListener('click', step1);
+      pw.addEventListener('keydown', function (e) { if (e.key === 'Enter') step1(); });
+    });
+    function showKey(d) {
+      const grouped = d.secret.replace(/(.{4})/g, '$1 ').trim();
+      const f = frame('Add it to your authenticator app',
+        '<p style="margin:0 0 8px">In the app choose <i>Add account → Enter a setup key</i> and type this key ' +
+        '(time-based). On a phone with the app installed you can tap the link instead.</p>' +
+        '<div style="font:600 1.05rem ui-monospace,Consolas,monospace;letter-spacing:.04em;background:#faf6f1;' +
+        'border-radius:8px;padding:10px 12px;user-select:all">' + escapeHtml(grouped) + '</div>' +
+        '<p style="margin:8px 0 12px"><a href="' + escapeHtml(d.otpauth_uri) + '">Open in authenticator app</a></p>' +
+        '<label>Then type the 6-digit code it shows</label>' +
+        '<input class="tf-code" inputmode="numeric" autocomplete="one-time-code" style="' + inputCss + '">');
+      const code = box.querySelector('.tf-code'); code.focus();
+      async function step2() {
+        f.msg.textContent = '';
+        try { showRecovery((await post('/auth/2fa/confirm', { code: code.value })).recovery_codes); }
+        catch (e) { f.msg.textContent = e.message; code.value = ''; code.focus(); }
+      }
+      f.go.addEventListener('click', step2);
+      code.addEventListener('keydown', function (e) { if (e.key === 'Enter') step2(); });
+    }
+    function showRecovery(codes) {
+      const f = frame('Two-factor is on — save your recovery codes',
+        '<p style="margin:0 0 8px">If you lose your phone, each of these unlocks admin <b>once</b>. ' +
+        'Keep them somewhere safe (a password manager). <b>They will not be shown again.</b></p>' +
+        '<pre style="font:600 .98rem ui-monospace,Consolas,monospace;background:#faf6f1;border-radius:8px;' +
+        'padding:10px 14px;columns:2;margin:0 0 8px;user-select:all">' + escapeHtml(codes.join('\n')) + '</pre>' +
+        '<button type="button" class="tf-copy" style="padding:6px 12px;font:inherit;background:none;' +
+        'border:1px solid var(--border,#e6dccf);border-radius:8px;cursor:pointer">Copy codes</button>');
+      box.querySelector('.tf-copy').addEventListener('click', function () {
+        try { navigator.clipboard.writeText(codes.join('\n')); f.msg.style.color = '#2f7a3a'; f.msg.textContent = 'Copied.'; }
+        catch (e) { f.msg.textContent = 'Select the codes and copy them.'; }
+      });
+      f.go.textContent = 'Done';
+      f.go.addEventListener('click', close);
+    }
   }
 
   const BRAND = 'Best Cooks Club';   // synchronous fallback; /branding is source of truth
@@ -1603,18 +1701,26 @@
         row.innerHTML =
           '<input type="password" placeholder="curator password" autocomplete="current-password" ' +
           'style="font-size:12px;padding:3px 6px;width:100%;box-sizing:border-box">' +
+          '<input class="identity-code" inputmode="numeric" autocomplete="one-time-code" placeholder="authenticator code" ' +
+          'style="font-size:12px;padding:3px 6px;width:100%;box-sizing:border-box;margin-top:4px">' +
           '<div class="identity-pw-msg" style="font-size:11px;margin-top:2px;color:var(--muted,#6b5b4f)"></div>';
         un.after(row);
         const input = row.querySelector('input');
+        const codeIn = row.querySelector('.identity-code');
         const msg = row.querySelector('.identity-pw-msg');
-        input.addEventListener('click', function (ev) { ev.stopPropagation(); });
+        [input, codeIn].forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); }); });
         input.focus();
-        input.addEventListener('keydown', function (ev) {
+        function go(ev) {
           if (ev.key === 'Escape') { row.remove(); return; }
-          if (ev.key !== 'Enter' || !input.value) return;
+          if (ev.key !== 'Enter') return;
+          if (!input.value) { input.focus(); return; }
+          if (!codeIn.value.trim()) { codeIn.focus(); return; }
           msg.textContent = 'checking…';
-          unlockAdmin(input.value, function (err) { msg.textContent = err; input.value = ''; input.focus(); });
-        });
+          unlockAdmin(input.value, function (err) { msg.textContent = err; codeIn.value = ''; codeIn.focus(); },
+                      { code: codeIn.value.trim() });
+        }
+        input.addEventListener('keydown', go);
+        codeIn.addEventListener('keydown', go);
       });
       burger.menu.appendChild(un);
     } else if (uid !== 0 && auth.is_staff) {
@@ -1625,6 +1731,15 @@
       lk.title = 'Drop staff permissions, stay signed in';
       lk.addEventListener('click', function () { clearMasterToken(); window.location.reload(); });
       burger.menu.appendChild(lk);
+    }
+    if (uid && uid !== 0 && (auth.actual_role || auth.role || 'member') !== 'member') {
+      const tf = document.createElement('button');
+      tf.type = 'button';
+      tf.className = 'nav-item nav-2fa';
+      tf.textContent = 'Two-factor sign-in';
+      tf.title = 'Set up the authenticator-app code that unlocking admin requires';
+      tf.addEventListener('click', function () { twoFactorDialog(); });
+      burger.menu.appendChild(tf);
     }
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -2240,6 +2355,7 @@
     passwordField,
     signInDialog,
     unlockDialog,
+    twoFactorDialog,
     storeSession,
     // The identity probe itself, not just the things built on it. Callers that
     // need to know WHO is signed in before spending money (the staged-grab flow

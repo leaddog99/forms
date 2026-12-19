@@ -126,6 +126,10 @@ _ALLOW: tuple[tuple[str, frozenset[str]], ...] = (
     (r"/auth/verify", frozenset({"GET"})),
     (r"/auth/send-verification", frozenset({"POST"})),
     (r"/auth/session", frozenset({"POST", "DELETE"})),  # header session -> navigation cookie
+    # Two-factor setup acts only on the caller's own account, and has to work
+    # while admin is still locked (it is what unlocking needs).
+    (r"/auth/2fa", frozenset({"GET"})),
+    (r"/auth/2fa/(setup|confirm)", frozenset({"POST"})),
 
     # --- a customer's own recipes ------------------------------------------
     (r"/recipes", frozenset({"GET", "POST"})),

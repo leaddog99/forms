@@ -3443,15 +3443,46 @@ async def auth_master(request: Request):
     except Exception:
         payload = {}
     password = (payload or {}).get("password") or ""
+    code = str((payload or {}).get("code") or "").strip()
+    # TWO-FACTOR (2026-12-19). The curator password is one factor; the second is
+    # the code from the signed-in staff member's own authenticator app. So the
+    # unlock needs a signed-in STAFF account with two-factor set up, and the log
+    # names who unlocked. No fallback: without it, admin stays locked.
+    caller = _resolve_caller(request)
+    staff = caller is not None and caller.get("user_id") not in (None, 0) and \
+        (caller.get("actual_role") or "member") in auth_lib.STAFF_ROLES
+    if not staff:
+        raise HTTPException(
+            status_code=403,
+            detail="Sign in with your own staff account first, then unlock admin. "
+                   "(Unlocking needs your two-factor code.)")
+    uid = int(caller["user_id"])
+    with _db() as conn:
+        enrolled = auth_lib.totp_status(conn, uid)["enabled"]
+    if not enrolled:
+        raise HTTPException(
+            status_code=403,
+            detail="Set up two-factor sign-in first: menu → Two-factor sign-in. "
+                   "Admin can't be unlocked without it.")
     if not auth_lib.verify_master_password(password):
         _MASTER_FAILS.setdefault(ip, []).append(time.time())
-        print(f"[AUTH] master login FAILED from {ip}")
-        raise HTTPException(status_code=401, detail="Incorrect password.")
+        print(f"[AUTH] master login FAILED (password) for user {uid} from {ip}")
+        raise HTTPException(status_code=401, detail="Incorrect password or code.")
+    with _db() as conn:
+        how = auth_lib.totp_check(conn, uid, code)
+    if not how:
+        _MASTER_FAILS.setdefault(ip, []).append(time.time())
+        print(f"[AUTH] master login FAILED (two-factor code) for user {uid} from {ip}")
+        raise HTTPException(status_code=401, detail="Incorrect password or code.")
     token = auth_lib.mint_master_token()
     if not token:
         raise HTTPException(status_code=503, detail="Master token secret unavailable.")
     _MASTER_FAILS.pop(ip, None)
-    print(f"[AUTH] master login OK from {ip}")
+    print(f"[AUTH] master login OK for user {uid} ({how}) from {ip}")
+    if how == "recovery":
+        with _db() as conn:
+            left = auth_lib.totp_status(conn, uid)["recovery_left"]
+        print(f"[AUTH] user {uid} used a recovery code; {left} left")
     resp = JSONResponse({"token": token, "expires_in": auth_lib.master_token_ttl()})
     # For page navigations on the admin host (log links, job streams), which
     # cannot carry the header. GET only; see _admin_host_staff_gate.
@@ -3509,6 +3540,73 @@ def auth_session_end():
     resp.delete_cookie(SESSION_COOKIE)
     resp.delete_cookie(MASTER_COOKIE)
     return resp
+
+
+# === Two-factor setup (any signed-in account; required for admin unlock) =====
+
+def _require_own_session(request: Request) -> dict:
+    """Signed in as a real account (not the master persona)."""
+    caller = _resolve_caller(request)
+    if caller is None or not caller.get("user_id"):
+        raise HTTPException(status_code=401,
+                            detail="Sign in with your own account to manage two-factor.")
+    return caller
+
+
+@app.get("/auth/2fa")
+def two_factor_status(request: Request):
+    caller = _require_own_session(request)
+    with _db() as conn:
+        return auth_lib.totp_status(conn, int(caller["user_id"]))
+
+
+@app.post("/auth/2fa/setup")
+async def two_factor_setup(request: Request):
+    """Step 1: re-enter your account password (a borrowed session must not be
+    able to bind its own phone), get a new secret for your authenticator app."""
+    ip = (request.client.host if request.client else "?") or "?"
+    if _master_throttled(ip):
+        raise HTTPException(status_code=429, detail="Too many attempts. Wait 15 minutes and try again.")
+    caller = _require_own_session(request)
+    uid = int(caller["user_id"])
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    with _db() as conn:
+        if not auth_lib.verify_password((payload or {}).get("password") or "",
+                                        auth_lib.user_password_hash(conn, uid)):
+            _MASTER_FAILS.setdefault(ip, []).append(time.time())
+            print(f"[AUTH] two-factor setup: wrong password for user {uid} from {ip}")
+            raise HTTPException(status_code=401, detail="Incorrect password.")
+        out = auth_lib.totp_begin(conn, uid, caller.get("email") or f"user {uid}")
+    if not out:
+        raise HTTPException(status_code=503, detail="Token secret unavailable.")
+    print(f"[AUTH] two-factor setup started for user {uid}")
+    return out
+
+
+@app.post("/auth/2fa/confirm")
+async def two_factor_confirm(request: Request):
+    """Step 2: the first code from the app turns it on. Returns the recovery
+    codes - the only time they are ever shown."""
+    ip = (request.client.host if request.client else "?") or "?"
+    if _master_throttled(ip):
+        raise HTTPException(status_code=429, detail="Too many attempts. Wait 15 minutes and try again.")
+    caller = _require_own_session(request)
+    uid = int(caller["user_id"])
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    with _db() as conn:
+        codes = auth_lib.totp_confirm(conn, uid, str((payload or {}).get("code") or ""))
+    if not codes:
+        _MASTER_FAILS.setdefault(ip, []).append(time.time())
+        raise HTTPException(status_code=401,
+                            detail="That code didn't match. Check the phone's clock and try the newest code.")
+    print(f"[AUTH] two-factor turned ON for user {uid}")
+    return {"enabled": True, "recovery_codes": codes}
 
 
 @app.delete("/auth/master")

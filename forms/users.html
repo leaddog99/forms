@@ -70,7 +70,7 @@
     <main class="ed-content"><div class="ed-page" id="page"></div></main>
   </div>
 
-  <script src="/forms/library-shell.js?v=20261219a"></script>
+  <script src="/forms/library-shell.js?v=20261219b"></script>
   <script>
     const $ = (s) => document.querySelector(s);
 
@@ -500,7 +500,7 @@
         const r = await fetch('/auth/master', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ password: pw.value })
+          body: JSON.stringify({ password: pw.value, code: ($('#masterCode') && $('#masterCode').value || '').trim() })
         });
         if (r.status === 503) {
           const d = await r.json().catch(() => ({}));
@@ -508,7 +508,10 @@
           return;
         }
         if (r.status === 429) { show('Too many attempts. Wait 15 minutes.', true); return; }
-        if (!r.ok) { show('Incorrect password.', true); pw.value = ''; pw.focus(); return; }
+        if (!r.ok) {
+          const d = await r.json().catch(() => ({}));
+          show(d.detail || 'Incorrect password or code.', true); return;
+        }
         const { token } = await r.json();
         if (!token) { show('Server returned no token.', true); return; }
         try { localStorage.setItem('app:master_token', token); } catch (e) { /* private mode */ }
@@ -572,13 +575,16 @@
         <p class="ed-submeta">The curator identity — works like any user, but saves to the master collection and unlocks the admin tools.</p>
         <section class="ed-block">
           <h3 class="ed-block-label">Access</h3>
-          <div class="ed-callout info"><span class="mark">○</span><span>Log in as <strong>Master</strong> to curate. Saves land in the <strong>master collection</strong> and the <strong>admin pages</strong> (Domains, Dishes, Chapters, Jobs, System…) become available. It’s a reserved identity (user&nbsp;0), not a row in this table, so there’s nothing to edit here. <strong>Password required</strong> — unlike a member login, which only needs picking a name. If it reports that no password is configured, run <code>python set_master_password.py</code> on the server and restart.</span></div>
+          <div class="ed-callout info"><span class="mark">○</span><span>Log in as <strong>Master</strong> to curate. Saves land in the <strong>master collection</strong> and the <strong>admin pages</strong> (Domains, Dishes, Chapters, Jobs, System…) become available. It’s a reserved identity (user&nbsp;0), not a row in this table, so there’s nothing to edit here. <strong>Password and two-factor code required</strong>, while signed in with your own staff account (set two-factor up from the ⋮ menu). If it reports that no password is configured, run <code>python set_master_password.py</code> on the server and restart.</span></div>
         </section>
         <div class="ed-actions" style="position:static;background:none;padding:8px 0 0">
           <div class="ed-field" style="max-width:340px;margin:0 0 14px">
             <label for="masterPw">Master password</label>
             <input id="masterPw" type="password" autocomplete="current-password"
                    placeholder="Required" spellcheck="false">
+            <label for="masterCode" style="margin-top:10px">Authenticator code</label>
+            <input id="masterCode" inputmode="numeric" autocomplete="one-time-code"
+                   placeholder="6 digits, or a recovery code" spellcheck="false">
             <div id="masterHint" style="margin-top:6px;font-size:13px;color:var(--muted,#666)"></div>
           </div>
           <button type="button" class="ed-btn primary" id="masterLoginBtn">Log in as Master</button>
@@ -586,6 +592,7 @@
       $('#masterLoginBtn').addEventListener('click', loginAsMaster);
       const pwEl = $('#masterPw');
       if (pwEl) pwEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') loginAsMaster(); });
+      $('#masterCode')?.addEventListener('keydown', (e) => { if (e.key === 'Enter') loginAsMaster(); });
     }
 
     function renderCreate(){

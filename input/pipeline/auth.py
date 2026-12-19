@@ -642,3 +642,129 @@ def resolve_user(conn: sqlite3.Connection, self_user_id_header: Optional[str],
         "created_at": row[7],
         "updated_at": row[8],
     }
+
+
+# === Two-factor (authenticator app) — 2026-12-19 ==============================
+# The codes, sealing and recovery codes are authkit.totp; this is recipes' half:
+# where the state lives (users columns) and the rules. Admin unlock requires it
+# (POST /auth/master): the curator password alone no longer opens staff
+# permissions, and the unlock is tied to the signed-in staff member who proved
+# the code, so the log says who.
+#
+#   totp_sealed      the secret, sealed with the app's secret (never plain)
+#   totp_pending     a secret being set up, until its first code confirms it
+#   totp_last_step   the last 30-second step used: a code is never accepted twice
+#   totp_recovery    JSON list of recovery-code hashes (each usable once)
+#   totp_enabled_at  when it was confirmed
+
+def ensure_totp_columns(conn: sqlite3.Connection) -> None:
+    have = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
+    for col, decl in (("totp_sealed", "TEXT"), ("totp_pending", "TEXT"),
+                      ("totp_last_step", "BIGINT"), ("totp_recovery", "TEXT"),
+                      ("totp_enabled_at", "TEXT")):
+        if col not in have:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {col} {decl}")
+    conn.commit()
+
+
+def totp_status(conn: sqlite3.Connection, user_id: int) -> dict:
+    import json
+    ensure_totp_columns(conn)
+    row = conn.execute("SELECT totp_sealed, totp_recovery, totp_enabled_at FROM users "
+                       "WHERE user_id = ?", (user_id,)).fetchone()
+    if not row:
+        return {"enabled": False, "recovery_left": 0, "enabled_at": None}
+    try:
+        left = len(json.loads(row[1] or "[]"))
+    except Exception:
+        left = 0
+    return {"enabled": bool(row[0]), "recovery_left": left, "enabled_at": row[2]}
+
+
+def totp_begin(conn: sqlite3.Connection, user_id: int, account: str,
+               issuer: str = "Best Cooks Club") -> Optional[dict]:
+    """Start (or restart) setup: a new pending secret. The enabled one, if any,
+    keeps working until the new one is confirmed."""
+    from authkit import totp
+    secret = _token_secret()
+    if not secret:
+        return None
+    ensure_totp_columns(conn)
+    s = totp.new_secret()
+    conn.execute("UPDATE users SET totp_pending = ? WHERE user_id = ?",
+                 (totp.seal(secret, s), user_id))
+    conn.commit()
+    return {"secret": s, "otpauth_uri": totp.otpauth_uri(s, account, issuer)}
+
+
+def totp_confirm(conn: sqlite3.Connection, user_id: int, code: str) -> Optional[list[str]]:
+    """The first code from the app confirms the pending secret: it becomes the
+    secret, and fresh recovery codes are returned (shown once). None = wrong
+    code or nothing pending."""
+    import json
+    from authkit import totp
+    secret = _token_secret()
+    if not secret:
+        return None
+    ensure_totp_columns(conn)
+    row = conn.execute("SELECT totp_pending FROM users WHERE user_id = ?", (user_id,)).fetchone()
+    pending = totp.unseal(secret, row[0]) if row else None
+    if not pending:
+        return None
+    step = totp.verify(pending, code)
+    if step is None:
+        return None
+    codes, hashes = totp.new_recovery_codes(secret)
+    conn.execute(
+        "UPDATE users SET totp_sealed = totp_pending, totp_pending = NULL, totp_last_step = ?, "
+        "totp_recovery = ?, totp_enabled_at = ? WHERE user_id = ?",
+        (step, json.dumps(hashes), _utc_stamp(), user_id))
+    conn.commit()
+    return codes
+
+
+def totp_check(conn: sqlite3.Connection, user_id: int, code: str) -> Optional[str]:
+    """'code' or 'recovery' when `code` proves the second factor (and is used
+    up), else None. Not enabled = None: fail closed."""
+    import json
+    from authkit import totp
+    secret = _token_secret()
+    if not secret or not code:
+        return None
+    ensure_totp_columns(conn)
+    row = conn.execute("SELECT totp_sealed, totp_last_step, totp_recovery FROM users "
+                       "WHERE user_id = ?", (user_id,)).fetchone()
+    if not row or not row[0]:
+        return None
+    s = totp.unseal(secret, row[0])
+    if not s:
+        print(f"[AUTH] two-factor secret for user {user_id} cannot be opened "
+              f"(token secret changed?) — reset it with reset_two_factor.py")
+        return None
+    step = totp.verify(s, code, last_step=row[1])
+    if step is not None:
+        # Conditional: a parallel request with the same code loses the race.
+        cur = conn.execute("UPDATE users SET totp_last_step = ? WHERE user_id = ? "
+                           "AND COALESCE(totp_last_step, -1) < ?", (step, user_id, step))
+        conn.commit()
+        return "code" if cur.rowcount else None
+    try:
+        stored = json.loads(row[2] or "[]")
+    except Exception:
+        stored = []
+    left = totp.use_recovery_code(secret, code, stored)
+    if left is None:
+        return None
+    cur = conn.execute("UPDATE users SET totp_recovery = ? WHERE user_id = ? AND totp_recovery = ?",
+                       (json.dumps(left), user_id, row[2]))
+    conn.commit()
+    return "recovery" if cur.rowcount else None
+
+
+def totp_disable(conn: sqlite3.Connection, user_id: int) -> bool:
+    ensure_totp_columns(conn)
+    cur = conn.execute(
+        "UPDATE users SET totp_sealed = NULL, totp_pending = NULL, totp_last_step = NULL, "
+        "totp_recovery = NULL, totp_enabled_at = NULL WHERE user_id = ?", (user_id,))
+    conn.commit()
+    return bool(cur.rowcount)
