@@ -128,6 +128,19 @@ foreach ($pkg in $editable) {
     if ($LASTEXITCODE -ne 0) { $stageFailed += "$pkg install on $Standby (pip exit $LASTEXITCODE)" }
   }
 }
+# THIRD-PARTY PACKAGES (2026-12-20): a kit's new dependency (webauthn, for
+# authkit's passkeys) arrives with no editable reinstall to pull it, and kit
+# extras are not recorded as requirements at all. So: every package the live
+# venv has that the standby lacks, or holds at another version, is installed
+# there at the live version. Adds only; never uninstalls.
+$mine = @(& $py -m pip freeze --exclude-editable 2>$null | Where-Object { $_ -match '^[A-Za-z0-9_.\-]+==' })
+$theirsFrozen = @(& $ssh -o BatchMode=yes $who "$py -m pip freeze --exclude-editable" 2>$null)
+$missing = @($mine | Where-Object { $theirsFrozen -notcontains $_ })
+if ($missing.Count -gt 0) {
+  Write-Host "  installing $($missing.Count) package(s) on ${Standby}: $($missing -join ' ')"
+  & $ssh -o BatchMode=yes $who "$py -m pip install -q --no-deps $($missing -join ' ')"
+  if ($LASTEXITCODE -ne 0) { $stageFailed += "package install on $Standby (pip exit $LASTEXITCODE)" }
+}
 
 if ($WithDbs) {
   if ($FreshBackup) {

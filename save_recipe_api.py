@@ -1984,6 +1984,10 @@ class _NoCacheHTMLStatic(StaticFiles):
 try:
     forms_path = os.path.join(os.path.dirname(__file__), "forms")
     app.mount("/forms", _NoCacheHTMLStatic(directory=forms_path), name="forms")
+    # authkit's browser half (sign-in panel, passkey ceremony), served from the
+    # installed package so every app runs the same copy (2026-12-20).
+    from authkit.web import STATIC_DIR as _AUTHKIT_STATIC
+    app.mount("/authkit", StaticFiles(directory=str(_AUTHKIT_STATIC)), name="authkit")
     print(f"[OK] Static files mounted: {forms_path}")
 except Exception as e:
     print(f"[WARN] Static files mount failed: {e}")
@@ -3540,21 +3544,34 @@ async def auth_master(request: Request):
     uid = int(caller["user_id"])
     acct = f"unlock:{uid}"
     _attempt_gate(request, acct)
+    from authkit import passkeys as _pk, trusted as _tr
     with _db() as conn:
-        enrolled = auth_lib.totp_status(conn, uid)["enabled"]
+        auth_lib.ensure_passkey_tables(conn)
+        enrolled = auth_lib.totp_status(conn, uid)["enabled"] or bool(_pk.list_for(conn, uid))
     if not enrolled:
         raise HTTPException(
             status_code=403,
-            detail="Set up two-factor sign-in first: menu → Two-factor sign-in. "
-                   "Admin can't be unlocked without it.")
+            detail="Set up two-factor sign-in first: menu → Two-factor sign-in "
+                   "(a passkey or an authenticator app). Admin can't be unlocked without it.")
     if not auth_lib.verify_master_password(password):
         _attempt_record(request, "unlock", acct, uid, False, "password")
         print(f"[AUTH] master login FAILED (password) for user {uid} from {ip}")
         raise HTTPException(status_code=401, detail="Incorrect password or code.")
+    # SECOND FACTOR, in order (2026-12-20): a device trusted in the last 30 days
+    # needs none; else a passkey; else the authenticator code / recovery code.
+    passkey = (payload or {}).get("passkey")
     with _db() as conn:
-        how = auth_lib.totp_check(conn, uid, code)
+        how = None
+        dev = _tr.check(conn, auth_lib._token_secret(), uid, request.cookies.get(auth_lib.TRUST_COOKIE))
+        if dev:
+            how = "trusted"
+        elif passkey:
+            how = _passkey_proves(conn, request, uid, passkey, "unlock")
+        else:
+            how = auth_lib.totp_check(conn, uid, code)
+        conn.commit()
     if not how:
-        _attempt_record(request, "unlock", acct, uid, False, "code")
+        _attempt_record(request, "unlock", acct, uid, False, "passkey" if passkey else "code")
         print(f"[AUTH] master login FAILED (two-factor code) for user {uid} from {ip}")
         raise HTTPException(status_code=401, detail="Incorrect password or code.")
     token = auth_lib.mint_master_token()
@@ -3573,6 +3590,15 @@ async def auth_master(request: Request):
                     httponly=True, samesite="strict",
                     secure=(request.url.scheme == "https"
                             or request.headers.get("x-forwarded-proto") == "https"))
+    if (payload or {}).get("trust") and how != "trusted":
+        with _db() as conn:
+            tok = _tr.trust(conn, auth_lib._token_secret(), uid,
+                            _tr.device_label(request.headers.get("user-agent", "")), ttl=_tr.DEFAULT_TTL)
+            conn.commit()
+        if tok:
+            resp.set_cookie(auth_lib.TRUST_COOKIE, tok, max_age=_tr.DEFAULT_TTL, httponly=True,
+                            samesite="strict", secure=_cookie_secure(request))
+            print(f"[AUTH] user {uid} trusted this device for 30 days from {ip}")
     return resp
 
 
@@ -3729,9 +3755,20 @@ def _require_own_session(request: Request) -> dict:
 
 @app.get("/auth/2fa")
 def two_factor_status(request: Request):
+    from authkit import passkeys as _pk, trusted as _tr
     caller = _require_own_session(request)
+    uid = int(caller["user_id"])
+    rp_id, _o = _rp(request)
     with _db() as conn:
-        return auth_lib.totp_status(conn, int(caller["user_id"]))
+        auth_lib.ensure_passkey_tables(conn)
+        st = auth_lib.totp_status(conn, uid)
+        keys = _pk.list_for(conn, uid)
+        trusted_here = bool(_tr.check(conn, auth_lib._token_secret(), uid, request.cookies.get(auth_lib.TRUST_COOKIE)))
+        conn.commit()
+    st["passkeys_here"] = sum(1 for k in keys if k["rp_id"] == rp_id)
+    # Changing a second factor needs the CURRENT one (security review 12-20):
+    st["factor_needed"] = bool((st["enabled"] or keys) and not trusted_here)
+    return st
 
 
 @app.post("/auth/2fa/setup")
@@ -3752,6 +3789,15 @@ async def two_factor_setup(request: Request):
             _attempt_record(request, "2fa_setup", f"2fa:{uid}", uid, False, "password")
             print(f"[AUTH] two-factor setup: wrong password for user {uid} from {ip}")
             raise HTTPException(status_code=401, detail="Incorrect password.")
+        # SECURITY REVIEW 2026-12-20 (critical): with the password alone, a thief
+        # could bind THEIR phone and kill yours. Replacing a second factor now
+        # needs the current one.
+        proof = _prove_current_factor(conn, request, uid, payload)
+        conn.commit()
+        if not proof:
+            _attempt_record(request, "2fa_setup", f"2fa:{uid}", uid, False, "factor")
+            print(f"[AUTH] two-factor setup: current factor not proven for user {uid} from {ip}")
+            raise HTTPException(status_code=401, detail="Confirm with your current code or passkey first.")
         out = auth_lib.totp_begin(conn, uid, caller.get("email") or f"user {uid}")
     if not out:
         raise HTTPException(status_code=503, detail="Token secret unavailable.")
@@ -3779,6 +3825,222 @@ async def two_factor_confirm(request: Request):
     _attempt_record(request, "2fa_confirm", f"2fa:{uid}", uid, True)
     print(f"[AUTH] two-factor turned ON for user {uid}")
     return {"enabled": True, "recovery_codes": codes}
+
+
+# === Passkeys + trusted devices (2026-12-20) ==================================
+# All of the mechanism is authkit (authkit.passkeys: ceremony + table,
+# authkit.trusted: cookie + table, static/authkit.js: the browser half). Here:
+# which host is the site (rp_id), who may do what, and the attempts log.
+
+_PK_CHALLENGES = None
+
+
+def _pk_challenges():
+    global _PK_CHALLENGES
+    if _PK_CHALLENGES is None:
+        from authkit.passkeys import ChallengeStore
+        _PK_CHALLENGES = ChallengeStore()
+    return _PK_CHALLENGES
+
+
+def _rp(request: Request) -> tuple[str, str]:
+    """(rp_id, origin): the host the person is on. A passkey works only on the
+    host it was made on, so recipes.tbotb.com and bestcooksclub.com each get their own."""
+    host = request.headers.get("host", "")
+    scheme = "https" if _cookie_secure(request) else request.url.scheme
+    return host.split(":")[0].lower(), f"{scheme}://{host}"
+
+
+def _passkey_proves(conn, request: Request, uid: int, credential, purpose: str):
+    """'passkey' when `credential` is this account's passkey on this host and it
+    signed the challenge we issued for `purpose`; else None."""
+    from authkit import passkeys as _pk
+    if not _pk.available():
+        return None
+    rp_id, origin = _rp(request)
+    challenge = _pk_challenges().take((purpose, uid))
+    row = _pk.get(conn, uid, rp_id, _pk.credential_id_of(credential)) if challenge else None
+    if not row:
+        return None
+    try:
+        count = _pk.verify_authentication(credential, challenge=challenge, rp_id=rp_id, origin=origin,
+                                          public_key=row["public_key"], sign_count=row["sign_count"])
+    except ValueError as e:
+        print(f"[AUTH] passkey refused for user {uid}: {e}")
+        return None
+    _pk.mark_used(conn, row["id"], count)
+    return "passkey"
+
+
+def _prove_current_factor(conn, request: Request, uid: int, payload) -> str | None:
+    """Before a second factor is added or replaced: 'none' when the account has
+    none yet (the password was enough, as at first setup); else proof of the
+    current one - this device trusted, a passkey tap (challenge purpose
+    'factor'), or the authenticator code / a recovery code. None = not proven."""
+    from authkit import passkeys as _pk, trusted as _tr
+    payload = payload or {}
+    has = auth_lib.totp_status(conn, uid)["enabled"] or bool(_pk.list_for(conn, uid))
+    if not has:
+        return "none"
+    if _tr.check(conn, auth_lib._token_secret(), uid, request.cookies.get(auth_lib.TRUST_COOKIE)):
+        return "trusted"
+    if payload.get("passkey"):
+        return _passkey_proves(conn, request, uid, payload["passkey"], "factor")
+    return auth_lib.totp_check(conn, uid, str(payload.get("code") or "").strip())
+
+
+def _require_staff_session(request: Request) -> int:
+    caller = _require_own_session(request)
+    if (caller.get("actual_role") or "member") not in auth_lib.STAFF_ROLES:
+        raise HTTPException(status_code=403, detail="Staff accounts only.")
+    return int(caller["user_id"])
+
+
+@app.get("/auth/unlock-options")
+def unlock_options(request: Request):
+    """What the unlock dialog should ask for on THIS device."""
+    from authkit import passkeys as _pk, trusted as _tr
+    uid = _require_staff_session(request)
+    rp_id, _o = _rp(request)
+    with _db() as conn:
+        auth_lib.ensure_passkey_tables(conn)
+        dev = _tr.check(conn, auth_lib._token_secret(), uid, request.cookies.get(auth_lib.TRUST_COOKIE))
+        here = [p for p in _pk.list_for(conn, uid) if p["rp_id"] == rp_id]
+        totp_on = auth_lib.totp_status(conn, uid)["enabled"]
+        conn.commit()
+    return {"trusted_until": dev["expires_at"] if dev else None, "passkeys_here": len(here),
+            "totp": totp_on, "passkeys_available": _pk.available()}
+
+
+@app.post("/auth/passkey/challenge")
+def passkey_unlock_challenge(request: Request, purpose: str = "unlock"):
+    """Options for navigator.credentials.get: this account's passkeys on this
+    host. purpose=unlock (admin unlock, staff) or factor (proving the current
+    second factor before changing one, any account)."""
+    from authkit import passkeys as _pk
+    if purpose not in ("unlock", "factor"):
+        raise HTTPException(status_code=400, detail="Unknown purpose.")
+    uid = _require_staff_session(request) if purpose == "unlock" else int(_require_own_session(request)["user_id"])
+    _attempt_gate(request, f"2fa:{uid}")
+    if not _pk.available():
+        raise HTTPException(status_code=503, detail="Passkeys are not available on this server.")
+    rp_id, _o = _rp(request)
+    with _db() as conn:
+        auth_lib.ensure_passkey_tables(conn)
+        mine = [(p["credential_id"], p["transports"]) for p in _pk.list_for(conn, uid) if p["rp_id"] == rp_id]
+    if not mine:
+        raise HTTPException(status_code=404, detail="No passkey for this site on your account yet.")
+    opts, challenge = _pk.authentication_options(rp_id=rp_id, allow=mine)
+    _pk_challenges().put((purpose, uid), challenge)
+    return JSONResponse(content=json.loads(opts))
+
+
+@app.get("/auth/passkeys")
+def passkeys_list(request: Request):
+    from authkit import passkeys as _pk, trusted as _tr
+    uid = _require_own_session(request)["user_id"]
+    rp_id, _o = _rp(request)
+    with _db() as conn:
+        auth_lib.ensure_passkey_tables(conn)
+        keys = _pk.list_for(conn, uid)
+        devs = _tr.list_for(conn, uid)
+        me = _tr.read(auth_lib._token_secret(), request.cookies.get(auth_lib.TRUST_COOKIE))
+    for k in keys:
+        k["this_site"] = k["rp_id"] == rp_id
+        k.pop("credential_id", None)
+    for d in devs:
+        d["this_device"] = bool(me and me[1] == d["device_id"])
+    return {"passkeys": keys, "trusted_devices": devs, "available": _pk.available()}
+
+
+@app.post("/auth/passkeys/options")
+async def passkeys_register_options(request: Request):
+    """Step 1 of adding a passkey: prove it's you - your account password, plus
+    your current second factor if you have one (a borrowed session must not be
+    able to add its own key)."""
+    from authkit import passkeys as _pk
+    caller = _require_own_session(request)
+    uid = int(caller["user_id"])
+    _attempt_gate(request, f"2fa:{uid}")
+    if not _pk.available():
+        raise HTTPException(status_code=503, detail="Passkeys are not available on this server.")
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    rp_id, _o = _rp(request)
+    with _db() as conn:
+        auth_lib.ensure_passkey_tables(conn)
+        if not auth_lib.verify_password((payload or {}).get("password") or "",
+                                        auth_lib.user_password_hash(conn, uid)):
+            _attempt_record(request, "passkey_add", f"2fa:{uid}", uid, False, "password")
+            raise HTTPException(status_code=401, detail="Incorrect password.")
+        existing = _pk.list_for(conn, uid)
+        proof = _prove_current_factor(conn, request, uid, payload)
+        conn.commit()
+        if not proof:
+            _attempt_record(request, "passkey_add", f"2fa:{uid}", uid, False, "factor")
+            raise HTTPException(status_code=401, detail="Confirm with your current code or passkey first.")
+    opts, challenge = _pk.registration_options(
+        rp_id=rp_id, rp_name="Best Cooks Club", user_handle=f"bcc-{uid}",
+        user_name=caller.get("email") or f"user {uid}", display_name=caller.get("name") or "",
+        exclude_ids=[p["credential_id"] for p in existing if p["rp_id"] == rp_id])
+    _pk_challenges().put(("register", uid), challenge)
+    return JSONResponse(content=json.loads(opts))
+
+
+@app.post("/auth/passkeys")
+async def passkeys_register(request: Request):
+    """Step 2: the device's answer; stored if it verifies."""
+    from authkit import passkeys as _pk, trusted as _tr
+    caller = _require_own_session(request)
+    uid = int(caller["user_id"])
+    try:
+        payload = await request.json()
+    except Exception:
+        payload = {}
+    challenge = _pk_challenges().take(("register", uid))
+    if not challenge:
+        raise HTTPException(status_code=400, detail="That took too long. Start again.")
+    rp_id, origin = _rp(request)
+    try:
+        cred = _pk.verify_registration((payload or {}).get("credential") or {}, challenge=challenge,
+                                       rp_id=rp_id, origin=origin)
+    except ValueError as e:
+        _attempt_record(request, "passkey_add", f"2fa:{uid}", uid, False, "verify")
+        raise HTTPException(status_code=400, detail=str(e))
+    label = ((payload or {}).get("label") or "").strip() or _tr.device_label(request.headers.get("user-agent", ""))
+    with _db() as conn:
+        _pk.add(conn, uid, rp_id, cred, label)
+        conn.commit()
+    _attempt_record(request, "passkey_add", f"2fa:{uid}", uid, True)
+    print(f"[AUTH] passkey added for user {uid} on {rp_id} ({label})")
+    return {"ok": True, "label": label}
+
+
+@app.delete("/auth/passkeys/{passkey_id}")
+def passkeys_remove(passkey_id: int, request: Request):
+    from authkit import passkeys as _pk
+    uid = int(_require_own_session(request)["user_id"])
+    with _db() as conn:
+        ok = _pk.remove(conn, uid, passkey_id)
+        conn.commit()
+    if not ok:
+        raise HTTPException(status_code=404, detail="No such passkey.")
+    print(f"[AUTH] passkey {passkey_id} removed by user {uid}")
+    return {"removed": True}
+
+
+@app.delete("/auth/trusted")
+def trusted_forget(request: Request, device: str | None = None):
+    """Forget one trusted device (?device=id), or all of yours."""
+    from authkit import trusted as _tr
+    uid = int(_require_own_session(request)["user_id"])
+    with _db() as conn:
+        n = _tr.forget(conn, uid, device)
+        conn.commit()
+    print(f"[AUTH] user {uid} forgot {n} trusted device(s)")
+    return {"forgotten": n}
 
 
 @app.delete("/auth/master")

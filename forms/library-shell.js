@@ -571,7 +571,8 @@
     return window.fetch('/auth/master', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password: password, code: (opts && opts.code) || '' })
+      body: JSON.stringify({ password: password, code: (opts && opts.code) || '',
+                             passkey: (opts && opts.passkey) || undefined, trust: !!(opts && opts.trust) })
     }).then(async function (r) {
       if (!r.ok) {
         const d = await r.json().catch(function () { return {}; });
@@ -800,6 +801,24 @@
   // Returns {ok:true} once /auth/master accepts the password and the token is
   // stored, or {ok:false} if cancelled — same contract as signInDialog so a
   // caller can branch on either without caring which credential was missing.
+  // authkit's browser half (the passkey ceremony lives there, shared by every
+  // app), loaded the first time it is needed.
+  let _authkitP = null;
+  function loadAuthkit() {
+    if (window.AuthKit && window.AuthKit.passkeyGet) return Promise.resolve(window.AuthKit);
+    if (!_authkitP) _authkitP = new Promise(function (res, rej) {
+      const sc = document.createElement('script');
+      sc.src = '/authkit/authkit.js?v=20261220';
+      sc.onload = function () { res(window.AuthKit); };
+      sc.onerror = function () { _authkitP = null; rej(new Error('Could not load the passkey helper.')); };
+      document.head.appendChild(sc);
+    });
+    return _authkitP;
+  }
+
+  // UNLOCK (2026-12-20): password, then the second factor THIS device needs -
+  // none if it is trusted (30 days), one tap if it has a passkey here, else the
+  // authenticator code. "Trust this device for 30 days" is on by default.
   function unlockDialog(opts) {
     opts = opts || {};
     return new Promise(function (resolve) {
@@ -814,9 +833,17 @@
         '<p style="margin:0 0 16px;color:var(--muted,#6b5b4f);font-size:.9rem;line-height:1.45">' +
         escapeHtml(opts.message || 'Your curator session has expired. Enter the master password to continue.') + '</p>' +
         '<div class="ud-pw"></div>' +
-        '<label style="display:block;font-size:.85rem;margin:10px 0 4px">Code from your authenticator app</label>' +
+        '<div class="ud-trusted" hidden style="margin:12px 0 4px;font-size:.9rem;color:#2f7a3a"></div>' +
+        '<button type="button" class="ud-pk" hidden style="width:100%;margin:12px 0 2px;min-height:44px;font:inherit;font-weight:600;' +
+        'background:var(--accent,#b8602a);color:#fff;border:none;border-radius:10px;cursor:pointer">Unlock with passkey</button>' +
+        '<div class="ud-coderow">' +
+        '<label class="ud-codelbl" style="display:block;font-size:.85rem;margin:10px 0 4px">Code from your authenticator app</label>' +
         '<input class="ud-code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456 or a recovery code" ' +
         'style="width:100%;box-sizing:border-box;padding:8px 10px;font:inherit;border:1px solid var(--border,#e6dccf);border-radius:8px">' +
+        '</div>' +
+        '<label class="ud-trustrow" style="display:flex;gap:8px;align-items:center;font-size:.88rem;margin:10px 0 0;cursor:pointer">' +
+        '<input type="checkbox" class="ud-trust" checked style="width:18px;height:18px"> Trust this device for 30 days ' +
+        '<span style="color:var(--muted,#6b5b4f)">(only the password next time)</span></label>' +
         '<div class="ud-msg" style="font-size:.85rem;min-height:1.2em;margin:4px 0 12px;color:#a3382b"></div>' +
         '<div style="display:flex;gap:8px;justify-content:flex-end">' +
         '<button type="button" class="ud-cancel" style="padding:9px 16px;font:inherit;background:none;' +
@@ -836,7 +863,42 @@
       const msg = ov.querySelector('.ud-msg');
       const go = ov.querySelector('.ud-go');
       const pwInput = pwf.el.querySelector('input');
+      const pkBtn = ov.querySelector('.ud-pk');
+      const trustBox = ov.querySelector('.ud-trust');
+      let trusted = false;
       pwInput.focus();
+      window.fetch('/auth/unlock-options').then(function (r) { return r.ok ? r.json() : {}; }).then(function (o) {
+        if (o.trusted_until) {
+          trusted = true;
+          const t = ov.querySelector('.ud-trusted');
+          t.hidden = false;
+          t.textContent = 'This device is trusted until ' + new Date(o.trusted_until * 1000).toLocaleDateString() +
+            ' — no code needed.';
+          ov.querySelector('.ud-coderow').hidden = true;
+          ov.querySelector('.ud-trustrow').hidden = true;
+        } else if (o.passkeys_here && o.passkeys_available && window.PublicKeyCredential) {
+          pkBtn.hidden = false;
+          ov.querySelector('.ud-codelbl').textContent = o.totp ? 'Or type the code from your authenticator app' : 'Or a recovery code';
+        }
+      }).catch(function () { /* the code path still works */ });
+      pkBtn.addEventListener('click', async function () {
+        const pw = pwInput.value || '';
+        if (!pw) { msg.textContent = 'Enter the master password first.'; pwInput.focus(); return; }
+        pkBtn.disabled = true; msg.style.color = 'var(--muted,#6b5b4f)'; msg.textContent = 'Waiting for your passkey…';
+        try {
+          const ak = await loadAuthkit();
+          const r = await window.fetch('/auth/passkey/challenge', { method: 'POST' });
+          const o = await r.json().catch(function () { return {}; });
+          if (!r.ok) throw new Error(o.detail || ('HTTP ' + r.status));
+          let cred;
+          try { cred = await ak.passkeyGet(o); } catch (e) { throw new Error(ak.passkeyErrorText(e)); }
+          msg.textContent = 'Unlocking…';
+          const ok = await unlockAdmin(pw, function (err) { msg.style.color = '#a3382b'; msg.textContent = err; },
+                                       { reload: false, passkey: cred, trust: trustBox.checked });
+          if (ok) { try { refreshIdentity(); } catch (e) { /* non-fatal */ } close({ ok: true }); }
+        } catch (e) { msg.style.color = '#a3382b'; msg.textContent = e.message; }
+        finally { pkBtn.disabled = false; }
+      });
 
       function close(result) {
         document.removeEventListener('keydown', onKey);
@@ -853,7 +915,8 @@
         const codeInput = ov.querySelector('.ud-code');
         const code = (codeInput.value || '').trim();
         if (!pw) { msg.textContent = 'Enter the master password.'; return; }
-        if (!code) { msg.textContent = 'Enter the code from your authenticator app.'; codeInput.focus(); return; }
+        if (!code && !trusted) { msg.textContent = pkBtn.hidden ? 'Enter the code from your authenticator app.'
+                                                              : 'Use your passkey, or type a code.'; codeInput.focus(); return; }
         go.disabled = true; msg.style.color = 'var(--muted,#6b5b4f)'; msg.textContent = 'Unlocking…';
         try {
           // reload:false — the caller has work in flight (a staged capture) that
@@ -861,7 +924,7 @@
           const ok = await unlockAdmin(pw, function (err) {
             msg.style.color = '#a3382b';
             msg.textContent = err || 'Incorrect password.';
-          }, { reload: false, code: code });
+          }, { reload: false, code: code, trust: trustBox.checked && !trusted });
           if (!ok) { codeInput.value = ''; codeInput.focus(); return; }
           try { refreshIdentity(); } catch (e) { /* non-fatal */ }
           close({ ok: true });
@@ -1134,16 +1197,98 @@
             'replaces the authenticator entry and the recovery codes.'
           : 'Unlocking admin needs a code from an authenticator app on your phone ' +
             '(Google Authenticator, Microsoft Authenticator, 1Password…).') + '</p>' +
-        '<label>Your account password</label><input type="password" class="tf-pw" autocomplete="current-password" style="' + inputCss + '">');
+        '<label>Your account password</label><input type="password" class="tf-pw" autocomplete="current-password" style="' + inputCss + '">' +
+        (st.factor_needed ? '<label>Your current code' + (st.passkeys_here ? ' <span style="color:var(--muted,#6b5b4f)">(or leave it ' +
+          'blank and use your passkey)</span>' : '') + '</label><input class="tf-cur" inputmode="numeric" ' +
+          'autocomplete="one-time-code" placeholder="123456 or a recovery code" style="' + inputCss + '">' : '') +
+        '<div class="tf-pk" style="border-top:1px solid var(--border,#e6dccf);margin:6px 0 0;padding:12px 0 0"></div>');
       const pw = box.querySelector('.tf-pw'); pw.focus();
+      f.go.textContent = st.enabled ? 'Set up the app again' : 'Set up the app';
+      // Changing a second factor needs the CURRENT one (security review 12-20):
+      // the code typed above, else a passkey tap; none on a trusted device.
+      async function proof() {
+        if (!st.factor_needed) return {};
+        const cur = box.querySelector('.tf-cur');
+        const code = cur ? cur.value.trim() : '';
+        if (code) { cur.value = ''; return { code: code }; }
+        if (!st.passkeys_here) throw new Error('Enter your current authenticator code.');
+        const ak = await loadAuthkit();
+        const r = await window.fetch('/auth/passkey/challenge?purpose=factor', { method: 'POST' });
+        const o = await r.json().catch(function () { return {}; });
+        if (!r.ok) throw new Error(o.detail || ('HTTP ' + r.status));
+        try { return { passkey: await ak.passkeyGet(o) }; } catch (e) { throw new Error(ak.passkeyErrorText(e)); }
+      }
+      passkeySection(box.querySelector('.tf-pk'), pw, proof);
       async function step1() {
         f.msg.textContent = '';
-        try { showKey(await post('/auth/2fa/setup', { password: pw.value })); }
+        try { showKey(await post('/auth/2fa/setup', Object.assign({ password: pw.value }, await proof()))); }
         catch (e) { f.msg.textContent = e.message; pw.value = ''; pw.focus(); }
       }
       f.go.addEventListener('click', step1);
       pw.addEventListener('keydown', function (e) { if (e.key === 'Enter') step1(); });
     });
+    // PASSKEYS + TRUSTED DEVICES (2026-12-20). A passkey is the second factor
+    // with nothing to type; the mechanism is authkit (loadAuthkit). Adding one
+    // takes the account password above, plus a current code when two-factor is
+    // already on (unless this device is trusted) - same rule as the app setup.
+    function passkeySection(el, pw, proof) {
+      function fmt(t) { return t ? new Date(typeof t === 'number' ? t * 1000 : t).toLocaleDateString() : ''; }
+      function draw() {
+        window.fetch('/auth/passkeys').then(function (r) { return r.ok ? r.json() : {}; }).then(function (d) {
+          const keys = d.passkeys || [], devs = d.trusted_devices || [];
+          const btn = 'padding:6px 12px;font:inherit;background:none;border:1px solid var(--border,#e6dccf);border-radius:8px;cursor:pointer';
+          el.innerHTML = '<b>Passkeys</b> <span style="color:var(--muted,#6b5b4f);font-size:.85rem">— unlock with Face ID, ' +
+            'Touch ID, Windows Hello or your phone, nothing to type</span>' +
+            '<ul style="list-style:none;padding:0;margin:6px 0">' + (keys.length ? keys.map(function (k) {
+              return '<li style="display:flex;gap:8px;align-items:center;padding:3px 0">' +
+                '<span style="flex:1">' + escapeHtml(k.label) + ' <span style="color:var(--muted,#6b5b4f);font-size:.82rem">' +
+                escapeHtml(k.this_site ? 'added ' + fmt(k.created_at) : 'for ' + k.rp_id) +
+                (k.last_used_at ? ' · used ' + escapeHtml(fmt(k.last_used_at)) : '') + '</span></span>' +
+                '<button type="button" data-rm="' + k.id + '" style="' + btn + '">Remove</button></li>';
+            }).join('') : '<li style="color:var(--muted,#6b5b4f)">None yet.</li>') + '</ul>' +
+            '<button type="button" class="tf-pkadd" style="' + btn + '"' + (d.available && window.PublicKeyCredential ? '' : ' disabled') +
+            '>Add a passkey on this device</button>' +
+            '<div style="margin:14px 0 0"><b>Trusted devices</b> <span style="color:var(--muted,#6b5b4f);font-size:.85rem">— ' +
+            'only the password for 30 days</span></div>' +
+            '<ul style="list-style:none;padding:0;margin:6px 0">' + (devs.length ? devs.map(function (v) {
+              return '<li style="display:flex;gap:8px;align-items:center;padding:3px 0"><span style="flex:1">' +
+                escapeHtml(v.label) + (v.this_device ? ' <b>(this one)</b>' : '') +
+                ' <span style="color:var(--muted,#6b5b4f);font-size:.82rem">until ' + escapeHtml(fmt(v.expires_at)) + '</span></span>' +
+                '<button type="button" data-forget="' + escapeHtml(v.device_id) + '" style="' + btn + '">Forget</button></li>';
+            }).join('') : '<li style="color:var(--muted,#6b5b4f)">None.</li>') + '</ul>' +
+            (devs.length > 1 ? '<button type="button" class="tf-forgetall" style="' + btn + '">Forget all</button>' : '') +
+            '<div class="tf-pkmsg" style="min-height:1.2em;font-size:.85rem;margin-top:4px"></div>';
+          const m = el.querySelector('.tf-pkmsg');
+          const say = function (t, ok) { m.style.color = ok ? '#2f7a3a' : '#a3382b'; m.textContent = t; };
+          el.querySelectorAll('[data-rm]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              window.fetch('/auth/passkeys/' + encodeURIComponent(b.dataset.rm), { method: 'DELETE' }).then(draw);
+            });
+          });
+          el.querySelectorAll('[data-forget]').forEach(function (b) {
+            b.addEventListener('click', function () {
+              window.fetch('/auth/trusted?device=' + encodeURIComponent(b.dataset.forget), { method: 'DELETE' }).then(draw);
+            });
+          });
+          const fa = el.querySelector('.tf-forgetall');
+          if (fa) fa.addEventListener('click', function () { window.fetch('/auth/trusted', { method: 'DELETE' }).then(draw); });
+          el.querySelector('.tf-pkadd').addEventListener('click', async function () {
+            if (!pw.value) { say('Type your account password above first.'); pw.focus(); return; }
+            say('Waiting for your device…', true);
+            try {
+              const ak = await loadAuthkit();
+              const opts = await post('/auth/passkeys/options', Object.assign({ password: pw.value }, await proof()));
+              let cred;
+              try { cred = await ak.passkeyCreate(opts); } catch (e) { throw new Error(ak.passkeyErrorText(e)); }
+              const r = await post('/auth/passkeys', { credential: cred });
+              say('Added: ' + r.label + '.', true);
+              setTimeout(draw, 900);
+            } catch (e) { say(e.message); }
+          });
+        });
+      }
+      draw();
+    }
     function showKey(d) {
       const grouped = d.secret.replace(/(.{4})/g, '$1 ').trim();
       // QR first (2026-12-19): the SVG is drawn by our server (authkit.totp.qr_svg),
@@ -1701,35 +1846,13 @@
       un.className = 'nav-item nav-unlock';
       un.textContent = 'Unlock admin';
       un.title = 'Enter the curator password to enable ' + escapeHtml(auth.actual_role || 'staff') + ' permissions';
+      // One unlock, everywhere (2026-12-20): the dialog that knows about trusted
+      // devices and passkeys, not a second pair of tiny boxes in the menu.
       un.addEventListener('click', function (e) {
         e.stopPropagation();
-        if (burger.menu.querySelector('.identity-pw')) return;
-        const row = document.createElement('div');
-        row.className = 'identity-pw';
-        row.style.cssText = 'padding:4px 12px 8px';
-        row.innerHTML =
-          '<input type="password" placeholder="curator password" autocomplete="current-password" ' +
-          'style="font-size:12px;padding:3px 6px;width:100%;box-sizing:border-box">' +
-          '<input class="identity-code" inputmode="numeric" autocomplete="one-time-code" placeholder="authenticator code" ' +
-          'style="font-size:12px;padding:3px 6px;width:100%;box-sizing:border-box;margin-top:4px">' +
-          '<div class="identity-pw-msg" style="font-size:11px;margin-top:2px;color:var(--muted,#6b5b4f)"></div>';
-        un.after(row);
-        const input = row.querySelector('input');
-        const codeIn = row.querySelector('.identity-code');
-        const msg = row.querySelector('.identity-pw-msg');
-        [input, codeIn].forEach(function (el) { el.addEventListener('click', function (ev) { ev.stopPropagation(); }); });
-        input.focus();
-        function go(ev) {
-          if (ev.key === 'Escape') { row.remove(); return; }
-          if (ev.key !== 'Enter') return;
-          if (!input.value) { input.focus(); return; }
-          if (!codeIn.value.trim()) { codeIn.focus(); return; }
-          msg.textContent = 'checking…';
-          unlockAdmin(input.value, function (err) { msg.textContent = err; codeIn.value = ''; codeIn.focus(); },
-                      { code: codeIn.value.trim() });
-        }
-        input.addEventListener('keydown', go);
-        codeIn.addEventListener('keydown', go);
+        unlockDialog({ title: 'Unlock admin', message: 'Enter the master password to turn on your ' +
+                       (auth.actual_role || 'staff') + ' permissions.' })
+          .then(function (r) { if (r && r.ok) window.location.reload(); });
       });
       burger.menu.appendChild(un);
     } else if (uid !== 0 && auth.is_staff) {
@@ -1746,7 +1869,7 @@
       tf.type = 'button';
       tf.className = 'nav-item nav-2fa';
       tf.textContent = 'Two-factor sign-in';
-      tf.title = 'Set up the authenticator-app code that unlocking admin requires';
+      tf.title = 'Passkeys, the authenticator app and trusted devices - what unlocking admin asks for';
       tf.addEventListener('click', function () { twoFactorDialog(); });
       burger.menu.appendChild(tf);
     }

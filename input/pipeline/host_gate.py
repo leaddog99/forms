@@ -169,6 +169,14 @@ _ALLOW: tuple[tuple[str, frozenset[str]], ...] = (
     # while admin is still locked (it is what unlocking needs).
     (r"/auth/2fa", frozenset({"GET"})),
     (r"/auth/2fa/(setup|confirm)", frozenset({"POST"})),
+    # Passkeys and trusted devices (2026-12-20): the caller's own account, same
+    # as two-factor setup; and authkit's browser script (code, no data).
+    (r"/auth/passkeys", frozenset({"GET", "POST"})),
+    (r"/auth/passkeys/options", frozenset({"POST"})),
+    (r"/auth/passkeys/\d+", frozenset({"DELETE"})),
+    (r"/auth/passkey/challenge", frozenset({"POST"})),
+    (r"/auth/trusted", frozenset({"DELETE"})),
+    (r"/authkit/[A-Za-z0-9_.\-]+\.js", frozenset({"GET"})),
 
     # --- a customer's own recipes ------------------------------------------
     (r"/recipes", frozenset({"GET", "POST"})),
@@ -271,6 +279,7 @@ _ADMIN_OPEN: tuple[tuple[str, frozenset[str]], ...] = (
     (r"/forms/.*", frozenset({"GET"})),
     (r"/auth/master", frozenset({"POST", "DELETE"})),
     (r"/auth/session", frozenset({"POST", "DELETE"})),
+    (r"/auth/unlock-options", frozenset({"GET"})),     # what THIS device must show to unlock
     (r"/favicon\.ico", frozenset({"GET"})),
 )
 _ADMIN_OPEN_COMPILED = tuple((re.compile(rf"^{pat}$"), meths) for pat, meths in _ADMIN_OPEN)

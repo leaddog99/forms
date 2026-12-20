@@ -206,7 +206,7 @@ def verify_master_token(token: Optional[str]) -> bool:
     if exp < time.time():
         return False
     want = hmac.new(secret, f"master:{exp}".encode("utf-8"), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(sig, want)
+    return hmac.compare_digest(sig.encode(), want.encode())  # bytes: a non-ASCII sig refused, not a 500
 
 
 # === Per-user API keys (the bookmarklets) ====================================
@@ -402,7 +402,7 @@ def verify_user_token(token: Optional[str], user_id: int) -> bool:
     if uid != int(user_id) or exp < time.time():
         return False
     want = hmac.new(secret, f"u{uid}:{exp}".encode("utf-8"), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(sig, want)
+    return hmac.compare_digest(sig.encode(), want.encode())  # bytes: a non-ASCII sig refused, not a 500
 
 
 # === Purpose tokens (email links) ============================================
@@ -472,7 +472,7 @@ def verify_purpose_token(token: Optional[str], purpose: str, user_id: int,
         return False
     msg = f"{purpose}:{uid}:{bound}:{exp}".encode("utf-8")
     want = hmac.new(secret, msg, hashlib.sha256).hexdigest()
-    return hmac.compare_digest(sig, want)
+    return hmac.compare_digest(sig.encode(), want.encode())  # bytes: a non-ASCII sig refused, not a 500
 
 
 def ensure_email_verification_columns(conn: sqlite3.Connection) -> None:
@@ -779,6 +779,21 @@ def totp_disable(conn: sqlite3.Connection, user_id: int) -> bool:
         "totp_recovery = NULL, totp_enabled_at = NULL WHERE user_id = ?", (user_id,))
     conn.commit()
     return bool(cur.rowcount)
+
+
+# === Passkeys and trusted devices — 2026-12-20 ================================
+# Both live in authkit (authkit.passkeys, authkit.trusted: ceremony, cookie AND
+# tables), so f2n gets the same behaviour. Recipes only opens its connection
+# and supplies its secret. The unlock rules are in save_recipe_api (/auth/master).
+
+TRUST_COOKIE = "bcc_trust"
+
+
+def ensure_passkey_tables(conn) -> None:
+    from authkit import passkeys, trusted
+    passkeys.ensure_table(conn)
+    trusted.ensure_table(conn)
+    conn.commit()
 
 
 # === Sign-in attempts log — 2026-12-19 =======================================
