@@ -16328,7 +16328,34 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     # constant anyone derived.
     SUGGESTION_FLOOR = 0.45
     suggestions: list = []
-    if q and matched == 0 and offset == 0 and _fts_query(q) and smart and _search_smart_on("search_meaning"):
+    # SUGGESTIONS KEEP THE FILTERS (2026-12-20, curator: dish Sardinian
+    # Minestrone + "cabbage" offered cabbage salads and slaw). A chosen dish,
+    # cuisine, chapter, publisher or lane is part of what was asked, so the
+    # near-misses come from inside it: the filtered rows nearest the query. The
+    # filtered set lives in the browsed table; a personal list with filters has
+    # no master vectors to offer, so it gets no suggestions rather than
+    # suggestions from outside its filters.
+    filtered = bool(filters.get("dish_names")) or any(
+        (filters.get(k) or "").strip() for k in (*FACET_COLUMNS, "domain"))
+    if (q and matched == 0 and offset == 0 and _fts_query(q) and smart and filtered
+            and pg and table == "master_recipes" and _search_smart_on("search_meaning")):
+        try:
+            qvec = _meaning_vector(q)
+            if qvec is not None:
+                spend.setdefault("suggestions", "called")
+                fwhere, fparams = _search_where(user_id, filters, "")
+                with _db() as vconn:
+                    for rid, name, dsh, sim in vconn.execute(
+                            f"SELECT recipe_id, recipe_name, dish_effective, 1 - (embedding <=> ?::vector) "
+                            f"FROM master_recipes WHERE {fwhere} AND embedding IS NOT NULL "
+                            f"ORDER BY embedding <=> ?::vector LIMIT 6", [qvec, *fparams, qvec]).fetchall():
+                        if sim is not None and sim >= SUGGESTION_FLOOR:
+                            suggestions.append({"recipe_id": rid, "name": name, "dish": dsh,
+                                                "similarity": round(float(sim), 3), "user_id": 0})
+        except Exception as e:
+            print(f"[SEARCH] semantic suggestions unavailable: {type(e).__name__}: {e}")
+    elif (q and matched == 0 and offset == 0 and _fts_query(q) and smart and not filtered
+            and _search_smart_on("search_meaning")):
         try:
             from input.pipeline.embeddings import embed_text
             from input.pipeline import vector_store
@@ -19536,6 +19563,24 @@ async def _stage_capture(payload: dict) -> dict:
     if source and source.kind in ("facebook", "instagram") and via in ("loader", "payload"):
         try:
             _og = _share_text_from_html(await asyncio.to_thread(_fetch_share_html, url))
+            # THE CAPTION TOO, on Instagram (2026-12-20, curator: a Stanley
+            # Tucci reel imported as "Signal President Meredith Whittaker..."):
+            # the reel page is a feed, and the loader read a NEIGHBOURING reel's
+            # text, just as it once took a neighbour's picture. The link preview
+            # of the post's own address carries its whole caption, so that wins
+            # unless the person selected text themselves (their selection is
+            # what they meant). Facebook keeps the capture: its recipe is often
+            # in the author's comment, which the link preview does not hold.
+            if source.kind == "instagram" and not selected and _og.get("has_caption"):
+                cap_title = _og.get("title") or title
+                if (_og.get("caption") or "").strip() != text.strip():
+                    print(f"[CAPTURE] instagram caption from the post's link preview "
+                          f"(the page gave {title[:60]!r})")
+                text, title = _og["caption"].strip(), cap_title
+                md_text = build_capture_markdown(url=url, title=title, text=text, comments=[],
+                                                 captured_at=captured_at, source=source)
+                comments = []
+                links = links_in_text(text, exclude_source=url)[:5]
             if _og.get("image"):
                 _hero_override = await asyncio.to_thread(_coopt_remote_image, _og["image"])
             print(f"[CAPTURE] {source.kind} picture from the post's link preview: "
