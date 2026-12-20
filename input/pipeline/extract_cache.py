@@ -268,3 +268,22 @@ def backfill_source_fingerprint(db_path: str, url_normalized: str, source_finger
             conn.commit()
     except Exception as e:
         print(f"[WARN] source_fingerprint backfill failed: {e}")
+
+
+def drop_cached_extract(db_path: str, url_normalized: str) -> bool:
+    """Forget the cached extraction for one URL, so the next import re-extracts.
+    For when the SOURCE we hold changed under the same URL: a corrected heard
+    word in a reel's stored transcript (intake/social_listen.correct).
+    -> True when a row went. Never raises."""
+    if not url_normalized:
+        return False
+    try:
+        with _connect(db_path) as conn:
+            ensure_llm_extract_cache_table(conn)
+            cur = conn.execute("DELETE FROM llm_extract_cache WHERE url_normalized = ?",
+                               (url_normalized,))
+            conn.commit()
+            return (cur.rowcount or 0) > 0
+    except Exception as e:
+        print(f"[WARN] llm_extract_cache drop failed: {e}")
+        return False

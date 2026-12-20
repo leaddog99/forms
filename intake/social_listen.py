@@ -189,7 +189,8 @@ def _stored(key: str) -> Optional[dict]:
         raw = gzip.decompress(bytes(row[0])).decode("utf-8")
         if raw.startswith("{"):
             doc = json.loads(raw)
-            return {"text": doc.get("text") or "", "clips": doc.get("clips") or {}}
+            return {"text": doc.get("text") or "", "clips": doc.get("clips") or {},
+                    "corrections": doc.get("corrections") or []}
         return {"text": raw, "clips": {}}
     except Exception:  # noqa: BLE001 - the store is a convenience
         return None
@@ -214,6 +215,36 @@ def _store(key: str, doc: dict, model: str) -> None:
                  f"listen:{model}", datetime.now(timezone.utc).isoformat()))
     except Exception:  # noqa: BLE001
         pass
+
+
+# CORRECTIONS ARE WRITTEN BACK (curator 12-20: yes to the write-back). A staff
+# correction of a heard word ("tamarind (?)" -> "cannellini") goes into this
+# post's stored transcript, so everyone who imports the reel afterwards gets the
+# right word with no mark: one correction per reel, not one per person. The
+# caller decides who may write back (staff only: one member's guess must not
+# change what every later importer sees). Each correction is noted (word, to,
+# by, at) - a few bytes, and the only way to see who changed a heard word.
+def correct(url: str, word: str, replacement: str, *, by: Optional[int] = None) -> bool:
+    """Replace "word (?)" with `replacement` in the post's stored transcript
+    and drop that word's clip. -> True when the store changed."""
+    key = _store_key(url)
+    word, replacement = (word or "").strip(), (replacement or "").strip()
+    if not key or not word or not replacement or len(replacement) > 80:
+        return False
+    doc = _stored(key)
+    if not doc:
+        return False
+    pat = re.compile(r"(?<![\w])" + re.escape(word) + re.escape(_MARK), re.I)
+    new_text = pat.sub(replacement, doc["text"])
+    if new_text == doc["text"]:
+        return False
+    from datetime import datetime, timezone
+    clips = {k: v for k, v in (doc.get("clips") or {}).items() if k != word.lower()}
+    notes = list(doc.get("corrections") or [])
+    notes.append({"word": word, "to": replacement, "by": by,
+                  "at": datetime.now(timezone.utc).isoformat(timespec="seconds")})
+    _store(key, {"text": new_text, "clips": clips, "corrections": notes}, "corrected")
+    return True
 
 
 def _hear(url: str, log: Callable[[str], None]) -> Optional[dict]:

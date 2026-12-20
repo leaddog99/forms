@@ -19490,6 +19490,37 @@ async def capture_source_endpoint(url: str = ""):
             "thin_result_note": s.thin_result_note}
 
 
+@app.post("/heard-correction")
+async def heard_correction_endpoint(request: Request):
+    """A person corrected a heard word in the form ("tamarind (?)" ->
+    "cannellini", or "It's right"). Body {url, word, replacement}. The recipe
+    itself is changed by the form and saved with it; this writes the correction
+    back to the post's stored transcript (intake/social_listen.correct) so later
+    imports of the same reel get it. STAFF ONLY writes back: a member's
+    correction stays on their own recipe, so one wrong guess cannot change what
+    every later importer sees. -> {written: bool}."""
+    user = _require_perm(request, "own_recipes")
+    body = await request.json()
+    url = str(body.get("url") or "").strip()
+    word = str(body.get("word") or "").strip()
+    rep = str(body.get("replacement") or "").strip()
+    if not url or not word or not rep:
+        raise HTTPException(status_code=400, detail="url, word and replacement are required")
+    if not auth_lib.is_staff(user):
+        return {"written": False, "reason": "member corrections stay on the member's recipe"}
+    from intake import social_listen
+    written = await asyncio.to_thread(social_listen.correct, url, word, rep,
+                                      by=user.get("user_id"))
+    if written:
+        # The cached extraction for this URL was built from the old transcript;
+        # without this, the next import returns "tamarind (?)" again from cache.
+        from input.pipeline.extract_cache import drop_cached_extract
+        drop_cached_extract(DB_PATH, normalize_url(url))
+    print(f"[LISTEN] correction by user {user.get('user_id')}: {word!r} -> {rep!r} on {url[:80]} "
+          f"({'written back' if written else 'not in the store'})")
+    return {"written": written}
+
+
 @app.post("/stage-capture")
 async def stage_capture_endpoint(request: Request):
     """The CSP fallback's door: a capture made by the bookmark's OWN code (the

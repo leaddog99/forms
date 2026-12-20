@@ -9024,6 +9024,17 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         if (cap.clips) delete cap.clips[word.toLowerCase()];
       }
       refreshHeardButtons();
+      // Write the correction back to the reel's stored transcript, so later
+      // imports of the same reel get it (the server takes it from staff only).
+      // A courtesy: this recipe is fixed by its own save either way.
+      const postUrl = (_loadedSource && _loadedSource.originalUrl)
+                      || (document.getElementById('originalUrl') || {}).value || '';
+      if (postUrl) {
+        fetch(`${API}/heard-correction`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: postUrl, word, replacement }),
+        }).catch(() => {});
+      }
     }
     (function watchHeard() {
       const obs = new MutationObserver(() => refreshHeardButtons());
