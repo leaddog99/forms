@@ -227,7 +227,7 @@
     <main class="ed-content"><div class="ed-page" id="page"></div></main>
   </div>
 
-  <script src="/forms/library-shell.js?v=20261220a"></script>
+  <script src="/forms/library-shell.js?v=20261220b"></script>
   <script src="/forms/query-rows.js?v=20261218b"></script>
   <script>
     const $ = (s) => document.querySelector(s);
@@ -784,15 +784,14 @@
       const kidWord = `${kids.length} more specific dish${kids.length === 1 ? '' : 'es'}`;
       box.innerHTML = `
         <h3 class="ed-block-label" id="famTitle">Family
-          <button type="button" class="info-dot" data-info-title="Family" data-info="Dishes can sit in a family: a general dish with more specific dishes under it, such as <b>Souvlaki</b> with Pork Souvlaki and Chicken Souvlaki.<br><br><b>Parent dish</b> is the general dish this one is a kind of. Type over it to move this dish; the × makes it the top of its own family.<br><br><b>More specific dishes</b> are the kinds of this dish. When this dish&#39;s refresh finds a page about one of them, the page goes to that dish instead.<br><br>Changes here show at once and are kept when you press Save, like every other field. A family is at most ${FAM_MAX_DEPTH} levels deep, and a dish cannot sit under one of its own kinds.">i</button></h3>
+          <button type="button" class="info-dot" data-info-title="Family" data-info="Dishes can sit in a family: a general dish with more specific dishes under it, such as <b>Souvlaki</b> with Pork Souvlaki and Chicken Souvlaki.<br><br><b>Parent dish</b> is the general dish this one is a kind of. Type over it to move this dish; clear it (the × inside the box) to make this dish the top of its own family.<br><br><b>More specific dishes</b> are the kinds of this dish. When this dish&#39;s refresh finds a page about one of them, the page goes to that dish instead.<br><br>Changes here show at once and are kept when you press Save, like every other field. A family is at most ${FAM_MAX_DEPTH} levels deep, and a dish cannot sit under one of its own kinds.">i</button></h3>
         <div class="d-fam-grid">
           <div class="d-fam-col">
             <label class="d-lbl" for="famParentIn">Parent dish</label>
             <div class="d-fam-pick">
-              <input id="famParentIn" list="famDishList" autocomplete="off" spellcheck="false"
+              <input id="famParentIn" list="famDishList" autocomplete="off" spellcheck="false" data-launch="dish"
                      value="${escapeHtml(parent ? famLabel(parent) : (dp || ''))}"
                      placeholder="Search dishes…" aria-describedby="famStatus">
-              ${dp ? `<button type="button" class="ed-btn sm quiet d-fam-x" data-unparent="${escapeHtml(d.name)}" aria-label="Clear the parent: make ${escapeHtml(famLabel(d))} the top of its own family" title="Clear the parent">×</button>` : ''}
             </div>
             ${parent ? `<span class="d-fam-sub">${escapeHtml(famSub(parent))} · <button type="button" class="d-link" data-go="${escapeHtml(parent.name)}">Open ${escapeHtml(famLabel(parent))}</button></span>`
               : dp ? `<span class="d-fam-sub">“${escapeHtml(dp)}” is not in the catalogue.</span>`
@@ -838,13 +837,17 @@
       // Both boxes act when a dish is chosen: picked from the list, Enter, or
       // leaving the box. Nothing happens for an unchanged or empty parent box
       // (the × clears a parent, so a stray delete never unlinks by accident).
-      const pick = (inputSel, act, { keepEmpty } = {}) => {
+      const pick = (inputSel, act, { keepEmpty, onEmpty } = {}) => {
         const inp = $(inputSel); if (!inp) return;
         const start = inp.value;
         let last = start;          // Enter and the box's own change event both arrive: act once
         const run = () => {
           const v = inp.value.trim();
-          if (!v){ if (keepEmpty) inp.value = start; last = start; return; }
+          if (!v){
+            if (keepEmpty){ inp.value = start; last = start; return; }
+            if (onEmpty && last !== ''){ last = ''; onEmpty(inp); }
+            return;
+          }
           if (v === last) return;
           last = v;
           const x = famResolve(v);
@@ -862,7 +865,7 @@
         const why = famBlocked(d.name, x.name);
         if (why){ say(`Not changed: ${why}.`, true); inp.value = parent ? famLabel(parent) : ''; return; }
         link(d.name, x.name, `${famLabel(d)} is now under ${famLabel(x)}.`);
-      }, { keepEmpty: true });
+      }, { onEmpty: () => { if (famParentOf(d)) link(d.name, null, `${famLabel(d)} is now the top of its own family.`); } });
       pick('#famChildIn', (x, inp) => {
         const why = famBlocked(x.name, d.name); if (why){ say(`Not changed: ${why}.`, true); return; }
         const xp = famParentOf(x);
@@ -1098,7 +1101,7 @@
             <summary>Editor's Choice <span class="ed-pill" id="ecCount"></span></summary>
             <p class="ed-notes-help" style="margin:10px 0 12px">Hand this dish an award — outside the ranking, survives every Refresh.<button type="button" class="info-dot" data-info-title="Editor&#39;s Choice" data-info="The recipe is ingested immediately and shown as an award above the ranked list — it does <b>not</b> compete: no minimum-score gate, never ranked against the algorithmic winners, and it survives every Refresh. Its PA/DA/OU are still shown, marked <i>not ranked</i>, so the award is measured but not judged. An award is a membership, so the same recipe can be awarded for several dishes.">i</button></p>
             <div style="display:flex;gap:8px;margin:0 0 8px">
-              <input type="url" id="ecUrl" placeholder="https://… recipe URL" style="flex:1;min-width:0;padding:9px 11px;border:1px solid var(--line,#e2d6c3);border-radius:8px;font:inherit">
+              <input type="url" id="ecUrl" placeholder="https://… recipe URL" style="flex:1;min-width:0">
               <button type="button" class="d-fbtn" id="ecAddBtn" style="align-self:center" title="Award this recipe to the dish. It is fetched and saved at once.">Award</button>
             </div>
             <!-- The citation. This is the whole justification for overriding the
@@ -1106,7 +1109,7 @@
                  optional afterthought — an award with no stated reason is
                  indistinguishable later from a mis-click. -->
             <div style="margin:0 0 12px">
-              <textarea id="ecNote" rows="2" placeholder="Why this deserves inclusion — the citation shown with the award (e.g. 'the reference method for clear broth: 9L water, bones broken, skimmed not stirred')" style="width:100%;box-sizing:border-box;padding:9px 11px;border:1px solid var(--line,#e2d6c3);border-radius:8px;font:inherit;resize:vertical"></textarea>
+              <textarea id="ecNote" rows="2" placeholder="Why this deserves inclusion — the citation shown with the award (e.g. 'the reference method for clear broth: 9L water, bones broken, skimmed not stirred')"></textarea>
             </div>
             <ol class="ed-t10" id="eclist"><li class="ed-empty-fit">Loading…</li></ol>
           </details>
@@ -1177,17 +1180,17 @@
                 + (d.story_source === 'enrich' && ['ethnicity','origin_region','cook_notes'].some(k => d[k + '_source'] === 'curator') ? ', your edits kept' : '')}</span><button type="button" class="d-fbtn" id="storyDraftBtn" title="${d.story ? 'Rewrite' : 'Write'} the story and cook&#39;s notes from this dish&#39;s recipes (one model call). It fills the fields for you to review; nothing saves until you Save.">${d.story ? 'Rewrite' : 'Write'}</button></summary>
             <p class="d-note" id="storyHint" role="status"></p>
             <p class="ed-notes-help" style="margin:10px 0 12px">Dish-level editorial — recipes will inherit it unless they override.<button type="button" class="info-dot" data-info-title="Story &amp; cook's notes" data-info="<b>Write</b> (<b>Rewrite</b> once there is a story) writes a grounded first pass from the dish&#39;s OWN cohort — the measured signals and the top winners&#39; method text — so tips and landmines come from where the recipes actually agree and disagree, not model folklore. Nothing saves until YOU press Save. Landmines = the ways this dish goes wrong; techniques = what it turns on.">i</button></p>
-            <div class="ed-field"><label style="display:block;font-size:.78rem;font-weight:600;margin-bottom:3px">Story</label>
-              <textarea id="f_story" class="auto-grow" rows="8" style="width:100%;min-height:150px;overflow:hidden;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:.9rem">${escapeHtml(d.story || '')}</textarea></div>
+            <div class="ed-field"><label for="f_story">Story</label>
+              <textarea id="f_story" class="auto-grow" rows="8" style="min-height:150px">${escapeHtml(d.story || '')}</textarea></div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">
-              <div class="ed-field"><label style="display:block;font-size:.78rem;font-weight:600;margin-bottom:3px">Ethnicity</label>
-                <input id="f_ethnicity" value="${escapeHtml(d.ethnicity || '')}" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:.9rem"></div>
-              <div class="ed-field"><label style="display:block;font-size:.78rem;font-weight:600;margin-bottom:3px">Origin region</label>
-                <input id="f_region" value="${escapeHtml(d.origin_region || '')}" style="width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:.9rem"></div>
+              <div class="ed-field"><label for="f_ethnicity">Ethnicity</label>
+                <input id="f_ethnicity" value="${escapeHtml(d.ethnicity || '')}"></div>
+              <div class="ed-field"><label for="f_region">Origin region</label>
+                <input id="f_region" value="${escapeHtml(d.origin_region || '')}"></div>
             </div>
             ${['tips','techniques','landmines'].map(k => `
-            <div class="ed-field" style="margin-top:8px"><label style="display:block;font-size:.78rem;font-weight:600;margin-bottom:3px;text-transform:capitalize">${k} <span class="muted" style="font-weight:400">(one per line)</span></label>
-              <textarea id="f_cn_${k}" class="auto-grow" rows="5" style="width:100%;min-height:96px;overflow:hidden;resize:vertical;padding:8px 10px;border:1px solid var(--line);border-radius:7px;font:inherit;font-size:.88rem">${escapeHtml(((d.cook_notes||{})[k]||[]).join('\n'))}</textarea></div>`).join('')}
+            <div class="ed-field" style="margin-top:8px"><label for="f_cn_${k}" style="text-transform:capitalize">${k} <span class="muted" style="font-weight:400;text-transform:none">(one per line)</span></label>
+              <textarea id="f_cn_${k}" class="auto-grow" rows="5" style="min-height:96px">${escapeHtml(((d.cook_notes||{})[k]||[]).join('\n'))}</textarea></div>`).join('')}
           </details>
         </section>
 
@@ -2554,6 +2557,20 @@
     })();
     // The search box wears the shell's field kit (search + clear icons).
     LibraryShell.dressField($('#search'));
+    // FIELD KIT ON THE DISH FORM (2026-12-20, memory/feedback_field_sizes): every
+    // text box and text area the form renders - now or later (Editor's Choice,
+    // the family block, the create form) - is dressed as it appears. Not yet the
+    // search-line rows: a compact shared row (query-rows.js, also products) with
+    // 56-70 px number boxes, which gets its own pass.
+    LibraryShell.fieldLaunchers.dish = (v) => { const x = famResolve(v); if (x) goDish(x.name); else flash(`No dish is called “${v}”.`, true); };
+    (function(){
+      const page = $('#page');
+      const dress = () => page.querySelectorAll('input,textarea').forEach(el => {
+        if (!el.closest('.qrows, [id^="qrows"]')) LibraryShell.dressField(el);
+      });
+      new MutationObserver(dress).observe(page, { childList: true, subtree: true });
+      dress();
+    })();
     $('#search').addEventListener('search', () => { term = $('#search').value; renderList(); });
 
     // Pull the dish caps (System → Limits) so the number inputs show a max

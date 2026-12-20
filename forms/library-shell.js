@@ -2389,12 +2389,12 @@
     st.id = 'ls-fk-css';
     st.textContent =
       '.ls-fk{position:relative;display:block;min-width:0}' +
-      '.ls-fk>input,.ls-fk>textarea{box-sizing:border-box;width:100%;font-family:var(--font-body,Georgia,serif);font-size:16px;' +
+      'span.ls-fk>input,span.ls-fk>textarea{box-sizing:border-box;width:100%;font-family:var(--font-body,Georgia,serif);font-size:16px;' +
         'color:var(--ink,#2a211b);background:#fff;border:1px solid var(--line,#e2d6c8);border-radius:10px;' +
         'padding-left:14px;padding-right:calc(var(--fk-n,0) * 36px + 10px)}' +
-      '.ls-fk>input{height:44px;padding-top:0;padding-bottom:0}' +
-      '.ls-fk>textarea{min-height:44px;padding-top:10px;padding-bottom:10px;line-height:1.45}' +
-      '.ls-fk>input:focus,.ls-fk>textarea:focus{outline:0;border-color:var(--accent,#9b4a22);box-shadow:0 0 0 3px var(--accent-soft,#ead3c6)}' +
+      'span.ls-fk>input{height:44px;padding-top:0;padding-bottom:0}' +
+      'span.ls-fk>textarea{min-height:44px;max-height:50vh;overflow-y:auto;padding-top:10px;padding-bottom:10px;line-height:1.45}' +
+      'span.ls-fk>input:focus,span.ls-fk>textarea:focus{outline:0;border-color:var(--accent,#9b4a22);box-shadow:0 0 0 3px var(--accent-soft,#ead3c6)}' +
       '.ls-fk-ic{position:absolute;right:4px;top:4px;display:flex}' +
       '.ls-fk-b{width:36px;height:36px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted,#74695f);' +
         'display:inline-flex;align-items:center;justify-content:center;cursor:pointer}' +
@@ -2404,11 +2404,11 @@
       '.ls-fk-b.launch.search{color:var(--accent,#9b4a22)}' +
       // hidden while empty: everything but a search box's own search button
       '.ls-fk:not(.has-v) .ls-fk-b:not(.search){display:none}' +
-      '.ls-fk:not(.has-v)>input,.ls-fk:not(.has-v)>textarea{padding-right:calc(var(--fk-e,0) * 36px + 10px)}' +
+      'span.ls-fk:not(.has-v)>input,span.ls-fk:not(.has-v)>textarea{padding-right:calc(var(--fk-e,0) * 36px + 10px)}' +
       '@media (pointer:coarse){' +
-        '.ls-fk>input{height:48px}.ls-fk>textarea{min-height:48px;padding-top:12px;padding-bottom:12px}' +
-        '.ls-fk>input,.ls-fk>textarea{padding-right:calc(var(--fk-n,0) * 44px + 8px)}' +
-        '.ls-fk:not(.has-v)>input,.ls-fk:not(.has-v)>textarea{padding-right:calc(var(--fk-e,0) * 44px + 8px)}' +
+        'span.ls-fk>input{height:48px}span.ls-fk>textarea{min-height:48px;padding-top:12px;padding-bottom:12px}' +
+        'span.ls-fk>input,span.ls-fk>textarea{padding-right:calc(var(--fk-n,0) * 44px + 8px)}' +
+        'span.ls-fk:not(.has-v)>input,span.ls-fk:not(.has-v)>textarea{padding-right:calc(var(--fk-e,0) * 44px + 8px)}' +
         '.ls-fk-ic{right:2px;top:2px}.ls-fk-b{width:44px;height:44px}.ls-fk-b svg{width:24px;height:24px}}';
     document.head.appendChild(st);
     // one delegated handler for every kit on the page
