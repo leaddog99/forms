@@ -174,3 +174,35 @@ All dish TTLs set to 180 days the same day (curator: "all ttls should be 180"; m
 Queued 85 jobs: 4450..4534 (last is the dish check). Jobs run four at a time.
 
 Totals for slides 1-104: 23 dishes created (3 in slides 1-20, 20 in 21-104), 15 slides became aliases (4 + 11), the other 66 map to existing dishes.
+
+## Native-language lines on existing foreign dishes, 2026-12-20
+Curator: "add the foreign line to existing dishes that are foreign but don't include .. use the 25-5 pattern".
+Each line: 25 results, 5 keeps, the cuisine's language and country. Every refresh was still queued, so
+each runs with its new line (a refresh reads the dish when it starts). Left out on purpose: Italian-American
+dishes with no Italian original (Spaghetti and Meatballs, Chicken Parmigiana, Piccata, Marsala, Baked Ziti)
+and Pork Fried Rice (Chinese-American).
+
+- Carbonara: + spaghetti alla carbonara ricetta [it/it] (latest refresh job: queued)
+- Bolognese: + ragù alla bolognese ricetta [it/it] (latest refresh job: queued)
+- Lasagna: already has [('ricetta lasagna', 'it')]
+- Focaccia: + focaccia genovese ricetta [it/it] (latest refresh job: queued)
+- Risotto: + risotto ricetta [it/it] (latest refresh job: queued)
+- Minestrone Soup: + minestrone di verdure ricetta [it/it] (latest refresh job: queued)
+- Chicken Cacciatore: + pollo alla cacciatora ricetta [it/it] (latest refresh job: queued)
+- Italian Wedding Soup: + minestra maritata ricetta [it/it] (latest refresh job: queued)
+- Chicken Milanese: already has [('ricetta pollo alla milanese', 'it')]
+- Ratatouille: + ratatouille niçoise recette [fr/fr] (latest refresh job: queued)
+- Quiche Lorraine: + quiche lorraine recette [fr/fr] (latest refresh job: queued)
+- Crêpes: + pâte à crêpes recette [fr/fr] (latest refresh job: queued)
+- French Onion Soup: + soupe à l'oignon gratinée recette [fr/fr] (latest refresh job: queued)
+- Gazpacho: + gazpacho andaluz receta [es/es] (latest refresh job: queued)
+- Guacamole: + guacamole receta mexicana [es/mx] (latest refresh job: queued)
+- Enchiladas: + enchiladas rojas receta [es/mx] (latest refresh job: queued)
+- Chicken Enchiladas: + enchiladas de pollo receta [es/mx] (latest refresh job: queued)
+- Hummus: + حمص بالطحينة [ar/lb] (latest refresh job: queued)
+- Swedish Meatballs: + köttbullar recept [sv/se] (latest refresh job: queued)
+- Butter Chicken: already has [('बटर चिकन रेसिपी', 'hi')]
+- Chicken Tikka Masala: + चिकन टिक्का मसाला रेसिपी [hi/in] (latest refresh job: queued)
+- Pad Thai: already has [('สูตรผัดไทย', 'th')]
+- Stroganoff: + бефстроганов рецепт [ru/ru] (latest refresh job: queued)
+- Kebabs: + şiş kebap tarifi [tr/tr] (latest refresh job: queued)
