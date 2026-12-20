@@ -47,7 +47,7 @@
         .map(([c, l]) => `<option value="${c}" ${(r.hl || '') === c ? 'selected' : ''}>${l}</option>`).join('');
       locale = `
         <select class="qr-hl" title="Search language for this line (dish default = follow 'Sources in')" style="width:${HL_W}px;${QIN}">${langOpts}</select>
-        <input type="text" class="qr-gl" maxlength="2" placeholder="auto" title="Country whose results to favour, 2-letter (auto-derived from the language; override for e.g. English-language results ranking in Greece: language English + country gr)" value="${esc(r.gl || '')}" style="width:56px;text-transform:lowercase;${QIN}">`;
+        <input type="text" class="qr-gl" maxlength="2" placeholder="auto" list="qr-countries" title="Country whose results to favour (two-letter code; type or pick from the list). Blank = derived from the language. Override for e.g. English-language results ranking in Greece: language English + country gr. The language matters most: where the search service does not cover a country it searches by language alone." value="${esc(r.gl || '')}" style="width:56px;text-transform:lowercase;${QIN}">`;
     }
     // 🌐 (2026-10-10): translate the line's English into its search language —
     // Pizza Sauce on an it/it line fetched English blogs + Italian jars of
@@ -127,7 +127,27 @@
       </div>`;
   }
 
+  // Country suggestions (2026-12-20): the Country box took a bare two-letter code with
+  // nothing to pick from. One shared <datalist>, the codes named in the viewer's
+  // language by the browser (Intl.DisplayNames), so 'bg' reads 'bg — Bulgaria'.
+  const COUNTRY_CODES = ('ad ae af al am ar at au az ba bd be bg bh bo br by ca ch cl cn co cr cu cy cz de dk do dz ec ee eg es et ' +
+    'fi fr gb ge gh gr gt hk hn hr ht hu id ie il in iq ir is it jm jo jp ke kg kh kr kw kz la lb lk lt lu lv ly ma md me mk mm mn mt mx my ' +
+    'ng ni nl no np nz om pa pe ph pk pl pr ps pt py qa ro rs ru sa se sg si sk sn sv sy th tn tr tw tz ua ug us uy uz ve vn ye za zw').split(' ');
+  function ensureCountryList(){
+    if (document.getElementById('qr-countries')) return;
+    let names = null;
+    try { names = new Intl.DisplayNames([navigator.language || 'en'], {type: 'region'}); } catch (_) {}
+    const dl = document.createElement('datalist');
+    dl.id = 'qr-countries';
+    dl.innerHTML = COUNTRY_CODES.map(c => {
+      let n = ''; try { n = names ? names.of(c.toUpperCase()) : ''; } catch (_) {}
+      return `<option value="${c}">${esc(n ? c + ' — ' + n : c)}</option>`;
+    }).join('');
+    document.body.appendChild(dl);
+  }
+
   function init(boxId, rows, opts){
+    ensureCountryList();
     const box = document.getElementById(boxId);
     const o = _opts[boxId] = Object.assign({}, DEFAULTS, _opts[boxId] || {}, opts || {});
     const list = box.querySelector('.qrows-list');

@@ -608,7 +608,7 @@ _GL_FOR_LANG = {"el": "gr", "en": "us", "ja": "jp", "zh": "cn", "ko": "kr",
                 "hi": "in", "ta": "in", "te": "in", "mr": "in", "gu": "in", "kn": "in",
                 "ml": "in", "pa": "in", "bn": "bd", "ur": "pk", "he": "il", "fa": "ir",
                 "ar": "eg", "vi": "vn", "nb": "no", "nn": "no", "et": "ee", "sl": "si",
-                "sq": "al", "ka": "ge", "hy": "am", "ms": "my", "tl": "ph", "sw": "ke",
+                "sq": "al", "sr": "rs", "ka": "ge", "hy": "am", "ms": "my", "tl": "ph", "sw": "ke",
                 "af": "za", "ca": "es", "eu": "es", "gl": "es", "cy": "gb", "ga": "ie"}
 
 # ISO 3166-1 alpha-2, the universe Google's `gl` draws from (Scale SERP's own
@@ -1267,10 +1267,12 @@ _PATCHABLE = {
 # intake/translate.py is the source of truth; '' clears the field back to
 # "not stated". Validated rather than free-text because a typo'd 'ch' would
 # silently read as foreign and lift the OU floor on an English dish.
-_SOURCE_LANGS = {
-    "en", "zh", "ja", "ko", "el", "it", "fr", "es", "de", "pt",
-    "ru", "tr", "ar", "he", "nl", "pl", "sv", "th", "vi", "hi",
-}
+def _source_langs() -> set:
+    from intake.translate import _LANG_NAMES
+    return {"en", *_LANG_NAMES}
+
+
+_SOURCE_LANGS = _source_langs()
 
 
 def update_dish(conn: sqlite3.Connection, name: str, patch: dict) -> Optional[dict]:
