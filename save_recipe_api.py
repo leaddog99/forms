@@ -1992,6 +1992,28 @@ try:
 except Exception as e:
     print(f"[WARN] Static files mount failed: {e}")
 
+
+# THE BOOK GATEWAY (2026-12-20, docs/book-gateway-design.md): the curated book
+# as MCP tools for a public chat, POST /mcp. Read-only, staff-only prototype;
+# signs in with the person's own API key (user_api_keys) as a Bearer token.
+from input.pipeline import book_gateway as _book_gateway  # noqa: E402
+
+
+def _gw_resolve_key(key: str):
+    with _db() as conn:
+        return auth_lib.resolve_user(conn, None, None, key, None)
+
+
+def _gw_search(*, parts: dict, limit: int) -> dict:
+    return _recipes_search_impl(user_id=0, q="", cuisine="", ethnicity="", chapter="",
+                                sort="relevance", limit=limit, offset=0, facets=0, parts=parts)
+
+
+_book_gateway.configure(db=lambda: _db(), resolve_key=_gw_resolve_key, search=_gw_search,
+                        top_recipes=lambda name: list_dish_top_recipes(name),
+                        public_base=lambda: f"https://{BCC_LINK_DOMAIN}")
+app.include_router(_book_gateway.router)
+
 # Per-run log files for dish refreshes. Each /dishes/<name>/refresh
 # call tees stdout to a file in this directory; the dish row stores
 # the filename, and the dishes form surfaces a "View latest log" link
@@ -16040,7 +16062,8 @@ def _materialise_text_match(conn, user_id: int, q: str) -> None:
 def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                          chapter: str, domain: str = "", source: str = "", sort: str,
                          limit: int, offset: int, facets: int, dish: str = "",
-                         dish_family: bool = False, smart: bool = True) -> dict:
+                         dish_family: bool = False, smart: bool = True,
+                         parts: Optional[dict] = None) -> dict:
     """One page of matching rows plus every dropdown's options, in one request.
 
     Returns an ENVELOPE, unlike GET /recipes which returns a bare array. The
@@ -16062,7 +16085,16 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     understood = None
     spend: dict = {"_smart": bool(smart)}
     _spend_tok = _SEARCH_SPEND.set(spend)
-    if q and db_lib.is_pg() and smart and _search_smart_on("search_reader"):
+    if parts is not None and db_lib.is_pg():
+        # ALREADY READ by the caller (the book gateway: a chat's own model
+        # filled the parts in) - no reader call of ours, no cost.
+        from input.pipeline import query_reader
+        understood = query_reader._clean(parts)
+        q = q or understood.get("meaning") or " ".join(
+            understood["include"] + understood["qualities"] + [understood.get("words") or ""]).strip()
+        if not q:
+            understood = None
+    elif q and db_lib.is_pg() and smart and _search_smart_on("search_reader"):
         from input.pipeline import query_reader
         understood, how = query_reader.read(q)
         if how:

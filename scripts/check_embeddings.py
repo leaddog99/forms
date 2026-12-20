@@ -126,7 +126,16 @@ def check_index(conn, base, idcol, vec_table, sample, quiet, veccol="id"):
     """vec0 index must agree with the source-of-truth BLOB, and neither side
     may carry rows the other doesn't. `veccol` is the vec0 primary key, which
     is NOT always `id` — dishes_vec keys on name, products_vec on product_id.
+
+    On Postgres (since the 12-05 cut-over) the vector IS the base table's
+    `embedding` column with an HNSW index: there is no separate index table to
+    drift, so this check does not apply (and querying the missing table only
+    logged a database error the daily health check reported).
     """
+    from input.pipeline import db as _dbmod
+    if _dbmod.is_pg():
+        ok(f"{vec_table}: n/a on Postgres (vectors live in {base}.embedding)", quiet)
+        return
     try:
         extra = conn.execute(
             f"SELECT count(*) FROM {vec_table} WHERE {veccol} NOT IN "

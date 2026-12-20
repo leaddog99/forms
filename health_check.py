@@ -662,6 +662,29 @@ def check_heavy_readers(r, conn) -> None:
         r.ok(f"{total} failed sign-in(s) in 24h, none repeated 3+ times")
 
 
+def check_gateway(r, conn) -> None:
+    """The book gateway (MCP, input/pipeline/book_gateway.py): calls in the last
+    24h by tool, and any that FAILED (an exception inside a tool, not a polite
+    'no such dish'). Quiet when nobody called it."""
+    try:
+        rows = conn.execute(
+            "SELECT tool, count(*), count(*) FILTER (WHERE error <> '' AND error NOT LIKE 'The book%' "
+            "AND error NOT LIKE 'That is not%' AND error NOT LIKE 'No such%'), max(ms) "
+            "FROM gateway_calls WHERE at > now() - interval '24 hours' GROUP BY tool ORDER BY 2 DESC").fetchall()
+    except Exception:  # noqa: BLE001  (table appears on the first gateway call)
+        conn.rollback()
+        return
+    if not rows:
+        return
+    r.note("book gateway: " + ", ".join(f"{t} {n} (slowest {mx} ms)" for t, n, _f, mx in rows))
+    failed = [(t, f) for t, _n, f, _mx in rows if f]
+    if failed:
+        _problem(r, "book gateway tools failed: " + ", ".join(f"{t} x{f}" for t, f in failed),
+                 expected="every gateway call answers (errors are only polite 'not found' replies)",
+                 evidence=["SELECT * FROM gateway_calls WHERE error <> '' ORDER BY at DESC LIMIT 20"],
+                 look_at=["input/pipeline/book_gateway.py", "server log lines starting [GATEWAY]"])
+
+
 def check_service(r) -> None:
     import subprocess
     out = subprocess.run(["sc", "query", "BCC"], capture_output=True, text=True, timeout=30).stdout
@@ -743,7 +766,8 @@ def run(r) -> None:
                      ("features", lambda: check_features(r, conn)),
                      ("mail", lambda: check_mail(r)),
                      ("jobs", lambda: check_jobs(r, conn)),
-                     ("readers", lambda: check_heavy_readers(r, conn))):
+                     ("readers", lambda: check_heavy_readers(r, conn)),
+                     ("gateway", lambda: check_gateway(r, conn))):
         try:
             fn()
         except Exception as e:  # noqa: BLE001
