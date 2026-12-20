@@ -153,7 +153,7 @@ affiliate stuff into our response."
 
 ## 9. The prototype (built 2026-12-20)
 
-- Module `input/pipeline/book_gateway.py`, mounted at `/mcp` on BCC. It is the
+- Module `input/pipeline/book_gateway.py`, mounted at `/book-gateway` (not `/mcp`: Norton on BAILEY breaks replies on any path ending in /mcp) on BCC. It is the
   streamable-HTTP transport, written in-house (JSON-RPC over one POST, plain
   JSON replies, stateless). The official SDK would have pulled newer Starlette
   and Pydantic under our pinned FastAPI, and the part we need is about a

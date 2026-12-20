@@ -4,7 +4,7 @@ Design: docs/book-gateway-design.md. Prototype 2026-12-20: READ-ONLY, STAFF ONLY
 
 A chat host (Claude Code, Claude, ChatGPT) calls typed tools over the Model
 Context Protocol's streamable-HTTP transport: JSON-RPC 2.0 over one POST to
-/mcp, answered with plain JSON (the transport allows JSON instead of an event
+/book-gateway (PATH), answered with plain JSON (the transport allows JSON instead of an event
 stream). It is written here rather than with the official SDK, which would pull
 newer Starlette and Pydantic under our pinned FastAPI; what we need is
 initialize, tools/list, tools/call and ping, and that is about a hundred lines.
@@ -30,6 +30,12 @@ from typing import Any, Callable, Optional
 from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse, Response
 
+# NOT "/mcp" (2026-12-20): Norton's web shield on BAILEY rewrites any reply to
+# a path ending in /mcp (TLS too: PyPI's /simple/mcp/ broke the same way),
+# dropping Content-Length and labelling the raw body "chunked", which MCP
+# clients reject. Proven by serving the same handler at /gw (fine) vs /mcp
+# (mangled) on a bare app. The name is ours; chat hosts take any URL.
+PATH = "/book-gateway"
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 SERVER_INFO = {"name": "bcc-book", "title": "The Best Cooks Club book", "version": "0.1.0"}
 PER_MINUTE = 30
@@ -295,7 +301,7 @@ _IMPL = {"find_recipes": tool_find_recipes, "find_dishes": tool_find_dishes,
 
 
 # --------------------------------------------------------------------------- #
-# Transport: JSON-RPC 2.0 over POST /mcp
+# Transport: JSON-RPC 2.0 over POST PATH (/book-gateway)
 # --------------------------------------------------------------------------- #
 def _err(mid, code: int, msg: str) -> dict:
     return {"jsonrpc": "2.0", "id": mid, "error": {"code": code, "message": msg}}
@@ -360,7 +366,7 @@ def _unauthorized(msg: str) -> JSONResponse:
                         headers={"WWW-Authenticate": 'Bearer realm="bcc-book"'})
 
 
-@router.post("/mcp")
+@router.post(PATH)
 async def mcp_post(request: Request):
     if not _origin_ok(request):
         return JSONResponse({"error": "origin not allowed"}, status_code=403)
@@ -391,8 +397,7 @@ async def mcp_post(request: Request):
     return JSONResponse(reply) if reply else Response(status_code=202)
 
 
-@router.get("/mcp")
-@router.delete("/mcp")
+@router.api_route(PATH, methods=["GET", "DELETE"])
 async def mcp_other():
     # No server-initiated stream and no sessions: stateless JSON only.
     return Response(status_code=405, headers={"Allow": "POST"})

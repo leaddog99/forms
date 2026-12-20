@@ -1994,7 +1994,7 @@ except Exception as e:
 
 
 # THE BOOK GATEWAY (2026-12-20, docs/book-gateway-design.md): the curated book
-# as MCP tools for a public chat, POST /mcp. Read-only, staff-only prototype;
+# as MCP tools for a public chat, POST /book-gateway. Read-only, staff-only prototype;
 # signs in with the person's own API key (user_api_keys) as a Bearer token.
 from input.pipeline import book_gateway as _book_gateway  # noqa: E402
 

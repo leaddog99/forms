@@ -1,7 +1,7 @@
 """Mint a book-gateway key for a staff account and connect Claude Code to it.
 
     python scripts/gateway_key.py --user 5                  # localhost, Claude Code 'local' scope
-    python scripts/gateway_key.py --user 5 --url https://recipes.tbotb.com/mcp
+    python scripts/gateway_key.py --user 5 --url https://recipes.tbotb.com/book-gateway
     python scripts/gateway_key.py --user 5 --print          # show the key once instead
 
 The key is one of the account's own API keys (auth.user_api_keys, label
@@ -29,7 +29,7 @@ from input.pipeline.db import connect  # noqa: E402
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--user", type=int, required=True, help="staff account user_id")
-    ap.add_argument("--url", default="http://localhost:8009/mcp")
+    ap.add_argument("--url", default="http://localhost:8009/book-gateway")
     ap.add_argument("--name", default="bcc-book", help="server name in Claude Code")
     ap.add_argument("--scope", default="local", choices=["local", "user", "project"])
     ap.add_argument("--print", action="store_true", help="print the key instead of registering it")

@@ -242,7 +242,7 @@ _ALLOW: tuple[tuple[str, frozenset[str]], ...] = (
     # --- the book gateway (MCP), 2026-12-20 ---------------------------------
     # Signs in by its own Bearer key and refuses anyone not staff itself
     # (input/pipeline/book_gateway.py); listed so no host gate stands in front.
-    (r"/mcp", frozenset({"GET", "POST", "DELETE"})),
+    (r"/book-gateway", frozenset({"GET", "POST", "DELETE"})),
 )
 
 _COMPILED = tuple((re.compile(rf"^{pat}$"), meths) for pat, meths in _ALLOW)
@@ -323,7 +323,7 @@ _ANON_OPEN: tuple[tuple[str, frozenset[str]], ...] = (
     (r"/auth/(master|session)", frozenset({"POST", "DELETE"})),
     (r"/stage-(markdown|capture|share)", frozenset({"POST"})),
     (r"/stage-image(/[^/]+)?", frozenset({"POST"})),
-    (r"/mcp", frozenset({"GET", "POST", "DELETE"})),               # book gateway: its own Bearer key
+    (r"/book-gateway", frozenset({"GET", "POST", "DELETE"})),     # book gateway: its own Bearer key
 )
 _ANON_OPEN_COMPILED = tuple((re.compile(rf"^{pat}$"), meths) for pat, meths in _ANON_OPEN)
 
