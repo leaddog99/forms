@@ -1984,6 +1984,20 @@
           <select id="filter_source"><option value="">Any source</option></select>
         </div>
         <div class="filter-row">
+          <label for="filter_dish">Dish</label>
+          <!-- Recipes FILED under a dish (assigned, or confidently matched -
+               a weak guess is not a filing). Type-ahead over the cascaded dish
+               counts the search already returns; aliases resolve server-side. -->
+          <span style="position:relative;display:block" id="filterDishWrap">
+            <input type="search" id="filter_dish" autocomplete="off" autocorrect="off" autocapitalize="off"
+                   spellcheck="false" placeholder="Any dish — type to search" style="width:100%" />
+            <div id="dishSuggest" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:60;max-height:260px;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px rgba(60,40,20,.16);margin-top:4px"></div>
+          </span>
+          <label style="display:flex;gap:8px;align-items:center;font-size:.85rem;margin-top:6px;cursor:pointer;text-transform:none;letter-spacing:0">
+            <input type="checkbox" id="filter_dish_family" /> Include the more specific dishes under it
+          </label>
+        </div>
+        <div class="filter-row">
           <label for="filter_domain">Site</label>
           <!-- Type-ahead over the domains master: shows the friendly name,
                FILTERS on the actual host (the option text carries both;
@@ -2094,6 +2108,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       <!-- Applied domain filter: holds the resolved HOST (seriouseats.com),
            while the dialog's visible input shows the friendly name. -->
       <input type="hidden" id="sidebar_domain" value="" />
+      <input type="hidden" id="sidebar_dish" value="" />
+      <input type="hidden" id="sidebar_dish_family" value="" />
       <button type="button" id="filterOpenBtn" class="filter-btn" title="Search criteria">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -4505,7 +4521,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // The one exception is Clear, which resets every field to the user's
     // defaults (users.search_defaults, else system_config search_default_*)
     // and searches.
-    const SEARCH_FIELDS = ['q', 'sort', 'chapter', 'cuisine', 'ethnicity', 'source', 'domain'];
+    const SEARCH_FIELDS = ['q', 'sort', 'chapter', 'cuisine', 'ethnicity', 'source', 'domain', 'dish', 'dish_family'];
     let _applied = null;              // what the list shows; null until the first load
     let _searchDefaults = null;       // { uid, fields } from GET /search-defaults
 
@@ -4514,6 +4530,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                   sort: document.getElementById('sidebar_sort')?.value || 'updated_desc' };
       FILTER_FACETS.forEach(f => { d[f] = _appliedEl(f)?.value || ''; });
       d.domain = _appliedEl('domain')?.value || '';
+      d.dish = _appliedEl('dish')?.value || '';
+      d.dish_family = _appliedEl('dish_family')?.value || '';
       return d;
     }
     function _searchDiff(a, b) {
@@ -4588,6 +4606,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       });
       { const el = _appliedEl('domain'); if (el) el.value = d.domain || '';
         const fe = _filterEl('domain'); if (fe) fe.value = _domainTextForHost(d.domain || ''); }
+      _setDish(d.dish || '', d.dish_family || '', true);
       const fq = document.getElementById('filter_q'); if (fq) fq.value = d.q || '';
       syncFilterButton();
       syncSourceTabs();
@@ -4855,8 +4874,48 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const d = { q: (document.getElementById('filter_q')?.value || '').trim() };
       FILTER_FACETS.forEach(f => { d[f] = _filterEl(f)?.value || ''; });
       d.domain = _resolveDomainHost(_filterEl('domain')?.value);
+      d.dish = (_filterEl('dish')?.value || '').trim();
+      d.dish_family = (_filterEl('dish_family')?.checked && d.dish) ? '1' : '';
       return d;
     }
+
+    // ---- Dish filter (2026-12-20) -----------------------------------------
+    // Fed by facets.dish (cascaded counts of FILED recipes), so the list only
+    // offers dishes that still have recipes under the other filters.
+    let _dishCounts = null;
+    function _setDish(dish, family, alsoApplied) {
+      const fe = _filterEl('dish'); if (fe) fe.value = dish || '';
+      const fc = _filterEl('dish_family'); if (fc) fc.checked = !!family;
+      if (alsoApplied) {
+        const a = _appliedEl('dish'); if (a) a.value = dish || '';
+        const b = _appliedEl('dish_family'); if (b) b.value = family ? '1' : '';
+      }
+    }
+    function _renderDishOptions() {
+      const panel = document.getElementById('dishSuggest');
+      const inp = _filterEl('dish');
+      if (!panel || !inp) return;
+      const q = (inp.value || '').trim().toLowerCase();
+      const hits = (_dishCounts || []).filter(d => !q || d.value.toLowerCase().includes(q)).slice(0, 14);
+      if (!hits.length || document.activeElement !== inp) { panel.style.display = 'none'; panel.innerHTML = ''; return; }
+      panel.innerHTML = hits.map(d =>
+        '<div class="dish-opt" data-v="' + d.value.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"' +
+        ' style="display:flex;justify-content:space-between;gap:10px;padding:8px 12px;cursor:pointer;font-size:.9rem">' +
+        '<span>' + d.value.replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</span>' +
+        '<span style="color:var(--muted);font-size:.8em;white-space:nowrap">' + d.count + '</span></div>').join('');
+      panel.style.display = '';
+    }
+    document.addEventListener('mousedown', e => {
+      const opt = e.target.closest && e.target.closest('#dishSuggest .dish-opt');
+      if (opt) {
+        e.preventDefault();
+        const inp = _filterEl('dish'); if (inp) { inp.value = opt.dataset.v; inp.focus(); }
+        document.getElementById('dishSuggest').style.display = 'none';
+        refreshFilterFacets();
+      } else if (!(e.target.closest && e.target.closest('#filterDishWrap'))) {
+        const panel = document.getElementById('dishSuggest'); if (panel) panel.style.display = 'none';
+      }
+    });
 
     // Ask the server what is still reachable given the draft. limit=1 because
     // this call wants the COUNTS, not the rows — the page is fetched once, on
@@ -4869,6 +4928,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (draft.q) p.set('q', draft.q);
       FILTER_FACETS.forEach(f => { if (draft[f]) p.set(f, draft[f]); });
       if (draft.domain) p.set('domain', draft.domain);
+      if (draft.dish) p.set('dish', draft.dish);
+      if (draft.dish_family) p.set('dish_family', '1');
       const countEl = document.getElementById('filterCount');
       if (countEl) countEl.textContent = 'Counting…';
       try {
@@ -4878,6 +4939,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         if (seq !== _filterSeq) return;                 // a newer edit won
         FILTER_FACETS.forEach(f => fillFacetSelect(f, (d.facets || {})[f], draft[f]));
         updateDomainCounts((d.facets || {}).domain);
+        _dishCounts = Array.isArray((d.facets || {}).dish) ? d.facets.dish : null;
+        _renderDishOptions();
         if (countEl) {
           const n = d.matched || 0;
           countEl.classList.toggle('none', n === 0);
@@ -4944,6 +5007,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           if (domIn.value) domIn.value = _domainTextForHost(_appliedEl('domain')?.value || '') || domIn.value;
         });
       }
+      _setDish(_appliedEl('dish')?.value || '', _appliedEl('dish_family')?.value || '', false);
       refreshFilterFacets();
       if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
     }
@@ -4961,6 +5025,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         if (el) el.value = draft[f];
       });
       { const el = _appliedEl('domain'); if (el) el.value = draft.domain || ''; }
+      _setDish(draft.dish, draft.dish_family, true);
       const sb = document.getElementById('sidebar_search');
       if (sb) sb.value = draft.q || '';
       closeFilterDialog();
@@ -4980,6 +5045,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (sb) sb.value = '';
       FILTER_FACETS.forEach(f => { const el = _appliedEl(f); if (el) el.value = ''; });
       { const el = _appliedEl('domain'); if (el) el.value = ''; }
+      _setDish('', '', true);
       // The dialog stays open — you cleared in order to choose something else,
       // so leaving it up saves a click. The list and badge update behind it.
       refreshFilterFacets();
@@ -4993,7 +5059,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const label = document.getElementById('filterBtnLabel');
       if (!btn || !label) return;
       const n = FILTER_FACETS.filter(f => (_appliedEl(f)?.value || '')).length
-        + ((_appliedEl('domain')?.value || '') ? 1 : 0);
+        + ((_appliedEl('domain')?.value || '') ? 1 : 0)
+        + ((_appliedEl('dish')?.value || '') ? 1 : 0);
       btn.classList.toggle('active', n > 0);
       label.innerHTML = n
         ? `Filters <span class="badge">${n}</span>`
@@ -5088,6 +5155,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       }
       { const v = document.getElementById('sidebar_domain')?.value || '';
         if (v) p.set('domain', v); }
+      { const v = document.getElementById('sidebar_dish')?.value || '';
+        if (v) { p.set('dish', v); if (document.getElementById('sidebar_dish_family')?.value) p.set('dish_family', '1'); } }
       return `${API}/recipes/search?${p.toString()}`;
     }
 
@@ -5624,6 +5693,25 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         const sel = document.getElementById('filter_' + f);
         if (sel) sel.addEventListener('change', refreshFilterFacets);
       });
+      const fDish = document.getElementById('filter_dish');
+      if (fDish) {
+        let _dishT = null;
+        fDish.addEventListener('input', () => {
+          _renderDishOptions();
+          clearTimeout(_dishT); _dishT = setTimeout(refreshFilterFacets, 400);
+        });
+        fDish.addEventListener('search', refreshFilterFacets);      // the kit's clear / Enter
+        fDish.addEventListener('focus', _renderDishOptions);
+        fDish.addEventListener('keydown', e => {
+          if (e.key === 'Escape') document.getElementById('dishSuggest').style.display = 'none';
+          else if (e.key === 'Enter') { e.preventDefault(); refreshFilterFacets(); }
+        });
+        fDish.addEventListener('blur', () => setTimeout(() => {
+          const pnl = document.getElementById('dishSuggest'); if (pnl && document.activeElement !== fDish) pnl.style.display = 'none';
+        }, 150));
+      }
+      const fDishFam = document.getElementById('filter_dish_family');
+      if (fDishFam) fDishFam.addEventListener('change', refreshFilterFacets);
       const fDomClear = document.getElementById('filterDomainClear');
       if (fDomClear) fDomClear.addEventListener('click', () => {
         const inp = document.getElementById('filter_domain');

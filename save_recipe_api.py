@@ -2371,6 +2371,8 @@ def search_recipes(
     chapter: str = "",
     domain: str = "",
     source: str = "",
+    dish: str = "",
+    dish_family: int = 0,
     sort: str = "",
     limit: int = 200,
     offset: int = 0,
@@ -2378,7 +2380,9 @@ def search_recipes(
 ):
     """Faceted recipe search: one page of rows PLUS the counts every dropdown
     needs, in a single round trip. See _recipes_search_impl for the why.
-    `source` = web | video | social (the lane tab)."""
+    `source` = web | video | social (the lane tab). `dish` = recipes FILED under
+    that dish (assigned or confidently matched); `dish_family=1` adds the dishes
+    under it (Minestrone Soup -> Sardinian Minestrone ...)."""
     if user_id != 0:                      # a member's store is theirs to search
         _require_owner(request, user_id)
     else:
@@ -2386,7 +2390,7 @@ def search_recipes(
     return _recipes_search_impl(
         user_id=user_id, q=q, cuisine=cuisine, ethnicity=ethnicity,
         chapter=chapter, domain=domain, source=source, sort=sort, limit=limit,
-        offset=offset, facets=facets,
+        offset=offset, facets=facets, dish=dish, dish_family=bool(dish_family),
     )
 
 
@@ -15438,6 +15442,21 @@ FACET_COLUMNS = {
 }
 
 
+def _dish_filter_names(conn, dish: str, family: bool) -> list[str]:
+    """The canonical dish name for what was typed (name, display name or alias,
+    folded), plus every dish under it when `family`. An unknown name is kept
+    as typed, so the filter honestly finds nothing rather than everything."""
+    from input.pipeline import dish_match as _dm
+    name = _dm.name_index(conn).get(_dm._fold_name(dish)) or dish
+    out, todo = [name], [name]
+    while family and todo and len(out) < 500:
+        for (k,) in conn.execute("SELECT name FROM dishes WHERE lower(parent) = lower(?)", (todo.pop(),)):
+            if k not in out:
+                out.append(k)
+                todo.append(k)
+    return out
+
+
 def _search_where(user_id: int, filters: dict, q: str, *, skip: str = ""):
     """Build the WHERE for a search, optionally omitting ONE facet.
 
@@ -15477,6 +15496,14 @@ def _search_where(user_id: int, filters: dict, q: str, *, skip: str = ""):
                 "OR url_normalized LIKE 'http://%.' || ? || '/%' "
                 "OR url_normalized LIKE 'https://%.' || ? || '/%')")
             params.extend([host, host, host, host])
+    # DISH (2026-12-20): recipes FILED under the dish - assigned, or confidently
+    # matched; a weak nearest guess is not a filing. `dish_names` is resolved by
+    # _dish_filter_names (the dish, plus its descendants when asked).
+    names = filters.get("dish_names") or []
+    if skip != "dish" and names:
+        clauses.append("dish_effective_source IN ('assigned', 'matched') AND dish_effective IN ("
+                       + ", ".join("?" * len(names)) + ")")
+        params.extend(names)
     if q:
         # The text match is NOT inlined here — it is pre-resolved into a temp
         # table by _materialise_text_match and joined in, because this predicate
@@ -15818,7 +15845,8 @@ def _materialise_text_match(conn, user_id: int, q: str) -> None:
 
 def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                          chapter: str, domain: str = "", source: str = "", sort: str,
-                         limit: int, offset: int, facets: int) -> dict:
+                         limit: int, offset: int, facets: int, dish: str = "",
+                         dish_family: bool = False) -> dict:
     """One page of matching rows plus every dropdown's options, in one request.
 
     Returns an ENVELOPE, unlike GET /recipes which returns a bare array. The
@@ -15833,6 +15861,7 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                # must not make the recipes look gone.
                "source": source if source in SOURCE_CLASSES else ""}
     q = (q or "").strip()
+    dish = (dish or "").strip()
 
     order_by = SORT_SQL.get(sort) or SORT_SQL[DEFAULT_SORT]
     if sort == "relevance" and not q:
@@ -15905,6 +15934,8 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                 pre = [x for k in use for x in ctes[k][1]]
                 return f"WITH {head} {sql}", [*pre, *params]
 
+            if dish:
+                filters["dish_names"] = _dish_filter_names(conn, dish, dish_family)
             where, params = _search_where(user_id, filters, q)
             where += extra_where
             matched = conn.execute(*_w(
@@ -16003,6 +16034,18 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                 fw += extra_where
                 host_expr = ("substr(substr(url_normalized, instr(url_normalized,'://')+3), 1, "
                              "instr(substr(url_normalized, instr(url_normalized,'://')+3) || '/', '/') - 1)")
+                # Dish counts for the dish type-ahead, cascaded (skip='dish'):
+                # filed recipes only, the filter's own rule.
+                dw, dp = _search_where(user_id, filters, q, skip="dish")
+                dw += extra_where
+                facet_counts["dish"] = [
+                    {"value": v, "count": n}
+                    for v, n in conn.execute(*_w(
+                        f"SELECT dish_effective, COUNT(*) FROM {table} WHERE {dw} "
+                        f"AND dish_effective_source IN ('assigned', 'matched') "
+                        f"GROUP BY 1 ORDER BY 2 DESC, 1 ASC", dp),
+                    ).fetchall() if v
+                ]
                 facet_counts["domain"] = [
                     {"value": v, "count": n}
                     for v, n in conn.execute(*_w(
