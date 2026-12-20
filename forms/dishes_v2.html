@@ -2508,6 +2508,31 @@
       renderMain();
     }
 
+    // COMING BACK TO THE TAB refetches the list (curator 2026-12-20: "refresh the
+    // list when i come back"). Dishes made elsewhere (another tab, a batch run)
+    // were invisible until a reload: 'funeral' found nothing an hour after
+    // Funeral Potatoes was created. Only the SIDEBAR is redrawn; the open dish
+    // keeps the object its form was built from, so unsaved edits are untouched.
+    // Quiet on failure (the list stays as it was); at most once per 5 s.
+    let _listFetchedAt = Date.now();
+    async function refreshList(){
+      if (Date.now() - _listFetchedAt < 5000) return;
+      _listFetchedAt = Date.now();
+      try {
+        const r = await fetch('/dishes');
+        if (!r.ok) return;
+        const list = await r.json();
+        const next = {};
+        for (const d of list) next[d.name] = d;
+        if (selected && dishes[selected] && !next[selected]) next[selected] = dishes[selected];
+        else if (selected && dishes[selected]) next[selected] = isDirty() ? dishes[selected] : next[selected];
+        dishes = next;
+        renderList();
+      } catch (_) { /* keep the list we have */ }
+    }
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refreshList(); });
+    window.addEventListener('focus', refreshList);
+
     // Dirty-tracker: Save stays disabled until a DISH-EDIT field changes.
     // Scoped to the editable fields (f_* inputs + the search-line rows) — the
     // Editor's Choice inputs live on the same page but post through their own
