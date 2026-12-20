@@ -9,6 +9,55 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-20 — field kit; passkeys + trusted devices; dish filing; dish filter; no SQLite; meaning search; sentence reader; book gateway (MCP); Norton removed
+
+**Field kit on the dish form (857b847, 06528dc).** Every input is dressed by LibraryShell.dressField (launch, copy and clear inside the right edge). The parent field gained a dish launcher; clearing the parent puts the change on the Save button.
+
+**Passkeys and 30-day trusted devices, all in authkit (authkit a408b1e; 5665a63).**
+- authkit.passkeys: WebAuthn with user verification required and one-use challenges. authkit.trusted: an HMAC cookie plus a revocable trusted_devices row.
+- Unlock order: trusted device, then passkey, then authenticator or recovery code.
+- Changing a second factor now needs the current one (an adversarial review found it did not, a critical issue; fixed).
+- Review items 1-6 still WAIT for the user's OK: bind the master token to a person, revocable sessions, current password required to change it, HKDF per-purpose keys, a daily cap on 2FA failures, the recipes session in an HttpOnly cookie.
+
+**Dish filing (a898555).**
+- The search index now carries the dish a recipe is FILED under (assigned, or a confident match) at weight A.
+- Name-exact no longer pulls a recipe up to a family dish when its confident dish is a descendant AND its title names it (method specific-in-family).
+- Re-filed 2: Sardinian Minestrone, Turkey Chili. "sardinian minestrone" now finds 14 (was 7).
+
+**Dish filter in Find recipes (5401c55, b53585d).** Filters on the filed dish; aliases resolve; an option includes the more specific dishes under it. The type-ahead shows counts. Minestrone Soup: 30, or 59 with its family.
+
+**No direct SQLite (9e041d8).** 44 one-off scripts moved to scripts/_archive_sqlite. The pre-commit hook blocks a new bare sqlite3.connect. Still WAITING for the user: enrich/db.py (enrich.db) to Postgres, or retire it.
+
+**Meaning search (1941754).** The query is embedded once and its nearest recipes (HNSW, K=60, kept within 0.08 of the best, floor 0.45) join the word match as a MEANING tier. "something brothy and warming" went from 0 to 31.
+
+**Sentence reader (2de5525; llmkit d132bf8).**
+- A query written as language (3+ words) is read by Haiku into include/exclude/dish/words/qualities/meaning, via the new llmkit.PartsReader. Must-have ingredients filter; a named dish brings its family; a title that is just the ingredient sinks.
+- PAID vs FREE (user): the envelope's `paid` says which paid parts ran. smart=0 runs words only. system_config search_reader and search_meaning switch them off. Short queries with plenty of word hits skip the embedding.
+
+**Book gateway (6d5e3a9, 66c88a6, 9a5920a; docs/book-gateway-design.md).**
+- The curated book as MCP tools for public chats: find_recipes, find_dishes, get_dish (book_page's own member/visitor cut), get_recipe (no method text). Read-only, staff-only, signed in with the person's API key. Logged to gateway_calls; health_check.check_gateway reports failures.
+- DECIDED (user): a subscription service. No ads. Affiliate links only inside our own answers.
+- Served at /book-gateway, NOT /mcp, with STREAMED replies. Norton on BAILEY rewrote MCP traffic, detected by the path AND by the MCP-Protocol-Version / Mcp-Session-Id headers, and broke fixed-length replies.
+- Verified: a fresh Claude Code with only the book tools answered "light, lots of veggies, minestrone, no pancetta" from the book. Claude Code's bcc-book entry is local scope; its key is listed as "Book gateway (bcc-book)".
+
+**Norton removed from BAILEY (user, 20:00).**
+- Norton's TLS scanning also broke pip on PyPI's /simple/mcp/. It very likely caused the slow step 8 of dish refresh: the screenshot wait rose from about 15 s per winner (early Dec) to 30-48 s, while fetch stayed at 1-2 s. Without Norton, the same pages capture in 6-14 s.
+- TO CONFIRM: re-measure step 8 from the next refresh logs. If still slow, share one browser for step 8's captures (not deferral).
+- After removal, Defender was in PASSIVE mode with real-time protection off, and 5 stopped Norton services were left. The user is rebooting. AFTER THE REBOOT: check Defender is active with real-time protection on, the Norton services are gone, and BCC and bcc-book are up. Check MARLEY for Norton too.
+
+**Also:** check_embeddings's SQLite vec-table orphan check is n/a on Postgres (it was logging DB errors into the health check).
+
+**Open:**
+- Google, Apple, Microsoft and Facebook sign-in in authkit, plus the provider setup sheets.
+- Jacques steps 2-5.
+- OAuth account linking for the gateway.
+- reembed_identity: 591 master and 11 personal embeddings are stale (a paid run).
+- The soupaddict winner has no master row.
+- Field kit on the other forms.
+- mailkit and recipe-core READMEs.
+
+---
+
 ## Session log — 2026-12-19 (evening) — controlled beta locked down; break-in test and fixes; network clean-up; two-factor live
 
 **Controlled beta (93b40cf, 0905ed6, bb8a6d4).** No account by header alone. Member data is owner-checked. The admin host is staff-only. Image fetches are safe. Every host is members-only and signup is closed (system_config `signup_open`), with a 7-day admin unlock. DECIDED (user): the curated data is a licensable asset, so it is never served openly during the beta. Editors survive a reload (41034bd).
