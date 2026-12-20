@@ -173,4 +173,4 @@ All dish TTLs set to 180 days the same day (curator: "all ttls should be 180"; m
 
 Queued 85 jobs: 4450..4534 (last is the dish check). Jobs run four at a time.
 
-Totals for slides 1-104: created 24, aliases 16 slides, the rest existing dishes.
+Totals for slides 1-104: 23 dishes created (3 in slides 1-20, 20 in 21-104), 15 slides became aliases (4 + 11), the other 66 map to existing dishes.
