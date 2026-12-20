@@ -28,7 +28,7 @@ from collections import deque
 from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 # NOT "/mcp" (2026-12-20): Norton's web shield on BAILEY rewrites any reply to
 # a path ending in /mcp (TLS too: PyPI's /simple/mcp/ broke the same way),
@@ -361,6 +361,26 @@ def _origin_ok(request: Request) -> bool:
     return host in {"localhost", "127.0.0.1", "recipes.tbotb.com", "bestcooksclub.com"}
 
 
+def _reply(obj: Any, request: Request) -> StreamingResponse:
+    """A JSON-RPC reply, STREAMED (no Content-Length). Norton's web shield on
+    BAILEY rewrites MCP replies (found by path /mcp, and by the MCP-Protocol-
+    Version / Mcp-Session-Id headers every client sends after initialize): it
+    drops Content-Length and labels the body chunked without chunking it. A
+    reply that is really chunked comes through intact (tested 2026-12-20). An
+    event stream when the client accepts one (the MCP standard form), else
+    chunked JSON."""
+    data = json.dumps(obj, ensure_ascii=False)
+    if "text/event-stream" in (request.headers.get("accept") or ""):
+        async def sse():
+            yield f"event: message\ndata: {data}\n\n".encode()
+        return StreamingResponse(sse(), media_type="text/event-stream",
+                                 headers={"Cache-Control": "no-cache"})
+
+    async def plain():
+        yield data.encode()
+    return StreamingResponse(plain(), media_type="application/json")
+
+
 def _unauthorized(msg: str) -> JSONResponse:
     return JSONResponse({"error": msg}, status_code=401,
                         headers={"WWW-Authenticate": 'Bearer realm="bcc-book"'})
@@ -392,9 +412,9 @@ async def mcp_post(request: Request):
     from starlette.concurrency import run_in_threadpool
     if isinstance(body, list):
         replies = [r for r in [await run_in_threadpool(_handle, m, user) for m in body] if r]
-        return JSONResponse(replies) if replies else Response(status_code=202)
+        return _reply(replies, request) if replies else Response(status_code=202)
     reply = await run_in_threadpool(_handle, body, user)
-    return JSONResponse(reply) if reply else Response(status_code=202)
+    return _reply(reply, request) if reply else Response(status_code=202)
 
 
 @router.api_route(PATH, methods=["GET", "DELETE"])
