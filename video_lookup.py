@@ -77,6 +77,37 @@ def facebook_embed(url: str) -> str | None:
     return "https://www.facebook.com/plugins/video.php?href=" + quote(u, safe="") + "&show_text=false"
 
 
+# Instagram and TikTok players (2026-12-20), both verified in Chrome from our own
+# page: instagram.com/reel/DfAKDXPhRja/embed/ (the post card; the reel plays inside
+# it) and tiktok.com/player/v1/6718335390845095173 (TikTok's documented example).
+# Neither needs an app id. Only links that name one post; short links
+# (vm.tiktok.com, instagr.am) are redirects we have not verified, so they stay links.
+_IG_POST = re.compile(
+    r"^https?://(?:www\.|m\.)?instagram\.com/(?:[\w.]+/)?(reels?|p|tv)/([\w-]+)", re.I)
+_TT_VIDEO = re.compile(
+    r"^https?://(?:www\.|m\.)?tiktok\.com/@[\w.-]+/video/(\d+)", re.I)
+
+
+def instagram_embed(url: str) -> str | None:
+    """The Instagram embed URL for a post/reel link, else None."""
+    m = _IG_POST.match((url or "").strip())
+    if not m:
+        return None
+    kind = "reel" if m.group(1).lower().startswith("reel") else m.group(1).lower()
+    return f"https://www.instagram.com/{kind}/{m.group(2)}/embed/"
+
+
+def tiktok_embed(url: str) -> str | None:
+    """TikTok's embedded player for a video link, else None."""
+    m = _TT_VIDEO.match((url or "").strip())
+    return f"https://www.tiktok.com/player/v1/{m.group(1)}" if m else None
+
+
+def social_embed(url: str) -> str | None:
+    """The embedded player for a Facebook, Instagram or TikTok video link, else None."""
+    return facebook_embed(url) or instagram_embed(url) or tiktok_embed(url)
+
+
 def _oembed(endpoint: str, url: str) -> dict:
     try:
         r = requests.get(f"{endpoint}?url={quote(url, safe='')}&format=json", timeout=_TIMEOUT,
@@ -98,7 +129,7 @@ def _obj(**kw) -> dict:
 
 def resolve_video(url: str) -> dict:
     """Return a VideoObject dict for `url`, plus `provider` ('youtube' | 'vimeo' |
-    'facebook' | 'link') so the caller can tell an embeddable result from a plain link.
+    'facebook' | 'instagram' | 'tiktok' | 'link') so the caller can tell an embeddable result from a plain link.
     Raises ValueError for a non-http(s) URL."""
     u = (url or "").strip()
     if not re.match(r"^https?://", u, re.I):
@@ -139,6 +170,21 @@ def resolve_video(url: str) -> dict:
         # or thumbnail here; the form uses the recipe's picture as the poster.
         out = _obj(contentUrl=u, embedUrl=fb)
         out["provider"] = "facebook"
+        return out
+
+    ig = instagram_embed(u)
+    if ig:
+        # Instagram's oEmbed needs an app token too: no title or thumbnail.
+        out = _obj(contentUrl=u, embedUrl=ig)
+        out["provider"] = "instagram"
+        return out
+
+    tt = tiktok_embed(u)
+    if tt:
+        # TikTok's oEmbed answers without a token but (checked 2026-12-20) carries
+        # no title, author or thumbnail any more, so it is not asked.
+        out = _obj(contentUrl=u, embedUrl=tt)
+        out["provider"] = "tiktok"
         return out
 
     out = _obj(contentUrl=u)

@@ -8022,6 +8022,18 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // Same URL shapes as video_lookup.facebook_embed; rows saved before carry
     // only contentUrl, so the player is DERIVED here like the YouTube one.
     const _fbVideo = (u) => /^https?:\/\/(?:www\.|m\.|web\.)?facebook\.com\/(?:reel\/\d+|watch\/?\?(?:[^#]*&)?v=\d+|[^\/?#]+\/videos\/(?:[^\/?#]+\/)?\d+)/i.test(String(u || '').trim());
+    // Instagram posts/reels and TikTok videos (2026-12-20): same shapes as
+    // video_lookup.instagram_embed / tiktok_embed. Short links stay links.
+    const _igEmbed = (u) => {
+      const m = String(u || '').trim().match(/^https?:\/\/(?:www\.|m\.)?instagram\.com\/(?:[\w.]+\/)?(reels?|p|tv)\/([\w-]+)/i);
+      return m ? `https://www.instagram.com/${/^reel/i.test(m[1]) ? 'reel' : m[1].toLowerCase()}/${m[2]}/embed/` : '';
+    };
+    const _ttEmbed = (u) => {
+      const m = String(u || '').trim().match(/^https?:\/\/(?:www\.|m\.)?tiktok\.com\/@[\w.-]+\/video\/(\d+)/i);
+      return m ? `https://www.tiktok.com/player/v1/${m[1]}` : '';
+    };
+    // Players that give us no thumbnail; the recipe's picture is the poster.
+    const _socialPlayer = (u) => /facebook\.com\/plugins\/video|instagram\.com\/(?:reel|p|tv)\/[\w-]+\/embed|tiktok\.com\/player\//i.test(u || '');
     const _vEmbed = (v) => {
       if (!v) return '';
       if (v.embedUrl) return v.embedUrl;
@@ -8029,7 +8041,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (id) return `https://www.youtube-nocookie.com/embed/${id}`;
       if (_fbVideo(v.contentUrl))
         return 'https://www.facebook.com/plugins/video.php?href=' + encodeURIComponent(v.contentUrl.trim()) + '&show_text=false';
-      return '';
+      return _igEmbed(v.contentUrl) || _ttEmbed(v.contentUrl);
     };
     // The recipe's own first picture: for a grabbed reel that IS the reel's
     // preview frame (copied from the post's link preview), so it stands in as
@@ -8044,7 +8056,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (v.thumbnailUrl) return v.thumbnailUrl;
       const id = _ytId(v.contentUrl || v.embedUrl);
       if (id) return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
-      if (_fbVideo(v.contentUrl) || /facebook\.com\/plugins\/video/i.test(v.embedUrl || ''))
+      if (_socialPlayer(_vEmbed(v)))
         return _recipeImage(r) || _recipeImage(lastExtractedRecipe);
       return '';
     };
@@ -8075,8 +8087,13 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const v = currentVideo;
       // Tall videos (Facebook reels, YouTube Shorts) are 9:16: the 16:9 box
       // squeezed them (2026-12-19). Phone-width, centred; wide videos unchanged.
-      const _tall = !!v && /facebook\.com\/reel\/|youtube\.com\/shorts\//i.test(_vUrl(v) + ' ' + (v.embedUrl || ''));
-      box.style.aspectRatio = _tall ? '9 / 16' : '16 / 9';
+      // Instagram and TikTok are phone-shaped too (2026-12-20). Instagram's
+      // player is a post card (name, video, likes): it starts at its usual
+      // 300x564 and then takes the height the card reports (MEASURE message).
+      const _ig = !!v && /instagram\.com\//i.test(_vEmbed(v));
+      const _tall = !!v && (_ig || /facebook\.com\/reel\/|youtube\.com\/shorts\/|tiktok\.com\//i.test(_vUrl(v) + ' ' + (v.embedUrl || '')));
+      box.style.height = '';
+      box.style.aspectRatio = _ig ? '300 / 564' : _tall ? '9 / 16' : '16 / 9';
       box.style.maxWidth = _tall ? '300px' : '';
       box.style.marginLeft = box.style.marginRight = _tall ? 'auto' : '';
       if (!v) { cap.textContent = status || ''; return; }
@@ -8111,7 +8128,11 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           // the box's own so a reel fills the tall box instead of letterboxing.
           const fbSize = /facebook\.com\/plugins\/video/i.test(embed)
             ? `&width=${Math.round(box.clientWidth) || 300}&height=${Math.round(box.clientHeight) || 533}` : '';
-          box.innerHTML = `<iframe src="${E(embed + sep + 'autoplay=1&rel=0' + fbSize)}" title="${E(v.name || 'Video')}" style="position:absolute;inset:0;width:100%;height:100%;border:0" `
+          // TikTok's player shows "Player error" when told to autoplay (tested
+          // 2026-12-20, muted too); Instagram's card has its own play button.
+          // Those two load as they are and play on a tap inside them.
+          const q = /tiktok\.com\/player|instagram\.com\//i.test(embed) ? '' : sep + 'autoplay=1&rel=0' + fbSize;
+          box.innerHTML = `<iframe src="${E(embed + q)}" title="${E(v.name || 'Video')}" style="position:absolute;inset:0;width:100%;height:100%;border:0" `
             + 'allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
         });
         return;
@@ -8129,6 +8150,14 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         img.src = thumb;
       }
     }
+    // Instagram's card says how tall it is; the box follows so it never scrolls inside.
+    window.addEventListener('message', (e) => {
+      if (!/^https:\/\/www\.instagram\.com$/.test(e.origin)) return;
+      let d = e.data; try { if (typeof d === 'string') d = JSON.parse(d); } catch (_) { return; }
+      const h = d && d.type === 'MEASURE' && d.details && Number(d.details.height);
+      const f = h > 100 && [...document.querySelectorAll('#videoPreview iframe')].find(x => x.contentWindow === e.source);
+      if (f) { const box = f.parentElement; box.style.aspectRatio = 'auto'; box.style.height = Math.min(h + 14, 900) + 'px'; }   // +14: the card's own 1px border and 12px bottom margin
+    });
     async function videoUrlChanged() {
       const input = document.getElementById('videoUrl');
       const u = (input.value || '').trim();
@@ -8145,7 +8174,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         if ((input.value || '').trim() !== u) return;   // the field moved on while we looked
         setVideo(v);
         if (v.provider === 'link') renderVideoPreview('Saved as a link — no preview for this site.');
-        else if (v.provider === 'facebook') renderVideoPreview('', lastExtractedRecipe);
+        else if (['facebook', 'instagram', 'tiktok'].includes(v.provider)) renderVideoPreview('', lastExtractedRecipe);
       } catch (e) {
         if ((input.value || '').trim() !== u) return;
         currentVideo = /^https?:\/\//i.test(u) ? { '@type': 'VideoObject', contentUrl: u } : null;

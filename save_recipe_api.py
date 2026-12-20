@@ -18830,10 +18830,11 @@ def _attach_social_video(recipe: dict, source_url: str, capture_meta: Optional[d
                          *, title: str = "") -> None:
     """The social counterpart of _attach_youtube_video. The VideoObject carries
     the post URL as contentUrl and the title. Facebook videos and reels also get
-    Facebook's own embedded player as embedUrl (video_lookup.facebook_embed,
-    2026-12-19: the reel grab showed no preview); Instagram/TikTok stay links,
-    which the form opens in a new tab. Never replaces a video the page or the
-    curator already supplied."""
+    the network's own embedded player as embedUrl (video_lookup.social_embed:
+    Facebook 2026-12-19, after a reel grab showed no preview; Instagram and
+    TikTok 2026-12-20). A link no player takes stays a plain link, which the form
+    opens in a new tab. Never replaces a video the page or the curator already
+    supplied."""
     if not capture_meta or not (source_url or "").strip():
         return
     if capture_meta.get("kind") not in ("facebook", "instagram", "tiktok"):
@@ -18845,8 +18846,8 @@ def _attach_social_video(recipe: dict, source_url: str, capture_meta: Optional[d
         return
     if isinstance(cur, str) and cur.strip():
         return
-    from video_lookup import facebook_embed
-    embed = (facebook_embed(source_url) or "") if capture_meta.get("kind") == "facebook" else ""
+    from video_lookup import social_embed
+    embed = social_embed(source_url) or ""
     recipe["video"] = {"@type": "VideoObject", "name": title or recipe.get("name") or "",
                        "contentUrl": source_url.strip(), "embedUrl": embed, "thumbnailUrl": "",
                        "uploadDate": "", "description": f"{capture_meta.get('label') or ''} "
