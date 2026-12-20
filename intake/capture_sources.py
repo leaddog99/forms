@@ -95,6 +95,17 @@ _SOCIAL_COMMON = (
     "prompts, 'see more'/'see less', and view counts."
 )
 
+# The listener's section (intake/social_listen.transcript_section), for every
+# source we listen to: Instagram reels, Facebook reels and videos.
+_SPOKEN_NOTE = (
+    " A '## Spoken in the video' section is the cook talking, heard by a speech "
+    "recogniser: ingredients, amounts and steps may be only SAID there, so take "
+    "them from it, but never firm up an amount the cook did not say (\"a little "
+    "parsley\" stays a little parsley). A word followed by (?) is one the "
+    "recogniser was unsure of: keep the (?) beside that word wherever you use it, "
+    "so the reader knows to check it. Ignore greetings, asides and sign-offs."
+)
+
 _SOURCES: tuple[CaptureSource, ...] = (
     CaptureSource(
         kind="facebook", label="Facebook",
@@ -109,10 +120,12 @@ _SOURCES: tuple[CaptureSource, ...] = (
             "any 'Author comment' sections in the markdown are that, and belong to the "
             "recipe. If the caption says the recipe is 'in the first comment' and the "
             "comment is only a link, there is no method here — leave instructions empty."
-        ),
+        ) + _SPOKEN_NOTE,
         user_note=(
             "Facebook posts are loosely written and the method is often in a comment "
-            "or behind a link, so check the ingredients and steps once it opens."
+            "or behind a link, so check the ingredients and steps once it opens. When "
+            "a reel's text is short we listen to the video, which takes about half a "
+            "minute; a word marked (?) is one we were unsure we heard right."
         ),
         thin_result_note=(
             "Facebook posts rarely carry a full recipe in the post itself. If the method "
@@ -128,13 +141,7 @@ _SOURCES: tuple[CaptureSource, ...] = (
             " Instagram captions are short; the recipe may be only a title and a few "
             "ingredients, or may say 'recipe on my blog' or 'link in bio'. Extract only "
             "what is written or said."
-            " A '## Spoken in the video' section is the cook talking, heard by a speech "
-            "recogniser: ingredients, amounts and steps may be only SAID there, so take "
-            "them from it, but never firm up an amount the cook did not say (\"a little "
-            "parsley\" stays a little parsley). A word followed by (?) is one the "
-            "recogniser was unsure of: keep the (?) beside that word wherever you use it, "
-            "so the reader knows to check it. Ignore greetings, asides and sign-offs."
-        ),
+        ) + _SPOKEN_NOTE,
         user_note=(
             "Instagram captions are short and the recipe itself is often on the "
             "creator's blog or only spoken. When the caption is short we listen to the "

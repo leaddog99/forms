@@ -19648,7 +19648,11 @@ async def _stage_capture(payload: dict) -> dict:
     # caption under its own heading, unsure words marked "(?)". Every door
     # (bookmarklet, share sheet, paste); never when the person selected text.
     listen_extra: dict = {}
-    if source and source.kind == "instagram" and not selected:
+    # Instagram reels (12-20) and Facebook reels and videos (12-20, curator: "can
+    # you do facebook reels today too"); a photo post has nothing to hear.
+    if (source and not selected and source.kind in ("instagram", "facebook")
+            and (source.kind == "instagram"
+                 or source.structure_for(url) in _SOCIAL_VIDEO_STRUCTURES)):
         from input.pipeline.system_config import get_setting
         lim = int(get_setting("social_listen_max_caption_chars", 600) or 0)
         if get_setting("social_listen", True) and (lim == 0 or len(text) < lim):

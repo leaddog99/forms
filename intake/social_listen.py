@@ -2,12 +2,14 @@
 
 A Stanley Tucci reel's whole caption was "minestrone."; the recipe was what he
 said over two and a half minutes (curator, 2026-12-20: "we need a path that
-listens to the vid"). This is that path, for Instagram:
+listens to the vid"). This is that path, for Instagram reels and (same day)
+Facebook reels and videos:
 
-    1. the post's EMBED page (/reel/<code>/embed/captioned/) names the video
-       file; the post page itself does not, to an anonymous request. One GET,
-       the single post the person chose to import - the same request as the
-       link preview we already make for its picture and caption;
+    1. the post's EMBED page names the video file; the post page itself does
+       not, to an anonymous request. Instagram: /reel/<code>/embed/captioned/
+       (video_url); Facebook: the embedded-player page plugins/video.php
+       (sd_src - the smaller file; the sound is the same). One GET, the single
+       post the person chose to import;
     2. the file is downloaded to a temp file, listened to on this machine
        (voicekit.stt.transcribe_long: local Whisper, no audio leaves BAILEY,
        no charge), and deleted. We keep the words, never the video;
@@ -77,6 +79,57 @@ class Heard:
 def instagram_code(url: str) -> Optional[str]:
     m = _IG_POST.match((url or "").strip())
     return m.group(1) if m else None
+
+
+_FB_ID = re.compile(r"facebook\.com/(?:reel/|(?:[\w.-]+/)?videos/(?:[\w.-]+/)?|watch/?\?v=)(\d+)", re.I)
+_FB_TOKEN = re.compile(r"(?:fb\.watch/|facebook\.com/share/[rv]/)([\w-]+)", re.I)
+_FB_HOST = re.compile(r"^https?://([\w-]+\.)*(facebook\.com|fb\.com|fb\.watch)/", re.I)
+_DESKTOP_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+               "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
+
+
+def post_key(url: str) -> Optional[str]:
+    """The post's identity, for the store and the clip folder:
+    "instagram:<code>" or "facebook:<video id>" ("facebook:<token>" for a share
+    link or fb.watch address, which name the video without its id)."""
+    code = instagram_code(url)
+    if code:
+        return f"instagram:{code}"
+    m = _FB_ID.search(url or "") or _FB_TOKEN.search(url or "")
+    return f"facebook:{m.group(1)}" if m else None
+
+
+def facebook_video_url(url: str, *, get=None) -> Optional[str]:
+    """The video file of a Facebook reel or video, read from Facebook's
+    embedded-player page, or None (not public, or Facebook changed the page).
+    Measured 2026-12-20: the reel page itself names no file to an anonymous
+    request; plugins/video.php carries sd_src and hd_src."""
+    if not _FB_HOST.match(url or ""):
+        return None
+    if get is None:
+        import requests
+        get = requests.get
+    from urllib.parse import quote
+    r = get("https://www.facebook.com/plugins/video.php?show_text=false&href="
+            + quote(url, safe=""),
+            headers={"User-Agent": _DESKTOP_UA, "Accept-Language": "en-US,en;q=0.9"},
+            timeout=20)
+    text = getattr(r, "text", "") or ""
+    for k in ("sd_src", "hd_src"):
+        m = re.search(r'"%s":"([^"]+)"' % k, text)
+        if m:
+            try:
+                return json.loads('"' + m.group(1) + '"')
+            except ValueError:
+                return m.group(1).replace("\\/", "/")
+    return None
+
+
+def video_url(url: str) -> Optional[str]:
+    """The video file behind a post the listener supports, or None."""
+    if instagram_code(url):
+        return instagram_video_url(url)
+    return facebook_video_url(url)
 
 
 def instagram_video_url(url: str, *, get=None) -> Optional[str]:
@@ -171,8 +224,7 @@ def confirm(text: str, known: frozenset, fold=str.lower) -> tuple[str, list[str]
 # "instagram:<code>", source "listen:<model>"), so a reel imported again - by
 # anyone - is not downloaded or listened to again.
 def _store_key(url: str) -> Optional[str]:
-    code = instagram_code(url)
-    return f"instagram:{code}" if code else None
+    return post_key(url)
 
 
 def _stored(key: str) -> Optional[dict]:
@@ -251,7 +303,7 @@ def _hear(url: str, log: Callable[[str], None]) -> Optional[dict]:
     """Fetch the video, listen, cut the unsure words' clips, delete.
     -> {"text": marked transcript, "clips": {word: url}}, or None."""
     try:
-        video = instagram_video_url(url)
+        video = video_url(url)
     except Exception as e:  # noqa: BLE001 - listening is a courtesy over the caption
         log(f"[LISTEN] embed page failed for {url[:80]}: {type(e).__name__}: {e}")
         return None
@@ -282,7 +334,7 @@ def _hear(url: str, log: Callable[[str], None]) -> Optional[dict]:
             log(f"[LISTEN] nothing said ({t.reason}) in {dur:.0f} s of {url[:80]}")
             return None
         text, marked = mark_candidates(t.words)
-        clips = _cut_clips(path, instagram_code(url) or "post", marked, log)
+        clips = _cut_clips(path, (post_key(url) or "post").replace(":", "/"), marked, log)
         log(f"[LISTEN] heard {len(t.words)} words from {dur:.0f} s of {url[:80]} "
             f"({stt.LONG_MODEL}); {len(clips)} clip(s)")
         doc = {"text": text or t.text, "clips": clips}
