@@ -144,7 +144,8 @@
       waiting: 'Signed in. Waiting for the page you grabbed…',
       staging: 'Reading the post…',
       stagingImage: 'Saving the picture…',
-      stagedFrom: (label, structure) => `A ${label} ${structure}.`,
+      stagedFrom: (label, structure) => `${/^[aeiou]/i.test(label) ? 'An' : 'A'} ${label} ${structure}.`,
+      instagramPost: 'Instagram post',
       extracting: 'Reading the recipe…',
       handing: 'Opening the editor…',
       signinCancelled: 'Sign-in cancelled. Nothing was saved.',
@@ -328,14 +329,23 @@
       stage.dataset.state = 'staging';
       clearHash();   // never re-stage on reload; never leave the text in history
       setProgress(0.03, STR.staging);
-      setSheetTitle((cap.title && !/^\(\d+\+?\)\s*\w+$/.test(cap.title) && cap.title !== 'Facebook') ? cap.title : (cap.text.split('\n').find(l => l.trim()) || '').slice(0, 140));
+      // INSTAGRAM IS A FEED (2026-12-20, curator: "a flash of a different
+      // instagram headline before the minestrone comes up"). The loader read
+      // the page in the browser, and a reel page holds the neighbouring reels:
+      // its title and picture can be another post's. The server takes the
+      // post's own caption and picture from its link preview, so show neither
+      // until it answers - a neutral label, then the real title.
+      const igFeed = /(^|\.)instagram\.com$/i.test(hostOf(cap.url || srcUrl));
+      setSheetTitle(igFeed ? STR.instagramPost
+        : (cap.title && !/^\(\d+\+?\)\s*\w+$/.test(cap.title) && cap.title !== 'Facebook') ? cap.title
+        : (cap.text.split('\n').find(l => l.trim()) || '').slice(0, 140));
       // YouTube is a single-page app: after a click from one video to the next,
       // the page's og:image still names the PREVIOUS video, and that is what the
       // loader read (the fried rice arrived with the fricassee's picture,
       // 2026-10-17). A video's picture is a function of its id, so derive it from
       // the URL — the same still the ladder uses — and ignore the meta tag.
       const ytId = youtubeIdOf(cap.url || srcUrl);
-      const heroSrc = ytId ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg` : cap.image;
+      const heroSrc = ytId ? `https://img.youtube.com/vi/${ytId}/maxresdefault.jpg` : (igFeed ? null : cap.image);
       let localHero = null;
       if (heroSrc && /^https?:\/\//.test(heroSrc)) {
         setProgress(0.04, STR.stagingImage);
