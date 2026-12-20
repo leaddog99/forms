@@ -18274,7 +18274,7 @@ async def extract_from_markdown_endpoint(
                                                    # the transcript lives ON the recipe ("(?)"
                                                    # marks the words to check), and `spoken`
                                                    # says it was heard, not written.
-                                                   "spoken", "transcript", "clips") if k in _c}
+                                                   "spoken", "transcript", "clips", "stats") if k in _c}
         except Exception as e:
             print(f"[CAPTURE] ignoring malformed capture field: {e}")
     try:
@@ -19670,6 +19670,16 @@ async def _stage_capture(payload: dict) -> dict:
                                 # word -> ~3 s clip of the cook saying it: the
                                 # form's play button on each "(?)" word.
                                 "clips": heard.clips or None}
+
+    # THE POST'S PUBLIC COUNTS (curator 12-20, "yes keep the counts"): plays,
+    # likes, comments, shares, saves, followers and when they were read - the
+    # inputs a later TikTok / Instagram OU and power get calibrated on.
+    # Facebook shows none. One GET (two on Instagram, for followers).
+    if source and source.kind in ("tiktok", "instagram"):
+        from intake.social_stats import stats_for
+        _stats = await asyncio.to_thread(stats_for, url, source.kind)
+        if _stats:
+            listen_extra["stats"] = _stats
 
     now = time.time()
     for k in [k for k, v in _staged_markdown.items() if v.get("expires_at", 0) < now]:
