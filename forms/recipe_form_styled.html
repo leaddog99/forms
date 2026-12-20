@@ -4660,6 +4660,35 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // is typed). Reset per search; survives loadMore pages so the divider
     // lands once wherever the curve crosses, even mid-pagination.
     let _relThreshold = null, _relDividerDone = false, _meaningDividerDone = false;
+    // What the sentence reader understood, and which PAID parts the search
+    // used (reader / meaning: 'called' = spent, 'cached' = free this time).
+    let _listUnderstood = null, _listPaid = {};
+
+    // The line above a searched list: what the sentence reader took from it
+    // ("with corn tortillas - spicy") and a SMART SEARCH mark when a paid part
+    // ran (reader or meaning). Plain word searches cost nothing and show none.
+    function _understoodLine() {
+      const u = _listUnderstood, paid = _listPaid || {};
+      const bits = [];
+      if (u) {
+        if (u.dish) bits.push(u.dish);
+        (u.include || []).forEach(x => bits.push('with ' + x));
+        (u.exclude || []).forEach(x => bits.push('no ' + x));
+        (u.qualities || []).forEach(x => bits.push(x));
+      }
+      const used = Object.keys(paid);
+      const spent = used.filter(k => paid[k] === 'called');
+      if (!bits.length && !used.length) return document.createDocumentFragment();
+      const li = document.createElement('li');
+      li.className = 'rel-divider understood-line';
+      li.textContent = (bits.length ? 'Looking for: ' + bits.join(' \u00b7 ') : 'Words + meaning')
+        + (used.length ? '  \u2022 smart search' + (spent.length ? '' : ' (cached)') : '');
+      li.title = used.length
+        ? 'Smart search (' + used.join(' + ') + ') is a small paid call; '
+          + (spent.length ? 'spent this time.' : 'answered from cache this time, free.')
+        : '';
+      return li;
+    }
 
     function renderListRows(rows, { replace }) {
       if (!_listBuildCard) return;
@@ -4678,6 +4707,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       // One fragment, one reflow — appending cards individually costs a layout
       // pass each.
       const frag = document.createDocumentFragment();
+      if (replace && _searchQuery) frag.appendChild(_understoodLine());
       rows.forEach(r => {
         // MEANING ROWS (2026-12-20): close to what was asked in meaning, not in
         // words - their own divider, and their similarity is on another scale
@@ -5207,6 +5237,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         _listHasMore = !!d.hasMore;
         _listFacets  = d.facets || {};
         _listSuggestions = Array.isArray(d.suggestions) ? d.suggestions : [];
+        _listUnderstood = d.understood || null;
+        _listPaid = d.paid || {};
         syncFilterButton();
         syncSourceTabs();
         renderRecipes();

@@ -2373,6 +2373,7 @@ def search_recipes(
     source: str = "",
     dish: str = "",
     dish_family: int = 0,
+    smart: int = 1,
     sort: str = "",
     limit: int = 200,
     offset: int = 0,
@@ -2391,6 +2392,7 @@ def search_recipes(
         user_id=user_id, q=q, cuisine=cuisine, ethnicity=ethnicity,
         chapter=chapter, domain=domain, source=source, sort=sort, limit=limit,
         offset=offset, facets=facets, dish=dish, dish_family=bool(dish_family),
+        smart=bool(smart),
     )
 
 
@@ -15431,6 +15433,21 @@ MEANING_K = 60            # nearest recipes considered (HNSW)
 MEANING_BAND = 0.08       # kept: within this of the query's best similarity
 MEANING_FLOOR = 0.45      # ... and never below this (the suggestion floor)
 _MEANING_CACHE: dict = {}  # query text -> (EmbeddingBytes, at); the facet dialog re-asks often
+# PAID vs FREE (curator 12-20): the word search costs nothing; the sentence
+# reader (a model call) and the meaning half (an embedding) cost. What THIS
+# search spent is collected here and returned as the envelope's `paid`.
+import contextvars as _cv
+_SEARCH_SPEND: "_cv.ContextVar[dict | None]" = _cv.ContextVar("search_spend", default=None)
+
+
+def _search_smart_on(key: str) -> bool:
+    """system_config switch for a paid half of search: 'search_reader' or
+    'search_meaning' (default on; 'off'/'0'/'false' turns it off)."""
+    try:
+        from input.pipeline.system_config import get_setting
+        return str(get_setting(key, "on")).strip().lower() not in ("off", "0", "false", "no")
+    except Exception:
+        return True
 
 
 def _meaning_text(q: str) -> str:
@@ -15446,11 +15463,18 @@ def _meaning_vector(q: str):
     """The query's embedding (cached an hour, 512 queries), or None when the
     query is too short to mean much or the embedding call fails. A search must
     never fail because the meaning half could not be had."""
+    spend = _SEARCH_SPEND.get()
+    if spend is not None and not spend.get("_smart", True):
+        return None
+    if not _search_smart_on("search_meaning"):
+        return None
     text = _meaning_text(q).lower()
     if len(text) < 3:
         return None
     hit = _MEANING_CACHE.get(text)
     if hit and time.time() - hit[1] < 3600:
+        if spend is not None:
+            spend.setdefault("meaning", "cached")
         return hit[0]
     try:
         import numpy as np
@@ -15464,6 +15488,8 @@ def _meaning_vector(q: str):
         for k in sorted(_MEANING_CACHE, key=lambda k: _MEANING_CACHE[k][1])[:128]:
             _MEANING_CACHE.pop(k, None)
     _MEANING_CACHE[text] = (vec, time.time())
+    if spend is not None:
+        spend["meaning"] = "called"
     return vec
 
 
@@ -15748,6 +15774,86 @@ def _fts5_to_tsquery(expr: str, about: bool = False) -> str:
     return " ".join(out)
 
 
+def _ts_phrase(text: str, joiner: str) -> str:
+    """Words of `text` as tsquery text: 'corn tortillas' -> 'corn <-> tortillas'
+    (joiner '<->', a phrase) or 'corn & tortillas'. Letters/digits only, so
+    nothing typed can break to_tsquery's grammar."""
+    return f" {joiner} ".join(re.findall(r"[^\W_]+", (text or "").lower()))
+
+
+def _pg_read_match_cte(conn, user_id: int, q: str, parts: dict) -> tuple[str, list]:
+    """q_match for a READ sentence (input/pipeline/query_reader.py).
+
+    tier DISH     filed under the dish it named, and holding what it must
+    tier ABOUT    holds every `include` ingredient (phrase) and the title `words`
+    tier MEANING  the nearest recipes to `meaning` (relative band, as for words)
+    Excluded ingredients hold in every tier. Within a tier, rel = closeness to
+    `meaning`, so "corn tortillas + spicy" puts the spicy tortilla dishes first
+    instead of every recipe that merely lists tortillas."""
+    table = _recipes_table_for(user_id)
+    qvec = _meaning_vector(parts.get("meaning") or q)
+    inc = [x for x in (_ts_phrase(i, "<->") for i in parts.get("include") or []) if x]
+    exc = [x for x in (_ts_phrase(i, "<->") for i in parts.get("exclude") or []) if x]
+    words = _ts_phrase(parts.get("words") or "", "&")
+    dish = None
+    if parts.get("dish"):
+        try:
+            dish = _search_named_dish(conn, parts["dish"])
+        except Exception as e:
+            print(f"[SEARCH] dish-aware layer skipped: {e}")
+    holds_sql = " AND ".join(["t.fts @@ to_tsquery('bcc', ?)"] * len(inc)) or "TRUE"
+    holds_p = list(inc)
+    cand_terms = inc + ([words] if words else [])
+    cand_sql = " AND ".join(["t.fts @@ to_tsquery('bcc', ?)"] * len(cand_terms)) if cand_terms else "FALSE"
+    cand_p = list(cand_terms)
+    # "maybe a minestrone" means the family: the dish and every dish under it
+    # (Sardinian Minestrone, Soupe au Pistou ...), as the dish filter's box does.
+    fam = _dish_filter_names(conn, dish, True) if dish else []
+    member_sql = (f"(t.dish_effective IN ({', '.join('?' * len(fam))}) "
+                  f"AND t.dish_effective_source IN ('assigned','matched'))" if fam else "FALSE")
+    member_p = list(fam)
+    exc_sql = ("NOT t.fts @@ to_tsquery('bcc', ?)" if exc else "TRUE")
+    exc_p = [" | ".join(f"({e})" for e in exc)] if exc else []
+    if qvec is not None:
+        sem = (f"q_sem0 AS (SELECT id, 1 - (embedding <=> ?::vector) AS sim FROM {table} "
+               f"  WHERE user_id = ? AND embedding IS NOT NULL ORDER BY embedding <=> ?::vector LIMIT {MEANING_K}), "
+               f"q_sem AS (SELECT id FROM q_sem0 WHERE sim >= GREATEST({MEANING_FLOOR}, "
+               f"  (SELECT MAX(sim) FROM q_sem0) - {MEANING_BAND})), ")
+        sem_p = [qvec, int(user_id), qvec]
+        sim_sql, sim_p = "1 - (t.embedding <=> ?::vector)", [qvec]
+        join, in_sem = " LEFT JOIN q_sem s ON s.id = t.id", "s.id IS NOT NULL"
+    else:
+        sem, sem_p, sim_sql, sim_p, join, in_sem = "", [], "NULL::float8", [], "", "FALSE"
+    # THE INGREDIENT ITSELF SINKS: asked for a dish WITH corn tortillas, a
+    # recipe whose title is just the ingredient ("Homemade Corn Tortillas") is
+    # how to make it, not a dish made with it - ranked after the dishes.
+    if inc:
+        self_sql = " OR ".join(["(lower(t.data #>> '{name}') LIKE ? AND "
+                                "array_length(regexp_split_to_array(trim(t.data #>> '{name}'), '\\s+'), 1) <= ?)"]
+                               * len(inc))
+        self_p = []
+        for i in parts.get("include") or []:
+            w = re.findall(r"[^\W_]+", i.lower())
+            if w:
+                stem = " ".join(w)[:-1] if w[-1].endswith("s") else " ".join(w)
+                self_p += [f"%{stem}%", len(w) + 2]
+        self_pen = "CASE WHEN is_self THEN 0.2 ELSE 0 END"
+        self_col = f", ({self_sql}) AS is_self"
+    else:
+        self_p, self_pen, self_col = [], "0", ""
+    cte = (
+        sem +
+        f"q_hits AS (SELECT t.id, ({cand_sql}) AS cand, ({member_sql} AND {holds_sql}) AS is_dish, "
+        f"  {in_sem} AS sem, {sim_sql} AS sim{self_col} FROM {table} t{join} "
+        f"  WHERE t.user_id = ? AND {exc_sql} AND (({cand_sql}) OR ({member_sql} AND {holds_sql}) OR {in_sem})), "
+        f"q_match AS (SELECT id, COALESCE(sim, 0) - {self_pen} AS rel, "
+        f"  CASE WHEN is_dish THEN {MATCH_TIER_DISH} WHEN cand THEN {MATCH_TIER_ABOUT} "
+        f"       ELSE {MATCH_TIER_MEANING} END AS tier FROM q_hits)")
+    params = [*sem_p, *cand_p, *member_p, *holds_p, *sim_p, *self_p,
+              int(user_id), *exc_p, *cand_p, *member_p, *holds_p]
+    return cte, params
+
+
 def _pg_text_match_cte(conn, user_id: int, q: str) -> tuple[str, list]:
     """Postgres: the text match as a CTE named q_match (id, rel, tier), the same
     rows and columns _materialise_text_match puts in temp.q_match. A CTE rather
@@ -15771,7 +15877,21 @@ def _pg_text_match_cte(conn, user_id: int, q: str) -> tuple[str, list]:
     # vector, kept within MEANING_BAND of the best (see the constants). Words
     # still lead - dish and title tiers stay on top - and meaning ranks above
     # an ingredient-scatter hit. No vector (short query, API down) = words only.
-    qvec = _meaning_vector(q)
+    # A short search the words already answer well ("chicken": 3,989 hits)
+    # spends no embedding (paid vs free, curator 12-20): one or two words with
+    # 20+ word hits skips the meaning half.
+    qvec = None
+    nwords = len(_meaning_text(q).split())
+    plenty = False
+    if nwords <= 2:
+        try:
+            plenty = conn.execute(
+                f"SELECT count(*) FROM (SELECT 1 FROM {table} WHERE user_id = ? AND "
+                f"fts @@ to_tsquery('bcc', ?) LIMIT 20) x", (user_id, _fts5_to_tsquery(expr))).fetchone()[0] >= 20
+        except Exception as e:
+            print(f"[SEARCH] word-hit count skipped: {e}")
+    if not plenty:
+        qvec = _meaning_vector(q)
     sem_cte, sem_params, sem_join, sem_where, neg_params = "", [], "", "", []
     # An excluded word ("-pancetta") holds for the meaning rows too: the words
     # half applies it inside its tsquery, the meaning half has to be told.
@@ -15920,7 +16040,7 @@ def _materialise_text_match(conn, user_id: int, q: str) -> None:
 def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                          chapter: str, domain: str = "", source: str = "", sort: str,
                          limit: int, offset: int, facets: int, dish: str = "",
-                         dish_family: bool = False) -> dict:
+                         dish_family: bool = False, smart: bool = True) -> dict:
     """One page of matching rows plus every dropdown's options, in one request.
 
     Returns an ENVELOPE, unlike GET /recipes which returns a bare array. The
@@ -15936,6 +16056,17 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                "source": source if source in SOURCE_CLASSES else ""}
     q = (q or "").strip()
     dish = (dish or "").strip()
+    # THE SENTENCE READER (2026-12-20): a query written as language is read
+    # into parts first (input/pipeline/query_reader.py); a plain search, or a
+    # failed read, runs the word + meaning match as before.
+    understood = None
+    spend: dict = {"_smart": bool(smart)}
+    _spend_tok = _SEARCH_SPEND.set(spend)
+    if q and db_lib.is_pg() and smart and _search_smart_on("search_reader"):
+        from input.pipeline import query_reader
+        understood, how = query_reader.read(q)
+        if how:
+            spend["reader"] = how
 
     order_by = SORT_SQL.get(sort) or SORT_SQL[DEFAULT_SORT]
     if sort == "relevance" and not q:
@@ -15987,7 +16118,8 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
             ctes: dict = {}
             if q:
                 if pg:
-                    ctes["q_match"] = _pg_text_match_cte(conn, user_id, q)
+                    ctes["q_match"] = (_pg_read_match_cte(conn, user_id, q, understood) if understood
+                                       else _pg_text_match_cte(conn, user_id, q))
                 else:
                     _materialise_text_match(conn, user_id, q)
             if hot_select:
@@ -16164,13 +16296,14 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     # constant anyone derived.
     SUGGESTION_FLOOR = 0.45
     suggestions: list = []
-    if q and matched == 0 and offset == 0 and _fts_query(q):
+    if q and matched == 0 and offset == 0 and _fts_query(q) and smart and _search_smart_on("search_meaning"):
         try:
             from input.pipeline.embeddings import embed_text
             from input.pipeline import vector_store
             with _db() as vconn:
                 vector_store.enable_vec(vconn)
                 qvec = embed_text(q)
+                spend["suggestions"] = "called"     # paid: an embedding
                 near = vector_store.find_similar_master_recipes(vconn, qvec, k=6)
                 if near:
                     ids = [n["id"] for n in near]
@@ -16207,6 +16340,7 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
             # A search that found nothing must not become a search that errored.
             print(f"[SEARCH] semantic suggestions unavailable: {type(e).__name__}: {e}")
 
+    _SEARCH_SPEND.reset(_spend_tok)
     print(f"[SEARCH] user={user_id} q={q!r} {filters} sort={sort or DEFAULT_SORT} "
           f"-> {matched}/{total}, returning {len(out)} from offset {offset}"
           + (f", {len(suggestions)} suggestion(s)" if suggestions else ""))
@@ -16222,6 +16356,12 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
         "filters": {k: v for k, v in filters.items() if v},
         "q": q,
         "facets": facet_counts,
+        # What the sentence reader understood (None for a plain search), so the
+        # list can say "contains corn tortillas · spicy".
+        "understood": understood,
+        # PAID vs FREE: which paid halves THIS search used - reader / meaning,
+        # each 'called' (spent) or 'cached' (free this time); absent = not used.
+        "paid": {k: v for k, v in spend.items() if not k.startswith("_")},
     }
 
 
