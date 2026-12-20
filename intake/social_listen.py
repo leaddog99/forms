@@ -51,17 +51,24 @@ anyway really actually right um uh because about
 """.split())
 
 
+# What is KEPT (curator, 2026-12-20: "after i got the transcript why do i need
+# to keep the source voice words confidence etc"): only text. The store holds
+# the transcript with every low-scoring content word already marked "(?)"; the
+# book check (intake/spoken_vocab.py) removes the marks from words the dish's
+# recipes use, at read time, so the marks still improve as the book grows. No
+# per-word scores, no timing. The recipe keeps the checked transcript and a
+# `spoken` flag; everything else is a log line.
+_MARK = " (?)"
+
+
 @dataclass
 class Heard:
     text: str                       # the transcript, unsure words marked "(?)"
-    words: int
     unsure: list[str] = field(default_factory=list)
-    duration_s: float = 0.0
-    speech_s: float = 0.0
-    seconds: float = 0.0            # how long fetching + listening took
-    model: str = ""
-    dish: Optional[str] = None      # the dish whose recipes checked the unsure words
-    confirmed: list[str] = field(default_factory=list)   # unsure, but the dish's recipes use them
+
+    @property
+    def words(self) -> int:
+        return len(self.text.split())
 
 
 def instagram_code(url: str) -> Optional[str]:
@@ -91,64 +98,64 @@ def instagram_video_url(url: str, *, get=None) -> Optional[str]:
     return found.replace("\\/", "/").replace("\\", "")
 
 
-def mark_unsure(words, known: frozenset = frozenset(), fold=str.lower
-                ) -> tuple[str, list[str], list[str]]:
-    """Rebuild the text from voicekit Words, marking unsure content words.
-    -> (text, unsure, confirmed). An unsure word in `known` (the dish's own
-    recipe words, intake/spoken_vocab.py) is CONFIRMED rather than marked."""
-    out, unsure, confirmed = [], [], []
+def mark_candidates(words) -> str:
+    """The transcript from voicekit Words, every low-scoring content word
+    followed by " (?)". This marked text is what is stored."""
+    out = []
     for w in words:
         t = w.text
         core = re.sub(r"^\W+|\W+$", "", t)
         if (core and len(core) >= 3 and core.lower() not in FILLER
                 and not core.isdigit() and w.probability < UNSURE_BELOW):
-            if fold(core) in known:
-                confirmed.append(core)
-            else:
-                i = t.rfind(core) + len(core)
-                t = f"{t[:i]} (?){t[i:]}"
-                unsure.append(core)
+            i = t.rfind(core) + len(core)
+            t = f"{t[:i]}{_MARK}{t[i:]}"
         out.append(t)
-    return " ".join(out).strip(), unsure, confirmed
+    return " ".join(out).strip()
 
 
-# STORED ONCE (curator, 2026-12-20: "are we caching this?"). What the listener
-# heard is kept in the same table as YouTube's transcripts (video_transcripts,
-# id "instagram:<code>", source "listen:<model>"), so the same reel imported
-# again - by anyone - is not downloaded or listened to again. Each word is kept
-# WITH its probability and timing (JSON in text_gz), because the "(?)" marks are
-# decided at read time against the dish's recipes, which grow.
+def confirm(text: str, known: frozenset, fold=str.lower) -> tuple[str, list[str], list[str]]:
+    """Remove the mark from each word the dish's recipes use.
+    -> (text, still unsure, confirmed)."""
+    unsure, confirmed = [], []
+
+    def one(m: re.Match) -> str:
+        word = m.group(1)
+        if fold(word) in known:
+            confirmed.append(word)
+            return word
+        unsure.append(word)
+        return m.group(0)
+
+    return re.sub(r"([^\W\d_][\w'-]*)" + re.escape(_MARK), one, text), unsure, confirmed
+
+
+# STORED ONCE (curator, 2026-12-20: "are we caching this?"): the marked text, in
+# the same table as YouTube's transcripts (video_transcripts, id
+# "instagram:<code>", source "listen:<model>"), so a reel imported again - by
+# anyone - is not downloaded or listened to again.
 def _store_key(url: str) -> Optional[str]:
     code = instagram_code(url)
     return f"instagram:{code}" if code else None
 
 
-def _stored(key: str):
-    """-> (words, duration_s, speech_s, model) or None."""
+def _stored(key: str) -> Optional[str]:
     try:
         import gzip
-        from types import SimpleNamespace as NS
         from intake.youtube_source import _caption_db
         with _caption_db() as conn:
-            row = conn.execute("SELECT text_gz, source FROM video_transcripts WHERE video_id = ?",
+            row = conn.execute("SELECT text_gz FROM video_transcripts WHERE video_id = ?",
                                (key,)).fetchone()
-        if not row:
-            return None
-        doc = json.loads(gzip.decompress(bytes(row[0])).decode("utf-8"))
-        words = [NS(text=w[0], probability=w[1], start_ms=w[2], end_ms=w[3]) for w in doc["words"]]
-        return words, doc.get("duration_s", 0.0), doc.get("speech_s", 0.0), (row[1] or "").removeprefix("listen:")
+        return gzip.decompress(bytes(row[0])).decode("utf-8") if row else None
     except Exception:  # noqa: BLE001 - the store is a convenience
         return None
 
 
-def _store(key: str, words, duration_s: float, speech_s: float, model: str) -> None:
+def _store(key: str, text: str, model: str) -> None:
     try:
         import gzip
         from datetime import datetime, timezone
         from input.pipeline import db as db_lib
         from intake.youtube_source import _caption_db
-        doc = {"words": [[w.text, w.probability, w.start_ms, w.end_ms] for w in words],
-               "duration_s": duration_s, "speech_s": speech_s}
         with _caption_db() as conn:
             conn.execute(db_lib.sql(
                 "INSERT OR REPLACE INTO video_transcripts VALUES (?,?,?,?,?,?,?)",
@@ -157,40 +164,14 @@ def _store(key: str, words, duration_s: float, speech_s: float, model: str) -> N
                 "is_generated = excluded.is_generated, words = excluded.words, "
                 "text_gz = excluded.text_gz, source = excluded.source, "
                 "fetched_at = excluded.fetched_at"),
-                (key, "en", 1, len(words), gzip.compress(json.dumps(doc).encode("utf-8")),
+                (key, "en", 1, len(text.split()), gzip.compress(text.encode("utf-8")),
                  f"listen:{model}", datetime.now(timezone.utc).isoformat()))
     except Exception:  # noqa: BLE001
         pass
 
 
-def _finish(url: str, caption: str, words, *, duration_s: float, speech_s: float, model: str,
-            t0: float, stored: bool, log: Callable[[str], None]) -> Heard:
-    from intake import spoken_vocab
-    plain = " ".join(w.text for w in words)
-    dish, known = spoken_vocab.known_words_for(caption, plain, log=log)
-    text, unsure, confirmed = mark_unsure(words, known, spoken_vocab.fold)
-    heard = Heard(text=text or plain, words=len(words), unsure=unsure, duration_s=round(duration_s, 1),
-                  speech_s=round(speech_s, 1), seconds=round(time.time() - t0, 1), model=model,
-                  dish=dish, confirmed=confirmed)
-    log(f"[LISTEN] {url[:80]}: {heard.words} words from {heard.duration_s} s "
-        f"in {heard.seconds} s ({'stored' if stored else heard.model}); dish: {dish or 'none named'} "
-        f"({len(known)} words); confirmed: {', '.join(confirmed) or 'none'}; "
-        f"unsure: {', '.join(unsure) or 'none'}")
-    return heard
-
-
-def listen(url: str, *, caption: str = "", log: Callable[[str], None] = print) -> Optional[Heard]:
-    """Fetch the post's video, listen, delete. None when there is no video or
-    anything fails; the caller keeps the caption. `caption` helps name the dish
-    whose recipes confirm unsure words (intake/spoken_vocab.py). A post heard
-    before is read from the store, not listened to again."""
-    t0 = time.time()
-    key = _store_key(url)
-    hit = _stored(key) if key else None
-    if hit:
-        words, dur, speech, model = hit
-        return _finish(url, caption, words, duration_s=dur, speech_s=speech, model=model,
-                       t0=t0, stored=True, log=log)
+def _hear(url: str, log: Callable[[str], None]) -> Optional[str]:
+    """Fetch the video, listen, delete. -> the marked transcript, or None."""
     try:
         video = instagram_video_url(url)
     except Exception as e:  # noqa: BLE001 - listening is a courtesy over the caption
@@ -222,11 +203,12 @@ def listen(url: str, *, caption: str = "", log: Callable[[str], None] = print) -
         if not t.text:
             log(f"[LISTEN] nothing said ({t.reason}) in {dur:.0f} s of {url[:80]}")
             return None
-        speech = (t.stats.get("speech_ms") or 0) / 1000
+        log(f"[LISTEN] heard {len(t.words)} words from {dur:.0f} s of {url[:80]} ({stt.LONG_MODEL})")
+        text = mark_candidates(t.words) or t.text
+        key = _store_key(url)
         if key:
-            _store(key, t.words, dur, speech, stt.LONG_MODEL)
-        return _finish(url, caption, t.words, duration_s=dur, speech_s=speech,
-                       model=stt.LONG_MODEL, t0=t0, stored=False, log=log)
+            _store(key, text, stt.LONG_MODEL)
+        return text
     except Exception as e:  # noqa: BLE001
         log(f"[LISTEN] failed on {url[:80]}: {type(e).__name__}: {e}")
         return None
@@ -238,8 +220,31 @@ def listen(url: str, *, caption: str = "", log: Callable[[str], None] = print) -
                 pass
 
 
+def listen(url: str, *, caption: str = "", log: Callable[[str], None] = print) -> Optional[Heard]:
+    """What the cook said in the post's video, unsure words marked "(?)"; None
+    when there is no video or anything fails (the caller keeps the caption). A
+    post heard before comes from the store. `caption` helps name the dish whose
+    recipes confirm unsure words (intake/spoken_vocab.py)."""
+    t0 = time.time()
+    key = _store_key(url)
+    marked = _stored(key) if key else None
+    stored = marked is not None
+    if marked is None:
+        marked = _hear(url, log)
+    if not marked:
+        return None
+    from intake import spoken_vocab
+    plain = marked.replace(_MARK, "")
+    dish, known = spoken_vocab.known_words_for(caption, plain, log=log)
+    text, unsure, confirmed = confirm(marked, known, spoken_vocab.fold)
+    log(f"[LISTEN] {url[:80]}: {len(text.split())} words in {time.time() - t0:.1f} s"
+        f"{' (stored)' if stored else ''}; dish: {dish or 'none named'} ({len(known)} words); "
+        f"confirmed: {', '.join(confirmed) or 'none'}; unsure: {', '.join(unsure) or 'none'}")
+    return Heard(text=text, unsure=unsure)
+
+
 def transcript_section(heard: Heard) -> str:
     """The staged markdown section the extractor reads beside the caption."""
-    note = (f"heard by our listener from {heard.duration_s:.0f} s of video, {heard.words} words"
+    note = (f"heard by our listener, {heard.words} words"
             + ("; a word followed by (?) is one it was unsure of" if heard.unsure else ""))
     return f"\n## Spoken in the video ({note})\n\n{heard.text}\n"
