@@ -79,6 +79,9 @@ class CaptureSource:
         # fb.watch links carry only an id in the path, and every one is a video.
         if self.kind == "facebook" and _host_of(url).endswith("fb.watch"):
             return "reel"
+        # vm.tiktok.com / vt.tiktok.com share links carry only a code: a video.
+        if self.kind == "tiktok" and _host_of(url).split(".")[0] in ("vm", "vt"):
+            return "video"
         path = (urlparse(url).path or "").lower()
         for pat, s in self.structure_by_path:
             if re.search(pat, path):
@@ -152,6 +155,33 @@ _SOURCES: tuple[CaptureSource, ...] = (
             "Instagram captions seldom hold a whole recipe. If the caption points to a "
             "blog, import from that page instead; otherwise select the recipe text on "
             "the post and press the bookmark again."
+        ),
+    ),
+    # TikTok (2026-12-20, curator: "test tiktok and build it if it works"): a
+    # recipe there is usually SAID in the video under a caption of hashtags, so
+    # the listener (intake/social_listen.py) does most of the work. Verified on
+    # Stanley Tucci's minestrone video.
+    CaptureSource(
+        kind="tiktok", label="TikTok",
+        hosts=("tiktok.com",),
+        structure="post",
+        # /@user/video/<id>, and the app's share links (vm.tiktok.com/<code>,
+        # tiktok.com/t/<code>) which are always a video; /photo/ is a slideshow.
+        structure_by_path=((r"/video/|^/t/", "video"),),
+        verified=True,
+        model_note=_SOCIAL_COMMON + (
+            " TikTok captions are short, often only a title and hashtags; the recipe is "
+            "usually spoken in the video, or the caption may say 'recipe in bio'. "
+            "Extract only what is written or said."
+        ) + _SPOKEN_NOTE,
+        user_note=(
+            "TikTok recipes are usually spoken rather than written. When the caption is "
+            "short we listen to the video, which takes about half a minute; a word "
+            "marked (?) is one we were unsure we heard right."
+        ),
+        thin_result_note=(
+            "This TikTok video had little recipe in its caption or speech. If the "
+            "caption points to a blog, import from that page instead."
         ),
     ),
     CaptureSource(

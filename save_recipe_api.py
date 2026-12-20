@@ -19613,7 +19613,7 @@ async def _stage_capture(payload: dict) -> dict:
     _hero_override = None
     # Bookmarklet doors only: the Shortcut and paste doors read the post's own
     # Open Graph picture already.
-    if source and source.kind in ("facebook", "instagram") and via in ("loader", "payload"):
+    if source and source.kind in ("facebook", "instagram", "tiktok") and via in ("loader", "payload"):
         try:
             _og = _share_text_from_html(await asyncio.to_thread(_fetch_share_html, url))
             # THE CAPTION TOO, on Instagram (2026-12-20, curator: a Stanley
@@ -19624,10 +19624,11 @@ async def _stage_capture(payload: dict) -> dict:
             # unless the person selected text themselves (their selection is
             # what they meant). Facebook keeps the capture: its recipe is often
             # in the author's comment, which the link preview does not hold.
-            if source.kind == "instagram" and not selected and _og.get("has_caption"):
+            # TikTok the same (12-20): its page scrolls like a feed too.
+            if source.kind in ("instagram", "tiktok") and not selected and _og.get("has_caption"):
                 cap_title = _og.get("title") or title
                 if (_og.get("caption") or "").strip() != text.strip():
-                    print(f"[CAPTURE] instagram caption from the post's link preview "
+                    print(f"[CAPTURE] {source.kind} caption from the post's link preview "
                           f"(the page gave {title[:60]!r})")
                 text, title = _og["caption"].strip(), cap_title
                 md_text = build_capture_markdown(url=url, title=title, text=text, comments=[],
@@ -19648,9 +19649,10 @@ async def _stage_capture(payload: dict) -> dict:
     # caption under its own heading, unsure words marked "(?)". Every door
     # (bookmarklet, share sheet, paste); never when the person selected text.
     listen_extra: dict = {}
-    # Instagram reels (12-20) and Facebook reels and videos (12-20, curator: "can
-    # you do facebook reels today too"); a photo post has nothing to hear.
-    if (source and not selected and source.kind in ("instagram", "facebook")
+    # Instagram reels (12-20), Facebook reels and videos (12-20, curator: "can
+    # you do facebook reels today too") and TikTok videos (12-20); a photo post
+    # has nothing to hear.
+    if (source and not selected and source.kind in ("instagram", "facebook", "tiktok")
             and (source.kind == "instagram"
                  or source.structure_for(url) in _SOCIAL_VIDEO_STRUCTURES)):
         from input.pipeline.system_config import get_setting
@@ -19739,6 +19741,25 @@ def _share_text_from_html(html_text: str) -> dict:
         t = re.match(r'^(.+?)\s+on\s+(?:Instagram|Facebook|Threads):', title)
         if t:
             author = t.group(1).strip()
+    # TIKTOK sends no Open Graph tags to a plain fetch ("TikTok - Make Your Day",
+    # no picture, 2026-12-20) but the page's own data block holds the post: its
+    # caption, author and poster. A caption there is the whole caption.
+    if not caption and "__UNIVERSAL_DATA_FOR_REHYDRATION__" in h:
+        m = re.search(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>', h, re.S)
+        try:
+            scope = json.loads(m.group(1))["__DEFAULT_SCOPE__"] if m else {}
+            # desktop page: webapp.video-detail; phone page: webapp.reflow.video.detail
+            det = scope.get("webapp.video-detail") or scope.get("webapp.reflow.video.detail") or {}
+            item = (det.get("itemInfo") or {}).get("itemStruct") or {}
+        except (ValueError, KeyError, TypeError, AttributeError):
+            item = {}
+        if item.get("desc"):
+            caption = item["desc"].strip()
+            who = item.get("author") or {}
+            author = (who.get("nickname") or who.get("uniqueId") or author or "").strip()
+            title = f"{author} on TikTok" if author else "TikTok video"
+            vid = item.get("video") or {}
+            image = image or vid.get("cover") or vid.get("originCover") or ""
     return {"title": title, "description": desc, "image": image, "author": author,
             "caption": caption, "has_caption": bool(caption)}
 

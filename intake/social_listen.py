@@ -3,13 +3,15 @@
 A Stanley Tucci reel's whole caption was "minestrone."; the recipe was what he
 said over two and a half minutes (curator, 2026-12-20: "we need a path that
 listens to the vid"). This is that path, for Instagram reels and (same day)
-Facebook reels and videos:
+Facebook reels and videos and TikTok videos:
 
     1. the post's EMBED page names the video file; the post page itself does
        not, to an anonymous request. Instagram: /reel/<code>/embed/captioned/
        (video_url); Facebook: the embedded-player page plugins/video.php
-       (sd_src - the smaller file; the sound is the same). One GET, the single
-       post the person chose to import;
+       (sd_src - the smaller file; the sound is the same); TikTok: the video
+       page's own data (playAddr), downloadable only with the cookies that page
+       set, so the finder hands its session to the download. One GET, the
+       single post the person chose to import;
     2. the file is downloaded to a temp file, listened to on this machine
        (voicekit.stt.transcribe_long: local Whisper, no audio leaves BAILEY,
        no charge), and deleted. We keep the words, never the video;
@@ -88,13 +90,24 @@ _DESKTOP_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                "(KHTML, like Gecko) Chrome/131.0 Safari/537.36")
 
 
+_TT_ID = re.compile(r"tiktok\.com/(?:@[\w.-]+/)?video/(\d+)", re.I)
+_TT_SHORT = re.compile(r"^https?://(?:vm|vt)\.tiktok\.com/([\w-]+)|tiktok\.com/t/([\w-]+)", re.I)
+
+
 def post_key(url: str) -> Optional[str]:
     """The post's identity, for the store and the clip folder:
-    "instagram:<code>" or "facebook:<video id>" ("facebook:<token>" for a share
-    link or fb.watch address, which name the video without its id)."""
+    "instagram:<code>", "facebook:<video id>" ("facebook:<token>" for a share
+    link or fb.watch address, which name the video without its id), or
+    "tiktok:<video id>" ("tiktok:<token>" for a vm.tiktok.com short link)."""
     code = instagram_code(url)
     if code:
         return f"instagram:{code}"
+    m = _TT_ID.search(url or "")
+    if m:
+        return f"tiktok:{m.group(1)}"
+    m = _TT_SHORT.search(url or "")
+    if m:
+        return f"tiktok:{m.group(1) or m.group(2)}"
     m = _FB_ID.search(url or "") or _FB_TOKEN.search(url or "")
     return f"facebook:{m.group(1)}" if m else None
 
@@ -125,11 +138,42 @@ def facebook_video_url(url: str, *, get=None) -> Optional[str]:
     return None
 
 
-def video_url(url: str) -> Optional[str]:
-    """The video file behind a post the listener supports, or None."""
+def tiktok_video(url: str) -> tuple[Optional[str], Optional[Callable]]:
+    """(video file, the GET to fetch it with) for a TikTok video, or (None,
+    None). Measured 2026-12-20 on Stanley Tucci's minestrone: the embed pages
+    carry no file; the video page's rehydration data does (playAddr), and the
+    file answers 403 without the cookies that page set - hence the session."""
+    if not (_TT_ID.search(url or "") or _TT_SHORT.search(url or "")):
+        return None, None
+    import requests
+    sess = requests.Session()
+    sess.headers.update({"User-Agent": _DESKTOP_UA, "Accept-Language": "en-US,en;q=0.9"})
+    r = sess.get(url, timeout=20)
+    m = re.search(r'<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>(.*?)</script>',
+                  r.text or "", re.S)
+    if not m:
+        return None, None
+    try:
+        scope = json.loads(m.group(1))["__DEFAULT_SCOPE__"]
+        det = scope.get("webapp.video-detail") or scope.get("webapp.reflow.video.detail") or {}
+        item = det["itemInfo"]["itemStruct"]
+        play = (item.get("video") or {}).get("playAddr") or ""
+    except (ValueError, KeyError, TypeError):
+        return None, None
+    if not play.startswith("http"):
+        return None, None
+    sess.headers["Referer"] = "https://www.tiktok.com/"
+    return play, sess.get
+
+
+def video_url(url: str) -> tuple[Optional[str], Optional[Callable]]:
+    """(video file, GET to fetch it with; None = a plain GET) behind a post the
+    listener supports, or (None, None)."""
     if instagram_code(url):
-        return instagram_video_url(url)
-    return facebook_video_url(url)
+        return instagram_video_url(url), None
+    if _TT_ID.search(url or "") or _TT_SHORT.search(url or ""):
+        return tiktok_video(url)
+    return facebook_video_url(url), None
 
 
 def instagram_video_url(url: str, *, get=None) -> Optional[str]:
@@ -303,7 +347,7 @@ def _hear(url: str, log: Callable[[str], None]) -> Optional[dict]:
     """Fetch the video, listen, cut the unsure words' clips, delete.
     -> {"text": marked transcript, "clips": {word: url}}, or None."""
     try:
-        video = video_url(url)
+        video, getter = video_url(url)
     except Exception as e:  # noqa: BLE001 - listening is a courtesy over the caption
         log(f"[LISTEN] embed page failed for {url[:80]}: {type(e).__name__}: {e}")
         return None
@@ -314,7 +358,8 @@ def _hear(url: str, log: Callable[[str], None]) -> Optional[dict]:
     try:
         import requests
         from voicekit import stt
-        with requests.get(video, headers={"User-Agent": _UA}, timeout=60, stream=True) as r:
+        get = getter or (lambda u, **kw: requests.get(u, headers={"User-Agent": _UA}, **kw))
+        with get(video, timeout=60, stream=True) as r:
             r.raise_for_status()
             fd, path = tempfile.mkstemp(suffix=".mp4", prefix="bcc_listen_")
             size = 0
