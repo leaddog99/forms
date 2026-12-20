@@ -169,7 +169,8 @@ def build_match(conn: sqlite3.Connection, rec_vec, *, max_dist: float,
                 names: Optional[dict] = None,
                 text: str = "",
                 chapter: str = "",
-                dinfo: Optional[dict] = None) -> Optional[dict]:
+                dinfo: Optional[dict] = None,
+                title: str = "") -> Optional[dict]:
     """The `_match` block for a recipe vector, or None if the dish index is
     empty. Reuses the vector the caller already has — no embed, no API call.
 
@@ -194,7 +195,23 @@ def build_match(conn: sqlite3.Connection, rec_vec, *, max_dist: float,
     dish = best["name"] if confident else None
     method = None
     hit = names_idx.get(_fold_name(likely_dish)) if likely_dish else None
-    if hit and hit != dish:
+    # ...EXCEPT OVER A MORE SPECIFIC MEMBER OF THAT DISH'S OWN FAMILY (2026-12-20).
+    # likelyDish "Minestrone" is an alias of Minestrone Soup, and it pulled a
+    # notquitenigella "Sardinian Minestrone" (nearest: Sardinian Minestrone at
+    # 0.20, a CHILD of Minestrone Soup) up to the parent. A family name says
+    # "some minestrone"; a confident match to one of its descendants says which.
+    # So when the confident embedding dish descends from the name-exact dish,
+    # the specific dish stands (method 'specific-in-family'; the name hit is
+    # kept on `name_exact`, hiding nothing). Anything else: name-exact wins, as before.
+    # AND THE TITLE MUST NAME IT: family + distance alone sent "Homemade
+    # Meatballs" and "Meatballs With Any Meat" to Turkey Meatballs (preview,
+    # 12-20). "Turkey Chili" and "Sardinian Minestrone" say the specific dish
+    # outright; a generic title keeps the generic dish.
+    specific_over = None
+    if (hit and confident and dish and hit != dish and _descends_from(conn, dish, hit)
+            and title_names(conn, dish, title)):
+        specific_over, method = hit, "specific-in-family"
+    elif hit and hit != dish:
         dish, confident, method = hit, True, "name-exact"
     # QUALIFIER EVIDENCE REORDERS SIBLINGS (2026-08-30). When the nearest dish
     # is a member of a qualifier family and the recipe's own text evidences
@@ -251,9 +268,43 @@ def build_match(conn: sqlite3.Connection, rec_vec, *, max_dist: float,
     }
     if method:
         out["method"] = method
+    if specific_over:
+        out["name_exact"] = specific_over
     if off_chapter:
         out["off_chapter"] = off_chapter
     return out
+
+
+def title_names(conn, dish: str, title: str) -> bool:
+    """Does the recipe's title name `dish` outright: every word of its name,
+    display name or one of its aliases appears in the title (folded,
+    token-bounded)? Used only to let a SPECIFIC dish stand against a family
+    name-exact hit - never to file a recipe on its own (token-subset filing
+    was measured and rejected, see name_index)."""
+    if not title:
+        return False
+    words = set(_fold_text(title).split())
+    row = conn.execute("SELECT name, display_name, aliases FROM dishes WHERE name = ?", (dish,)).fetchone()
+    if not row:
+        return False
+    forms = [row[0], row[1]]
+    try:
+        forms += list(json.loads(row[2] or "[]")) if isinstance(row[2], str) else list(row[2] or [])
+    except Exception:
+        pass
+    return any(f and set(_fold_text(f).split()) <= words for f in forms if _fold_text(f).strip())
+
+
+def _descends_from(conn, dish: str, ancestor: str) -> bool:
+    """True when `ancestor` is on `dish`'s parent chain (dishes.parent)."""
+    seen, cur, want = set(), dish, ancestor.lower()
+    while cur and cur.lower() not in seen:
+        seen.add(cur.lower())
+        row = conn.execute("SELECT parent FROM dishes WHERE name = ?", (cur,)).fetchone()
+        cur = row[0] if row else None
+        if cur and cur.lower() == want:
+            return True
+    return False
 
 
 def _dish_chapter(conn: sqlite3.Connection, name: str) -> Optional[str]:
@@ -440,7 +491,7 @@ def move_margin(conn: sqlite3.Connection) -> float:
 
 
 def label_holder(conn: sqlite3.Connection, rec_vec, current: str, challenger: str,
-                 *, likely_dish: str = "", names: Optional[dict] = None) -> dict:
+                 *, likely_dish: str = "", names: Optional[dict] = None, title: str = "") -> dict:
     """Which of two dishes should HOLD a recipe both of them picked?
 
     A recipe page can win in more than one dish (Cacciatore and Chicken
@@ -469,8 +520,13 @@ def label_holder(conn: sqlite3.Connection, rec_vec, current: str, challenger: st
         return out
     names_idx = names if names is not None else name_index(conn)
     hit = names_idx.get(_fold_name(likely_dish)) if likely_dish else None
+    # A family name (likelyDish "Minestrone" = Minestrone Soup's alias) does not
+    # claim a recipe away from a more specific dish of that family: between a
+    # dish and its own descendant, distance decides (2026-12-20, see build_match).
     if hit in (current, challenger):
-        out.update(holder=hit, method="name-exact")
+        other = challenger if hit == current else current
+        if not (_descends_from(conn, other, hit) and title_names(conn, other, title)):
+            out.update(holder=hit, method="name-exact")
     if rec_vec is None:
         return out
     try:
@@ -577,7 +633,8 @@ def rematch_unclaimed(conn: sqlite3.Connection, *, db_path: Optional[str] = None
             rch = recipe_chapter(d)
             new = build_match(conn, bytes_to_vec(blob), max_dist=max_dist,
                               likely_dish=likely, names=names,
-                              text=evidence_text(d), chapter=rch, dinfo=dinfo)
+                              text=evidence_text(d), chapter=rch, dinfo=dinfo,
+                              title=str(d.get("name") or ""))
             scanned += 1
             if new is None:
                 continue

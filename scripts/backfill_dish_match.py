@@ -23,7 +23,6 @@ from __future__ import annotations
 import argparse
 import collections
 import os
-import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -52,8 +51,10 @@ def main() -> int:
     ap.add_argument("--db", default=DB_PATH)
     args = ap.parse_args()
 
-    conn = sqlite3.connect(args.db)
-    conn.execute("PRAGMA busy_timeout = 30000")
+    # The shared factory (Postgres since the 12-05 cut-over; a bare sqlite3
+    # connect opened the frozen SQLite stand-in and failed on PG SQL).
+    from input.pipeline.db import connect
+    conn = connect(args.db)
 
     summary = dish_match.rematch_unclaimed(
         conn, db_path=args.db, limit=args.limit, dry_run=args.dry_run,

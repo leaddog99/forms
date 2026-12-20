@@ -12300,7 +12300,8 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                         _v = _b2v(_held[1]) if _held[1] else None
                         _who = _dmh.label_holder(
                             _hc, _v, _prior["dish"], canonical_name,
-                            likely_dish=((recipe_dict.get("_identity") or {}).get("likelyDish") or ""))
+                            likely_dish=((recipe_dict.get("_identity") or {}).get("likelyDish") or ""),
+                            title=str(recipe_dict.get("name") or ""))
                         if _who["holder"] == _prior["dish"]:
                             payload["_master"] = _prior
                             _stays_with = _prior["dish"]
@@ -16520,7 +16521,8 @@ def _stamp_dish_match(conn, recipe_dict: dict, rec_vec, *, label: str) -> bool:
     m = _dm.build_match(
         conn, rec_vec, max_dist=_dm.max_distance(),
         likely_dish=((recipe_dict.get("_identity") or {}).get("likelyDish") or ""),
-        text=_dm.evidence_text(recipe_dict), chapter=_dm.recipe_chapter(recipe_dict))
+        text=_dm.evidence_text(recipe_dict), chapter=_dm.recipe_chapter(recipe_dict),
+        title=str(recipe_dict.get("name") or ""))
     if not m:
         return False
     recipe_dict["_match"] = m

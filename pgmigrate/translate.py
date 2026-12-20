@@ -280,7 +280,7 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- The fts5 row, as a weighted tsvector. Columns → weights: name, dish → A;
+-- The fts5 row, as a weighted tsvector. Columns → weights: name, dish (likelyDish + the filed dish) → A;
 -- author, domain → B; ingredients → C; cuisine → D. The domain text repeats the
 -- SQLite trigger: host, host with dots as spaces, the domain's display name,
 -- the page's siteName.
@@ -288,6 +288,13 @@ CREATE OR REPLACE FUNCTION bcc_recipe_fts(data jsonb, host text, display_name te
 LANGUAGE sql STABLE AS $$
   SELECT setweight(to_tsvector('public.bcc', coalesce(data #>> '{name}', '')), 'A')
       || setweight(to_tsvector('public.bcc', coalesce(data #>> '{_identity,likelyDish}', '')), 'A')
+      -- THE DISH IT IS FILED UNDER (2026-12-20): the curated assignment, else the
+      -- CONFIDENT match (_match.dish is set only under the distance bar). The
+      -- extractor's likelyDish alone said "Minestrone" for every Sardinian
+      -- minestrone, so the Italian- and "Longevity"-titled members were found
+      -- only by a query naming the dish exactly. Weak 'nearest' guesses
+      -- (_match.candidates) are NOT indexed: a guess is not a filing.
+      || setweight(to_tsvector('public.bcc', coalesce(data #>> '{_master,dish}', data #>> '{_match,dish}', '')), 'A')
       || setweight(to_tsvector('public.bcc', coalesce(data #>> '{author,name}', '')), 'B')
       || setweight(to_tsvector('public.bcc', concat_ws(' ', host, replace(coalesce(host, ''), '.', ' '),
                                                 display_name, data #>> '{_source,siteName}')), 'B')
