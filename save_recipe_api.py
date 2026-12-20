@@ -19588,13 +19588,32 @@ async def _stage_capture(payload: dict) -> dict:
         except Exception as _he:  # noqa: BLE001 - the picture is a courtesy
             print(f"[CAPTURE] link-preview picture skipped: {type(_he).__name__}: {_he}")
 
+    # LISTEN TO THE VIDEO (2026-12-20, curator: "we need a path that listens to
+    # the vid"). An Instagram caption too short to hold a recipe ("minestrone.")
+    # gets the cook's own words: intake/social_listen.py fetches the video once,
+    # listens locally (voicekit), deletes it, and the transcript follows the
+    # caption under its own heading, unsure words marked "(?)". Every door
+    # (bookmarklet, share sheet, paste); never when the person selected text.
+    listen_extra: dict = {}
+    if source and source.kind == "instagram" and not selected:
+        from input.pipeline.system_config import get_setting
+        lim = int(get_setting("social_listen_max_caption_chars", 600) or 0)
+        if get_setting("social_listen", True) and (lim == 0 or len(text) < lim):
+            from intake import social_listen
+            heard = await asyncio.to_thread(social_listen.listen, url)
+            if heard:
+                md_text = md_text.rstrip() + "\n" + social_listen.transcript_section(heard)
+                listen_extra = {"spoken": True, "listened_words": heard.words,
+                                "unsure_words": heard.unsure or None,
+                                "listen_seconds": heard.seconds}
+
     now = time.time()
     for k in [k for k, v in _staged_markdown.items() if v.get("expires_at", 0) < now]:
         _staged_markdown.pop(k, None)
     token = uuid.uuid4().hex
     capture = _capture_meta_for(url, via=via, selected=selected,
                                 chars=len(text), comments=len(comments),
-                                links=links or None, **yt_extra)
+                                links=links or None, **yt_extra, **listen_extra)
     if capture is None:
         # An ordinary page whose CSP still refused us (ChatGPT-style). Typed as
         # 'page' so the provenance records the door, with no platform note.

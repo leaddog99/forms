@@ -127,11 +127,19 @@ _SOURCES: tuple[CaptureSource, ...] = (
         model_note=_SOCIAL_COMMON + (
             " Instagram captions are short; the recipe may be only a title and a few "
             "ingredients, or may say 'recipe on my blog' or 'link in bio'. Extract only "
-            "what is written."
+            "what is written or said."
+            " A '## Spoken in the video' section is the cook talking, heard by a speech "
+            "recogniser: ingredients, amounts and steps may be only SAID there, so take "
+            "them from it, but never firm up an amount the cook did not say (\"a little "
+            "parsley\" stays a little parsley). A word followed by (?) is one the "
+            "recogniser was unsure of: keep the (?) beside that word wherever you use it, "
+            "so the reader knows to check it. Ignore greetings, asides and sign-offs."
         ),
         user_note=(
             "Instagram captions are short and the recipe itself is often on the "
-            "creator's blog, so this may come through as a title and a few ingredients."
+            "creator's blog or only spoken. When the caption is short we listen to the "
+            "video, which takes about half a minute; a word marked (?) is one we were "
+            "unsure we heard right."
         ),
         thin_result_note=(
             "Instagram captions seldom hold a whole recipe. If the caption points to a "

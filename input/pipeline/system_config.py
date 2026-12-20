@@ -488,6 +488,29 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "2026-11-24 to 2026-12-17).",
     },
     {
+        "key": "social_listen",
+        "value": True,
+        "type": "bool",
+        "category": "Limits",
+        "label": "Listen to social videos",
+        "description": "On (curator 2026-12-20): when an Instagram reel is imported and its caption "
+                       "is too short to hold a recipe (a Stanley Tucci minestrone reel's whole "
+                       "caption was 'minestrone.'), the video is downloaded once, listened to on "
+                       "this machine (voicekit, no audio leaves it, no charge), deleted, and the "
+                       "transcript is extracted with the caption. Words the listener was unsure of "
+                       "are marked '(?)'. Off: the caption is all there is.",
+    },
+    {
+        "key": "social_listen_max_caption_chars",
+        "value": 600,
+        "type": "int",
+        "category": "Limits",
+        "label": "Listen when the caption is under",
+        "description": "Characters. A caption at least this long is taken to hold the recipe in "
+                       "writing, and the video is not listened to (a written recipe beats a heard "
+                       "one). 0 = always listen.",
+    },
+    {
         "key": "video_allow_shorts",
         "value": False,
         "type": "bool",
