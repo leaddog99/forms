@@ -101,11 +101,32 @@ if ($LASTEXITCODE -ne 0) { $stageFailed += "forms code sync (rclone exit $LASTEX
 # its only route to a standby. The kits (imagekit, llmkit, ...) are NOT synced:
 # BAILEY owns them and commits there (imagekit README); a one-way mirror from
 # MARLEY overwrote BAILEY's newer kit commits (found 2026-10-28: llmkit lost
-# openai_embed, imagekit its README section). Each machine pulls kits from GitHub.
-foreach ($pkg in "recipe-core") {
+# openai_embed, imagekit its README section). Each machine pulled kits from GitHub.
+# 2026-12-20: that left the standby without any kit added later. BCC began importing
+# mailkit on 12-19; MARLEY_SVR had no authkit, linkkit or mailkit, and after the
+# 12-20 restore its server crash-looped on "No module named 'mailkit'" (backup_check:
+# standby NOT ANSWERING). The direction is now live -> standby, and the live host is
+# where kits are committed, so the 10-28 overwrite cannot recur: every editable
+# package of the live venv is mirrored (working tree only; the standby's own .git, if
+# any, is left alone), then installed editable on the standby if it is not already.
+# (GitHub is no route: the standby's SSH session cannot reach the credential store.)
+$py = "C:\Users\john\PyCharm\venv\Scripts\python.exe"
+$editable = @(& $py -m pip list --editable --format=json 2>$null | ConvertFrom-Json |
+              ForEach-Object { Split-Path $_.editable_project_location -Leaf })
+if (-not ($editable -contains "recipe-core")) { $editable += "recipe-core" }
+foreach ($pkg in $editable) {
   & $rc sync "C:/Users/john/PycharmProjects/$pkg" "${remote}:/C:/Users/john/PycharmProjects/$pkg" --no-update-dir-modtime `
-    --exclude "__pycache__/**" --exclude "*.egg-info/**" --exclude ".git/**" --stats-one-line
+    --exclude "__pycache__/**" --exclude "*.egg-info/**" --exclude ".git/**" --exclude ".venv/**" `
+    --exclude ".pytest_cache/**" --exclude ".ruff_cache/**" --stats-one-line
   if ($LASTEXITCODE -ne 0) { $stageFailed += "$pkg sync (rclone exit $LASTEXITCODE)" }
+}
+$theirs = (& $ssh -o BatchMode=yes $who "$py -m pip list --editable --format=freeze") -join " "
+foreach ($pkg in $editable) {
+  if ($theirs -notmatch [regex]::Escape($pkg)) {
+    Write-Host "  installing kit $pkg on $Standby"
+    & $ssh -o BatchMode=yes $who "cd /d C:\Users\john\PycharmProjects && $py -m pip install -q -e $pkg"
+    if ($LASTEXITCODE -ne 0) { $stageFailed += "$pkg install on $Standby (pip exit $LASTEXITCODE)" }
+  }
 }
 
 if ($WithDbs) {
@@ -187,7 +208,16 @@ if ($WithDbs) {
     Write-Host "== restarting $Standby server =="
     & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""if (Get-Service BCC -ErrorAction SilentlyContinue) { Start-Service BCC; 'service started' }"""
     Start-Sleep 40
-    & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""try{(Invoke-WebRequest -Uri http://127.0.0.1:8009/auth/me -UseBasicParsing -TimeoutSec 5).StatusCode}catch{'NOT ANSWERING'}"""
+    $ans = & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""try{(Invoke-WebRequest -Uri http://127.0.0.1:8009/auth/me -UseBasicParsing -TimeoutSec 5).StatusCode}catch{'NOT ANSWERING'}"""
+    Write-Host $ans
+    if ("$ans" -match "NOT ANSWERING") {
+      # say WHY in the log the morning check mails (12-20: a missing kit read only as
+      # 'not answering'): the last line the standby's server wrote to stderr.
+      $why = & $ssh -o BatchMode=yes $who "powershell -NoProfile -Command ""Get-Content C:\Users\john\PycharmProjects\forms\uvicorn_stderr.log -Tail 1"""
+      Write-Host "  $Standby server's last error line: $why"
+    }
+    # 12-20: this branch exited 0 without looking at the code/kit stages above.
+    foreach ($s in $stageFailed) { $failed += $s }
     if ($failed.Count -gt 0) {
       Write-Host ("!" * 70)
       Write-Host "!! $Standby DB SYNC FAILED for: $($failed -join ', ')"

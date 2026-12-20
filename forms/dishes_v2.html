@@ -676,8 +676,12 @@
        Parent <-> children, editable here (curator 2026-12-17). The links are
        dishes.parent, written through PUT /dishes/{name}/parent, which runs the
        same guards as the CLI (dish_parents.decide: no self-link, no cycle,
-       at most 3 levels). They save as they are made - they are not part of the
-       form's Save. Pickers are native <input list> over the loaded catalogue. */
+       at most 3 levels). Pickers are native <input list> over the loaded catalogue.
+       2026-12-20 (curator: "adding a parent doesn't activate Save"): links are now
+       DRAFTS like every other field. _famPending holds them (child -> new parent),
+       the block shows the family as it will be, Save arms, and doSave writes them
+       in the order they were made. Before this they saved the moment they were
+       picked and Save never lit. */
     const FAM_MAX_DEPTH = 3;
     const _lc = (x) => String(x || '').toLowerCase();
     function famDish(name){ if (!name) return null; return dishes[name] || Object.values(dishes).find(x => _lc(x.name) === _lc(name)) || null; }
@@ -686,11 +690,13 @@
     // and drops it (famInvalidate).
     let _famKids = null, _famOptsStale = true;
     function famInvalidate(){ _famKids = null; _famOptsStale = true; }
+    let _famPending = new Map();   // lower(child) -> { child, parent } : unsaved family links
+    const famParentOf = (x) => { if (!x) return null; const p = _famPending.get(_lc(x.name)); return p ? p.parent : x.parent; };
     function famChildren(name){
       if (!_famKids){
         _famKids = new Map();
-        for (const x of Object.values(dishes)) if (x.parent){
-          const k = _lc(x.parent); if (!_famKids.has(k)) _famKids.set(k, []); _famKids.get(k).push(x);
+        for (const x of Object.values(dishes)) if (famParentOf(x)){
+          const k = _lc(famParentOf(x)); if (!_famKids.has(k)) _famKids.set(k, []); _famKids.get(k).push(x);
         }
         for (const v of _famKids.values()) v.sort((a, b) => famLabel(a).localeCompare(famLabel(b)));
       }
@@ -698,8 +704,8 @@
     }
     function famAncestors(name){
       const out = [], seen = new Set([_lc(name)]); let cur = famDish(name);
-      while (cur && cur.parent && !seen.has(_lc(cur.parent))){
-        seen.add(_lc(cur.parent)); const p = famDish(cur.parent); if (!p) break; out.unshift(p); cur = p;
+      while (cur && famParentOf(cur) && !seen.has(_lc(famParentOf(cur)))){
+        seen.add(_lc(famParentOf(cur))); const p = famDish(famParentOf(cur)); if (!p) break; out.unshift(p); cur = p;
       }
       return out;
     }
@@ -751,25 +757,25 @@
     }
     function renderFamily(d){
       const box = $('#famBlock'); if (!box) return;
-      const parent = famDish(d.parent), kids = famChildren(d.name);
+      const dp = famParentOf(d), parent = famDish(dp), kids = famChildren(d.name);
       // Curator 2026-12-17: edit the parent IN PLACE (one box, not a separate
       // "move under another parent" picker), and say "more specific dishes"
       // rather than "children".
       const kidWord = `${kids.length} more specific dish${kids.length === 1 ? '' : 'es'}`;
       box.innerHTML = `
         <h3 class="ed-block-label" id="famTitle">Family
-          <button type="button" class="info-dot" data-info-title="Family" data-info="Dishes can sit in a family: a general dish with more specific dishes under it, such as <b>Souvlaki</b> with Pork Souvlaki and Chicken Souvlaki.<br><br><b>Parent dish</b> is the general dish this one is a kind of. Type over it to move this dish; the × makes it the top of its own family.<br><br><b>More specific dishes</b> are the kinds of this dish. When this dish&#39;s refresh finds a page about one of them, the page goes to that dish instead.<br><br>Changes here save the moment you make them; they are not part of Save. A family is at most ${FAM_MAX_DEPTH} levels deep, and a dish cannot sit under one of its own kinds.">i</button></h3>
+          <button type="button" class="info-dot" data-info-title="Family" data-info="Dishes can sit in a family: a general dish with more specific dishes under it, such as <b>Souvlaki</b> with Pork Souvlaki and Chicken Souvlaki.<br><br><b>Parent dish</b> is the general dish this one is a kind of. Type over it to move this dish; the × makes it the top of its own family.<br><br><b>More specific dishes</b> are the kinds of this dish. When this dish&#39;s refresh finds a page about one of them, the page goes to that dish instead.<br><br>Changes here show at once and are kept when you press Save, like every other field. A family is at most ${FAM_MAX_DEPTH} levels deep, and a dish cannot sit under one of its own kinds.">i</button></h3>
         <div class="d-fam-grid">
           <div class="d-fam-col">
             <label class="d-lbl" for="famParentIn">Parent dish</label>
             <div class="d-fam-pick">
               <input id="famParentIn" list="famDishList" autocomplete="off" spellcheck="false"
-                     value="${escapeHtml(parent ? famLabel(parent) : (d.parent || ''))}"
+                     value="${escapeHtml(parent ? famLabel(parent) : (dp || ''))}"
                      placeholder="Search dishes…" aria-describedby="famStatus">
-              ${d.parent ? `<button type="button" class="ed-btn sm quiet d-fam-x" data-unparent="${escapeHtml(d.name)}" aria-label="Clear the parent: make ${escapeHtml(famLabel(d))} the top of its own family" title="Clear the parent">×</button>` : ''}
+              ${dp ? `<button type="button" class="ed-btn sm quiet d-fam-x" data-unparent="${escapeHtml(d.name)}" aria-label="Clear the parent: make ${escapeHtml(famLabel(d))} the top of its own family" title="Clear the parent">×</button>` : ''}
             </div>
             ${parent ? `<span class="d-fam-sub">${escapeHtml(famSub(parent))} · <button type="button" class="d-link" data-go="${escapeHtml(parent.name)}">Open ${escapeHtml(famLabel(parent))}</button></span>`
-              : d.parent ? `<span class="d-fam-sub">“${escapeHtml(d.parent)}” is not in the catalogue.</span>`
+              : dp ? `<span class="d-fam-sub">“${escapeHtml(dp)}” is not in the catalogue.</span>`
               : `<span class="d-fam-sub">None: this dish is the top of its family.</span>`}
           </div>
           <div class="d-fam-col">
@@ -789,19 +795,16 @@
         <p class="d-note" id="famStatus" role="status"></p>`;
       famDatalist();
       const say = (msg, bad) => { const st = $('#famStatus'); if (st){ st.textContent = msg; st.classList.toggle('bad', !!bad); } };
-      async function link(child, parentName, okMsg){
-        try {
-          const r = await fetch(`/dishes/${encodeURIComponent(child)}/parent`, {
-            method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ parent: parentName }) });
-          const j = await r.json().catch(() => ({}));
-          if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
-          const cd = famDish(child); if (cd) cd.parent = j.parent ?? null;
-          _famKids = null;      // the family changed; the dish names did not
-          renderFamily(dishes[d.name] || d);
-          const cr = $('#famCrumb'); if (cr) cr.innerHTML = famCrumbHtml(dishes[d.name] || d);
-          renderList();
-          say(okMsg);
-        } catch (e){ say(`Not changed: ${e.message || e}`, true); }
+      // A family change is a DRAFT: record it, show the family as it will be, arm Save.
+      function link(child, parentName, okMsg){
+        const cd = famDish(child), key = _lc(child);
+        if (cd && _lc(cd.parent) === _lc(parentName)) _famPending.delete(key);   // back to what is saved
+        else _famPending.set(key, { child: cd ? cd.name : child, parent: parentName });
+        _famKids = null;
+        renderFamily(dishes[d.name] || d);
+        const cr = $('#famCrumb'); if (cr) cr.innerHTML = famCrumbHtml(dishes[d.name] || d);
+        $('#famStatus') && say(okMsg + (_famPending.size ? ' Press Save to keep it.' : ''));
+        updateBar();
       }
       // Assigned, not added: the block re-renders in place after each link.
       box.onclick = (e) => {
@@ -835,14 +838,15 @@
         });
       };
       pick('#famParentIn', (x, inp) => {
-        if (_lc(x.name) === _lc(d.parent)) return;
+        if (_lc(x.name) === _lc(famParentOf(d))) return;
         const why = famBlocked(d.name, x.name);
         if (why){ say(`Not changed: ${why}.`, true); inp.value = parent ? famLabel(parent) : ''; return; }
         link(d.name, x.name, `${famLabel(d)} is now under ${famLabel(x)}.`);
       }, { keepEmpty: true });
       pick('#famChildIn', (x, inp) => {
         const why = famBlocked(x.name, d.name); if (why){ say(`Not changed: ${why}.`, true); return; }
-        const from = x.parent && _lc(x.parent) !== _lc(d.name) ? famDish(x.parent) : null;
+        const xp = famParentOf(x);
+        const from = xp && _lc(xp) !== _lc(d.name) ? famDish(xp) : null;
         inp.value = '';
         link(x.name, d.name, `${famLabel(x)} is now a more specific kind of ${famLabel(d)}` + (from ? ` (moved from under ${famLabel(from)}).` : '.'));
       });
@@ -856,7 +860,7 @@
       backBtn: 'Show the dish list. On a phone it slides in over the form; on a wide screen it moves to the list and its search box.',
       refreshBtn: 'Run this dish’s saved search lines, check and score the recipes, and keep the winners and up to 3 videos. Takes a few minutes; the button turns into Cancel while it runs.',
       cancel: 'A refresh is running. Cancel stops it after the current search page or candidate; what it already saved stays.',
-      saveBtn: 'Save your changes to this dish. Family links and product classes save on their own as you make them.',
+      saveBtn: 'Save your changes to this dish, family links included. Product classes save on their own as you approve them.',
       deleteBtn: 'Delete this dish. Press twice to be sure. Its recipes stay in the library and move to the nearest remaining dish.',
       armed: 'Press again within 4 seconds to delete. The note below says what happens to its recipes.',
     };
@@ -878,12 +882,12 @@
       else if (runHere) _paint('refreshBtn', 'Cancel', 'danger', '', BAR_TIPS.cancel);
       else if (_queuing) _paint('refreshBtn', 'Starting…', 'busy', '', 'Queuing the refresh.');
       else _paint('refreshBtn', 'Refresh', '',
-        writing ? wait : _dirty ? 'Off until you Save: a refresh runs the saved search lines, so your unsaved changes would not be used.' : '',
+        writing ? wait : isDirty() ? 'Off until you Save: a refresh runs the saved search lines, so your unsaved changes would not be used.' : '',
         BAR_TIPS.refreshBtn);
       if (_saveState === 'saving') _paint('saveBtn', 'Saving…', 'busy', '', 'Saving your changes.');
       else if (_saveState === 'saved') _paint('saveBtn', 'Saved', 'done', '', 'Saved.');
       else _paint('saveBtn', 'Save', 'primary',
-        _deleting ? 'The dish is being deleted.' : !_dirty ? 'Nothing to save yet. It switches on when you change a field.' : '',
+        _deleting ? 'The dish is being deleted.' : !isDirty() ? 'Nothing to save yet. It switches on when you change a field.' : '',
         BAR_TIPS.saveBtn);
       if (_deleting) _paint('deleteBtn', 'Deleting…', 'busy', '', 'Deleting this dish.');
       else if (_delArmed) _paint('deleteBtn', 'Sure?', 'danger-solid', '', BAR_TIPS.armed);
@@ -978,7 +982,7 @@
              aria-selected="${k === _tab}" tabindex="${k === _tab ? 0 : -1}">${t}</button>`).join('')}
         </div>
 
-        <div role="tabpanel" class="d-panel" id="p_dish" aria-labelledby="tab_dish"><p class="d-panel-note">What it is called, where it sits in its family, and what you know about it. Family links save as you make them; the rest saves with Save.</p>
+        <div role="tabpanel" class="d-panel" id="p_dish" aria-labelledby="tab_dish"><p class="d-panel-note">What it is called, where it sits in its family, and what you know about it. Everything here, family links included, is kept when you press Save.</p>
         <section class="ed-block d-first">
           <h3 class="ed-block-label">Names</h3>
         <div class="ed-field full" style="margin:0 0 16px">
@@ -1206,7 +1210,7 @@
       paintFetchTotal('qrows_edit', 'f_serp', 'fetchTotal_edit');
       initAliasChips(d);
       initDescRetry(d);
-      _dirty = false; _saveState = 'idle'; _delArmed = false;
+      _dirty = false; _famPending = new Map(); _saveState = 'idle'; _delArmed = false;
       initBar(d);
       loadTopRecipes(d.name);
       loadCohort(d.name);
@@ -1939,8 +1943,35 @@
       }
     }
 
+    // The family drafts, written one by one in the order they were made (each
+    // PUT runs the server's guards against the family as it stands by then).
+    // Returns the ones that failed, with the server's reason.
+    async function saveFamily(){
+      const failed = [];
+      for (const [key, op] of [..._famPending]){
+        try {
+          const r = await fetch(`/dishes/${encodeURIComponent(op.child)}/parent`, {
+            method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({ parent: op.parent }) });
+          const j = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(j.detail || `HTTP ${r.status}`);
+          const cd = famDish(op.child); if (cd) cd.parent = j.parent ?? null;
+          _famPending.delete(key);
+        } catch (e){ failed.push([key, op, String(e.message || e)]); }
+      }
+      famInvalidate();
+      return failed;
+    }
+
     async function doSave(d){
       const hint = $('#hint');
+      // Only family links changed: no field save (it would rebuild nothing and
+      // could trip over an old stored value the curator did not touch).
+      if (!_dirty && _famPending.size){
+        hint.style.color = ''; hint.textContent = ''; _saveState = 'saving'; updateBar();
+        const failed = await saveFamily();
+        renderList(); renderDetail(dishes[d.name] || d);
+        return afterFamily(failed, dishes[d.name] || d);
+      }
       const qr = collectQueryRows('qrows_edit');
       if (qr.error) { warnHint(qr.error); return false; }
       const serp = parseInt($('#f_serp').value, 10);
@@ -1977,22 +2008,40 @@
         const r = await fetch(`/dishes/${encodeURIComponent(d.name)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         const data = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(data.detail || `Save failed (HTTP ${r.status})`);
+        if (data.parent === undefined) data.parent = d.parent;
         dishes[d.name] = data;
+        const failed = _famPending.size ? await saveFamily() : [];
         renderList();
         // Re-render the detail too, so the derived pills (TTL, next-run, status)
         // reflect the saved values — renderList alone left them stale. renderDetail
         // re-wires the buttons and disables Save (clean post-save state).
-        renderDetail(data);
-        // renderDetail reset the bar; show Saved, then back to a resting (off) Save.
-        _saveState = 'saved'; updateBar();
-        flash(`“${data.display_name || data.name}” saved`);
-        setTimeout(() => { if (_saveState === 'saved'){ _saveState = 'idle'; updateBar(); } }, 1900);
-        return true;
+        renderDetail(dishes[d.name]);
+        return afterFamily(failed, dishes[d.name]);
       } catch (e) {
         _saveState = 'idle'; updateBar();
         warnHint(String(e.message || e));
         return false;
       }
+    }
+
+    // After a save: show Saved, or put back the family links the server refused
+    // (still unsaved, Save stays on) and say why.
+    function afterFamily(failed, data){
+      if (failed.length){
+        for (const [key, op] of failed) _famPending.set(key, op);
+        famInvalidate();
+        renderFamily(data);
+        _saveState = 'idle'; updateBar();
+        warnHint('Not saved: ' + failed.map(([, op, why]) => {
+          const c = famDish(op.child), pp = op.parent ? famDish(op.parent) : null;
+          return `${c ? famLabel(c) : op.child} ${op.parent ? 'under ' + (pp ? famLabel(pp) : op.parent) : 'at the top'} (${why})`;
+        }).join('; '));
+        return false;
+      }
+      _saveState = 'saved'; updateBar();
+      flash(`“${data.display_name || data.name}” saved`);
+      setTimeout(() => { if (_saveState === 'saved'){ _saveState = 'idle'; updateBar(); } }, 1900);
+      return true;
     }
 
     // If a refresh for this dish is ALREADY in flight, show it. Previously the
@@ -2445,7 +2494,7 @@
     // button). Three things used to throw them away without a word
     // (2026-11-21): Refresh ran the STORED search lines, a finishing run
     // re-rendered the form, and picking another dish replaced it.
-    function isDirty(){ return _dirty; }
+    function isDirty(){ return _dirty || _famPending.size > 0; }
     function okToLeave(){ return !isDirty() || confirm('This dish has unsaved changes. Leave without saving?'); }
     const _markDirty = (e) => {
       const t = e.target;
