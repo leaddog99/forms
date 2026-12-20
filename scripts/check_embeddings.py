@@ -30,9 +30,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import sqlite3
 import sys
 from pathlib import Path
 
@@ -223,7 +221,8 @@ def main():
     p.add_argument("--quiet", action="store_true", help="print only failures/warnings")
     args = p.parse_args()
 
-    conn = sqlite3.connect(DB_PATH, timeout=30)
+    from input.pipeline.db import connect as db_connect
+    conn = db_connect(DB_PATH)   # the shared factory: Postgres since 12-05
     try:
         vector_store.enable_vec(conn)
     except Exception as e:

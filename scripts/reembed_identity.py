@@ -36,7 +36,6 @@ composed text is skipped, so re-running after an interruption costs nothing.
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import sqlite3
 import sys
@@ -254,8 +253,8 @@ def main():
                    help="also backfill products that have no embedding")
     args = p.parse_args()
 
-    conn = sqlite3.connect(DB_PATH, timeout=30)
-    conn.execute("PRAGMA busy_timeout = 30000")
+    from input.pipeline.db import connect as db_connect
+    conn = db_connect(DB_PATH)   # the shared factory: Postgres since 12-05
     try:
         vector_store.enable_vec(conn)
     except Exception as e:

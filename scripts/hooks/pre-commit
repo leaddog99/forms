@@ -73,6 +73,29 @@ if ! "$PY" -m ruff check --select "$BLOCKING" --force-exclude "${STAGED[@]}"; th
     exit 1
 fi
 
+# NO DIRECT SQLITE (2026-12-20). BCC is on Postgres since 12-05; a bare
+# sqlite3.connect reaches the frozen 0-byte stand-in and fails at run time
+# (scripts/backfill_dish_match.py did, on 12-20 - 52 files still did it). Every
+# connection goes through input.pipeline.db.connect. Allowed: the factory
+# itself, the backup scripts' fenced SQLite path, Enrich's own enrich.db
+# (pending its move), the PG migration tool, tests, archives, experiments.
+SQLITE_OK='^(input/pipeline/db\.py|backup_db\.py|backup_check\.py|enrich/db\.py|pgmigrate/|scripts/_archive_sqlite/|experiments/|.*tests?/|.*test_[^/]*\.py|\.claude/)'
+SQLITE_BAD=()
+for f in "${STAGED[@]}"; do
+    [[ "$f" =~ $SQLITE_OK ]] && continue
+    if git show ":$f" 2>/dev/null | grep -qE 'sqlite3\.connect\('; then SQLITE_BAD+=("$f"); fi
+done
+if [ ${#SQLITE_BAD[@]} -gt 0 ]; then
+    echo "-----------------------------------------------------------------"
+    echo " COMMIT BLOCKED - direct sqlite3.connect in:"
+    printf '   %s\n' "${SQLITE_BAD[@]}"
+    echo
+    echo " BCC runs on Postgres. Use: from input.pipeline.db import connect"
+    echo " (or 'git commit --no-verify' if you know better)."
+    echo "-----------------------------------------------------------------"
+    exit 1
+fi
+
 # Everything else is advisory: printed so it is visible, never blocking.
 ADVISORY=$("$PY" -m ruff check --statistics --force-exclude "${STAGED[@]}" 2>/dev/null \
            | grep -E '^\s*[0-9]+' | head -5)
