@@ -1,0 +1,352 @@
+[
+ {
+  "n": 1,
+  "title": "Hash Browns",
+  "action": "create",
+  "dish": "Hash Browns",
+  "parent": "Potatoes",
+  "aliases": [
+   "Hashbrowns",
+   "Hash Brown Potatoes"
+  ]
+ },
+ {
+  "n": 2,
+  "title": "Home Fries",
+  "action": "create",
+  "dish": "Home Fries",
+  "parent": "Potatoes"
+ },
+ {
+  "n": 3,
+  "title": "Potato Wedges",
+  "action": "create",
+  "dish": "Potato Wedges",
+  "parent": "Potatoes",
+  "aliases": [
+   "Baked Potato Wedges"
+  ]
+ },
+ {
+  "n": 4,
+  "title": "Tater Tots",
+  "action": "create",
+  "dish": "Tater Tots",
+  "parent": "Potatoes",
+  "aliases": [
+   "Homemade Tater Tots"
+  ]
+ },
+ {
+  "n": 5,
+  "title": "Loaded Baked Potato",
+  "action": "create",
+  "dish": "Loaded Baked Potato",
+  "parent": "Baked Potato",
+  "aliases": [
+   "Loaded Baked Potatoes"
+  ]
+ },
+ {
+  "n": 6,
+  "title": "Potatoes O'Brien",
+  "action": "create",
+  "dish": "Potatoes O'Brien",
+  "parent": "Potatoes",
+  "aliases": [
+   "Potatoes OBrien"
+  ]
+ },
+ {
+  "n": 7,
+  "title": "Au Gratin Potatoes",
+  "action": "create",
+  "dish": "Au Gratin Potatoes",
+  "parent": "Potato Gratin",
+  "aliases": [
+   "Potatoes au Gratin"
+  ]
+ },
+ {
+  "n": 8,
+  "title": "Salt Potatoes",
+  "action": "create",
+  "dish": "Salt Potatoes",
+  "parent": "Potatoes",
+  "aliases": [
+   "Syracuse Salt Potatoes"
+  ]
+ },
+ {
+  "n": 9,
+  "title": "Potato Leek Soup",
+  "action": "create",
+  "dish": "Potato Leek Soup",
+  "parent": "Potato Soup",
+  "aliases": [
+   "Leek and Potato Soup"
+  ]
+ },
+ {
+  "n": 10,
+  "title": "Vichyssoise",
+  "action": "create",
+  "dish": "Vichyssoise",
+  "parent": "Potato Soup",
+  "native": {
+   "q": "vichyssoise recette",
+   "hl": "fr",
+   "gl": "fr"
+  }
+ },
+ {
+  "n": 11,
+  "title": "Baked Potato Soup",
+  "action": "create",
+  "dish": "Baked Potato Soup",
+  "parent": "Potato Soup",
+  "aliases": [
+   "Loaded Baked Potato Soup"
+  ]
+ },
+ {
+  "n": 12,
+  "title": "Duchess Potatoes",
+  "action": "create",
+  "dish": "Duchess Potatoes",
+  "parent": "Potatoes",
+  "aliases": [
+   "Pommes Duchesse"
+  ],
+  "native": {
+   "q": "pommes duchesse recette",
+   "hl": "fr",
+   "gl": "fr"
+  }
+ },
+ {
+  "n": 13,
+  "title": "Rösti",
+  "action": "create",
+  "dish": "Rösti",
+  "parent": "Potatoes",
+  "aliases": [
+   "Rosti",
+   "Swiss Rösti"
+  ],
+  "native": {
+   "q": "rösti rezept",
+   "hl": "de",
+   "gl": "ch"
+  }
+ },
+ {
+  "n": 14,
+  "title": "Colcannon",
+  "action": "create",
+  "dish": "Colcannon",
+  "parent": "Potatoes"
+ },
+ {
+  "n": 15,
+  "title": "Patatas Bravas",
+  "action": "create",
+  "dish": "Patatas Bravas",
+  "parent": "Potatoes",
+  "native": {
+   "q": "patatas bravas receta",
+   "hl": "es",
+   "gl": "es"
+  }
+ },
+ {
+  "n": 16,
+  "title": "Tortilla Española",
+  "action": "create",
+  "dish": "Tortilla Española",
+  "parent": "Potatoes",
+  "aliases": [
+   "Spanish Tortilla",
+   "Spanish Omelette",
+   "Tortilla de Patatas"
+  ],
+  "native": {
+   "q": "tortilla de patatas receta",
+   "hl": "es",
+   "gl": "es"
+  }
+ },
+ {
+  "n": 17,
+  "title": "Tartiflette",
+  "action": "create",
+  "dish": "Tartiflette",
+  "parent": "Potatoes",
+  "native": {
+   "q": "tartiflette recette",
+   "hl": "fr",
+   "gl": "fr"
+  }
+ },
+ {
+  "n": 18,
+  "title": "Aligot",
+  "action": "create",
+  "dish": "Aligot",
+  "parent": "Potatoes",
+  "native": {
+   "q": "aligot recette",
+   "hl": "fr",
+   "gl": "fr"
+  }
+ },
+ {
+  "n": 19,
+  "title": "Potato Croquettes",
+  "action": "create",
+  "dish": "Potato Croquettes",
+  "parent": "Potatoes"
+ },
+ {
+  "n": 20,
+  "title": "German Potato Salad",
+  "action": "create",
+  "dish": "German Potato Salad",
+  "parent": "Potato Salad",
+  "aliases": [
+   "Kartoffelsalat"
+  ],
+  "native": {
+   "q": "schwäbischer kartoffelsalat rezept",
+   "hl": "de",
+   "gl": "de"
+  }
+ },
+ {
+  "n": 21,
+  "title": "Jansson's Temptation",
+  "action": "create",
+  "dish": "Jansson's Temptation",
+  "parent": "Potatoes",
+  "aliases": [
+   "Janssons Frestelse"
+  ],
+  "native": {
+   "q": "janssons frestelse recept",
+   "hl": "sv",
+   "gl": "se"
+  }
+ },
+ {
+  "n": 22,
+  "title": "Boxty",
+  "action": "create",
+  "dish": "Boxty",
+  "parent": "Potatoes",
+  "aliases": [
+   "Irish Potato Pancakes"
+  ]
+ },
+ {
+  "n": 23,
+  "title": "Parmentier Potatoes",
+  "action": "create",
+  "dish": "Parmentier Potatoes",
+  "parent": "Potatoes",
+  "aliases": [
+   "Pommes Parmentier"
+  ],
+  "native": {
+   "q": "pommes parmentier recette",
+   "hl": "fr",
+   "gl": "fr"
+  }
+ },
+ {
+  "n": 24,
+  "title": "Aloo Gobi",
+  "action": "create",
+  "dish": "Aloo Gobi",
+  "parent": "Potatoes",
+  "native": {
+   "q": "आलू गोभी रेसिपी",
+   "hl": "hi",
+   "gl": "in"
+  }
+ },
+ {
+  "n": 25,
+  "title": "Bombay Potatoes",
+  "action": "create",
+  "dish": "Bombay Potatoes",
+  "parent": "Potatoes",
+  "aliases": [
+   "Bombay Aloo"
+  ]
+ },
+ {
+  "n": 26,
+  "title": "Aloo Paratha",
+  "action": "create",
+  "dish": "Aloo Paratha",
+  "parent": "Potatoes",
+  "native": {
+   "q": "आलू पराठा रेसिपी",
+   "hl": "hi",
+   "gl": "in"
+  }
+ },
+ {
+  "n": 27,
+  "title": "Poutine",
+  "action": "create",
+  "dish": "Poutine",
+  "parent": "Potatoes",
+  "native": {
+   "q": "poutine recette",
+   "hl": "fr",
+   "gl": "ca"
+  }
+ },
+ {
+  "n": 28,
+  "title": "Potato Knish",
+  "action": "create",
+  "dish": "Potato Knish",
+  "parent": "Potatoes",
+  "aliases": [
+   "Knish",
+   "Knishes"
+  ]
+ },
+ {
+  "n": 29,
+  "title": "Papas a la Huancaína",
+  "action": "create",
+  "dish": "Papas a la Huancaína",
+  "parent": "Potatoes",
+  "aliases": [
+   "Papa a la Huancaína"
+  ],
+  "native": {
+   "q": "papa a la huancaína receta",
+   "hl": "es",
+   "gl": "pe"
+  }
+ },
+ {
+  "n": 30,
+  "title": "Causa",
+  "action": "create",
+  "dish": "Causa",
+  "parent": "Potatoes",
+  "aliases": [
+   "Causa Limeña"
+  ],
+  "native": {
+   "q": "causa limeña receta",
+   "hl": "es",
+   "gl": "pe"
+  }
+ }
+]
