@@ -13345,6 +13345,11 @@ async def _handle_screenshot_refresh_job(job: dict) -> dict:
                     if _SELF_PERMALINK_RE.search(url):
                         counts["skipped"] += 1
                         continue
+                    # Video pages are never shot (_is_video_page): not queued,
+                    # so they spend none of the nightly limit.
+                    if _is_video_page(url):
+                        counts["skipped"] += 1
+                        continue
                     key = (url_norm or url).strip()
                     had_shot = bool((src.get("pageScreenshot") or "").strip())
 
@@ -14266,6 +14271,15 @@ def _stored_screenshot_url(url_norm: str) -> Optional[str]:
     return None
 
 
+def _is_video_page(url: str) -> bool:
+    """intake.capture_sources.is_video_page: no screenshot for a video page."""
+    try:
+        from intake.capture_sources import is_video_page
+        return is_video_page(url)
+    except Exception:
+        return False
+
+
 def _attach_page_screenshot(recipe, url: str, url_norm: str, timings=None,
                             *, force: bool = False, defer: bool = False) -> bool | None:
     """Capture the source page and stamp `_source.pageScreenshot`.
@@ -14296,6 +14310,8 @@ def _attach_page_screenshot(recipe, url: str, url_norm: str, timings=None,
     if not url.startswith(("http://", "https://")):
         return
     if _SELF_PERMALINK_RE.search(url):
+        return
+    if _is_video_page(url):
         return
     # `force` is the RECAPTURE path (the screenshot_refresh job): the blob key
     # is deterministic from url_normalized, so a re-shoot overwrites the same
@@ -17111,7 +17127,8 @@ def _save_recipe_core(payload: dict) -> dict:
     # exists but is not referenced is a silent loss of something already paid for.
     try:
         _src = recipe_dict.get("_source") or {}
-        if not (_src.get("pageScreenshot") or "").strip():
+        if not (_src.get("pageScreenshot") or "").strip() and not _is_video_page(
+                _src.get("originalUrl") or normalized_source_url or ""):
             _shot = _stored_screenshot_url(normalized_source_url)
             if _shot:
                 _src["pageScreenshot"] = _shot

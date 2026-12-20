@@ -6063,8 +6063,11 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         const img = document.getElementById('pageScreenshotImg');
         const link = document.getElementById('pageScreenshotLink');
         if (!block || !img || !link) return;
-        const shot = (r._source && r._source.pageScreenshot || '').trim();
         const src  = (r._source && r._source.originalUrl || '').trim();
+        // A video page's screenshot is the player around the same poster the
+        // image holds (isVideoPage): never shown, never polled for.
+        const shot = isVideoPage(src) ? '' : (r._source && r._source.pageScreenshot || '').trim();
+        if (isVideoPage(src)) { block.style.display = 'none'; img.src = ''; return; }
         if (shot) {
           img.src = shot;
           img.alt = 'Source page: ' + (r.name || '');
@@ -8881,6 +8884,18 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       'Names and amounts can be misheard, and a word marked (?) is one we weren\u2019t sure of. ' +
       'Please check it against the video before you save.';
 
+    // A page whose subject IS a video (YouTube; a Facebook / Instagram / TikTok
+    // reel or video). Mirrors save_recipe_api._is_video_page: the server never
+    // takes their screenshot (curator 12-20: "the screenshot, image and video are
+    // all the same thing"), so the form shows no Screenshot panel for them.
+    function isVideoPage(u) {
+      return /^https?:\/\/([\w-]+\.)*(youtube\.com|youtu\.be)\//i.test(u || '')
+        || /^https?:\/\/([\w-]+\.)*instagram\.com\/([\w.]+\/)?reels?\//i.test(u || '')
+        || /^https?:\/\/([\w-]+\.)*(facebook\.com|fb\.com)\/.*(\/reel\/|\/reels\/|\/videos?\/|\/watch|\/share\/[rv]\/)/i.test(u || '')
+        || /^https?:\/\/([\w-]+\.)*fb\.watch\//i.test(u || '')
+        || /^https?:\/\/([\w-]+\.)*tiktok\.com\/(@[\w.-]+\/)?video\//i.test(u || '');
+    }
+
     // === Heard words: play the clip, type what was said ===================
     // (curator 2026-12-20: "create a clip of the word in question and a play
     // symbol allowing the modification inline with the human heard correction")
@@ -9234,8 +9249,11 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         const img = document.getElementById('pageScreenshotImg');
         const link = document.getElementById('pageScreenshotLink');
         if (!block || !img || !link) return;
-        const shot = (r._source && r._source.pageScreenshot || '').trim();
         const src  = (r._source && r._source.originalUrl || '').trim();
+        // A video page's screenshot is the player around the same poster the
+        // image holds (isVideoPage): never shown, never polled for.
+        const shot = isVideoPage(src) ? '' : (r._source && r._source.pageScreenshot || '').trim();
+        if (isVideoPage(src)) { block.style.display = 'none'; img.src = ''; return; }
         if (shot) {
           img.src = shot;
           img.alt = 'Source page: ' + (r.name || '');

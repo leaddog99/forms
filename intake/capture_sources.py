@@ -336,6 +336,29 @@ def build_capture_markdown(*, url: str, title: str, text: str,
     return md.strip() + "\n"
 
 
+# Structures whose source IS a video.
+VIDEO_STRUCTURES = ("reel", "video", "short")
+_TIKTOK_VIDEO = re.compile(r"^https?://([\w-]+\.)*tiktok\.com/(@[\w.-]+/)?video/", re.I)
+
+
+def is_video_page(url: str) -> bool:
+    """A page whose subject IS a video: YouTube, or a Facebook / Instagram /
+    TikTok reel or video. Its screenshot is a picture of the player around the
+    same poster the recipe's image already holds (Tucci's reel: Instagram's
+    "Sorry, we're having trouble playing this video"), so it is never taken,
+    refreshed or shown (curator 2026-12-20: "on reels and maybe youtube.. the
+    screenshot, image and video are all the same thing"). At scale a Chromium
+    capture is 6-48 s an import plus a re-shoot every 30 days. TikTok is not a
+    typed capture source yet; every /video/ address counts. The form mirrors
+    this in isVideoPage()."""
+    if _TIKTOK_VIDEO.match(url or ""):
+        return True
+    s = classify_capture_url(url or "")
+    if not s:
+        return False
+    return s.kind == "youtube" or s.structure_for(url) in VIDEO_STRUCTURES
+
+
 def capture_prompt_note(url: str) -> str:
     """The kind's model note for `url`, or '' for an ordinary page. Read by
     markdown_to_recipe beside the publisher's own `extract_notes`, so a Facebook

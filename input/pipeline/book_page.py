@@ -37,6 +37,7 @@ from urllib.parse import urlparse
 
 from input.pipeline import chefs as chefs_lib
 from input.pipeline.book_media import local_url
+from intake.capture_sources import is_video_page
 
 # Tiers that read the whole book. `users.subscription_tier` holds 'Free' |
 # 'Premium' | 'Admin' | NULL today (see _AUTO_ENRICH_TIERS in save_recipe_api.py
@@ -286,7 +287,10 @@ def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: boo
             "site_icon": dom.get("logo_url") or "",
             "source_url": source_url,
             "rating": _rating(d),
-            "page_image": local_url(src.get("pageScreenshot") or ""),
+            # A video page's screenshot is its player (capture_sources.
+            # is_video_page): not shown; the recipe's photo stands in.
+            "page_image": ("" if is_video_page(source_url)
+                           else local_url(src.get("pageScreenshot") or "")),
             # OUR stored copy of the recipe's own photo (og-thumbs in our store), for
             # the panes list (curator 12-03: the dish, not their page, in the list).
             "photo": local_url(src.get("previewImage") or ""),
