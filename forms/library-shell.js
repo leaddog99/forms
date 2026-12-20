@@ -2355,9 +2355,157 @@
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // FIELD KIT (curator 2026-12-20; canvas "Field controls and dish sidebar",
+  // memory/feedback_field_sizes). ONE dressing for every text box and text area:
+  // the agreed size and type, and the icons inside the right edge in a fixed
+  // order - launch · copy · clear - hidden while the field is empty.
+  //   Mouse:  44 px field, 16 px text, 20 px icons in 36 px buttons.
+  //   Finger: 48 px field, 16 px text, 24 px icons in 44 px buttons
+  //           (pointer: coarse = phone or tablet, whatever the width).
+  // Launch is decided per field: data-launch="url|search|mail|<name>" wins; else
+  // type=url (or a value that is a web link) opens it, type=email writes a mail,
+  // type=search runs the search. A <name> calls LibraryShell.fieldLaunchers[name]
+  // (value, input) - e.g. "dish" opens that dish. Copy: every field with text
+  // except search boxes and numbers. Clear: every editable field; it deletes
+  // through the browser's editing so Ctrl+Z brings the text back, and it fires
+  // input/change like typing (so a form's Save lights up).
+  // data-kit="off" on a field leaves it alone. Icons act on the LIVE value.
+  // ---------------------------------------------------------------------------
+  const fieldLaunchers = {};
+  const _FK_SVG = {
+    url:    '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+    mail:   '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/>',
+    record: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    copy:   '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 0 1 1-1h10"/>',
+    clear:  '<path d="M6 6l12 12M18 6L6 18"/>',
+  };
+  let _fkWired = false;
+  function _fkEnsure() {
+    if (_fkWired) return;
+    _fkWired = true;
+    const st = document.createElement('style');
+    st.id = 'ls-fk-css';
+    st.textContent =
+      '.ls-fk{position:relative;display:block;min-width:0}' +
+      '.ls-fk>input,.ls-fk>textarea{box-sizing:border-box;width:100%;font-family:var(--font-body,Georgia,serif);font-size:16px;' +
+        'color:var(--ink,#2a211b);background:#fff;border:1px solid var(--line,#e2d6c8);border-radius:10px;' +
+        'padding-left:14px;padding-right:calc(var(--fk-n,0) * 36px + 10px)}' +
+      '.ls-fk>input{height:44px;padding-top:0;padding-bottom:0}' +
+      '.ls-fk>textarea{min-height:44px;padding-top:10px;padding-bottom:10px;line-height:1.45}' +
+      '.ls-fk>input:focus,.ls-fk>textarea:focus{outline:0;border-color:var(--accent,#9b4a22);box-shadow:0 0 0 3px var(--accent-soft,#ead3c6)}' +
+      '.ls-fk-ic{position:absolute;right:4px;top:4px;display:flex}' +
+      '.ls-fk-b{width:36px;height:36px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--muted,#74695f);' +
+        'display:inline-flex;align-items:center;justify-content:center;cursor:pointer}' +
+      '.ls-fk-b svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}' +
+      '.ls-fk-b:hover,.ls-fk-b:focus-visible{background:var(--accent-soft,#ead3c6);color:var(--accent-dark,#7a3a1a);outline:0}' +
+      '.ls-fk-b.clear:hover,.ls-fk-b.clear:focus-visible{background:var(--danger-soft,#fdf2f2);color:var(--danger,#c0392b)}' +
+      '.ls-fk-b.launch.search{color:var(--accent,#9b4a22)}' +
+      // hidden while empty: everything but a search box's own search button
+      '.ls-fk:not(.has-v) .ls-fk-b:not(.search){display:none}' +
+      '.ls-fk:not(.has-v)>input,.ls-fk:not(.has-v)>textarea{padding-right:calc(var(--fk-e,0) * 36px + 10px)}' +
+      '@media (pointer:coarse){' +
+        '.ls-fk>input{height:48px}.ls-fk>textarea{min-height:48px;padding-top:12px;padding-bottom:12px}' +
+        '.ls-fk>input,.ls-fk>textarea{padding-right:calc(var(--fk-n,0) * 44px + 8px)}' +
+        '.ls-fk:not(.has-v)>input,.ls-fk:not(.has-v)>textarea{padding-right:calc(var(--fk-e,0) * 44px + 8px)}' +
+        '.ls-fk-ic{right:2px;top:2px}.ls-fk-b{width:44px;height:44px}.ls-fk-b svg{width:24px;height:24px}}';
+    document.head.appendChild(st);
+    // one delegated handler for every kit on the page
+    document.addEventListener('click', function (e) {
+      const b = e.target.closest && e.target.closest('.ls-fk-b');
+      if (!b) return;
+      const wrap = b.closest('.ls-fk'), el = wrap && wrap.firstElementChild;
+      if (!el) return;
+      e.preventDefault();
+      const v = (el.value || '').trim();
+      if (b.classList.contains('clear')) {
+        el.focus();
+        el.select();
+        // execCommand keeps the edit on the undo stack (Ctrl+Z) and fires input
+        if (!document.execCommand('delete')) { el.value = ''; el.dispatchEvent(new Event('input', { bubbles: true })); }
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        _fkSync(wrap);
+        return;
+      }
+      if (b.classList.contains('copy')) {
+        if (!v) return;
+        (navigator.clipboard ? navigator.clipboard.writeText(el.value) : Promise.reject())
+          .then(function () { flash('Copied'); }, function () { el.select(); document.execCommand('copy'); flash('Copied'); });
+        return;
+      }
+      const kind = b.dataset.kind;
+      if (kind === 'search') {
+        el.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        el.dispatchEvent(new Event('search', { bubbles: true }));
+        el.focus();
+        return;
+      }
+      if (!v) return;
+      if (kind === 'url') window.open(/^https?:\/\//i.test(v) ? v : 'https://' + v, '_blank', 'noopener');
+      else if (kind === 'mail') window.location.href = 'mailto:' + encodeURIComponent(v);
+      else if (fieldLaunchers[kind]) fieldLaunchers[kind](v, el);
+    });
+    document.addEventListener('input', function (e) {
+      const w = e.target && e.target.parentElement;
+      if (w && w.classList && w.classList.contains('ls-fk')) _fkSync(w);
+    }, true);
+    // a value set by script fires no event: re-check now and then (cheap)
+    setInterval(function () { document.querySelectorAll('.ls-fk').forEach(_fkSync); }, 800);
+  }
+  function _fkSync(wrap) {
+    const el = wrap.firstElementChild;
+    wrap.classList.toggle('has-v', !!(el && el.value && el.value.trim()));
+  }
+  function _fkKind(el) {
+    const d = el.dataset.launch;
+    if (d) return d === 'none' ? '' : d;
+    const t = (el.getAttribute('type') || '').toLowerCase();
+    if (t === 'search') return 'search';
+    if (t === 'email') return 'mail';
+    if (t === 'url' || /^https?:\/\//i.test((el.value || '').trim())) return 'url';
+    return '';
+  }
+  function dressField(el) {
+    if (!el || el.dataset.kit === 'off' || el.closest('.ls-fk,.ls-url-wrap')) return null;
+    const tag = el.tagName, t = (el.getAttribute('type') || 'text').toLowerCase();
+    if (tag !== 'TEXTAREA' && !(tag === 'INPUT' && ['text', 'url', 'search', 'email', 'tel', 'number'].includes(t))) return null;
+    _fkEnsure();
+    const kind = _fkKind(el), editable = !el.readOnly && !el.disabled;
+    const icons = [];
+    const btn = function (cls, svg, label, k) {
+      return '<button type="button" class="ls-fk-b ' + cls + '"' + (k ? ' data-kind="' + k + '"' : '') +
+        ' title="' + label + '" aria-label="' + label + '"><svg viewBox="0 0 24 24" aria-hidden="true">' + _FK_SVG[svg] + '</svg></button>';
+    };
+    if (kind) {
+      const lab = kind === 'url' ? 'Open in a new tab' : kind === 'search' ? 'Search' : kind === 'mail' ? 'Write an email' : 'Open';
+      icons.push(btn('launch ' + (kind === 'search' ? 'search' : ''), _FK_SVG[kind] ? kind : 'record', lab, kind));
+    }
+    if (kind !== 'search' && t !== 'number') icons.push(btn('copy', 'copy', 'Copy', ''));
+    if (editable) icons.push(btn('clear', 'clear', 'Clear', ''));
+    const wrap = document.createElement('span');
+    wrap.className = 'ls-fk';
+    wrap.style.setProperty('--fk-n', String(icons.length));
+    wrap.style.setProperty('--fk-e', kind === 'search' ? '1' : '0');
+    // a field that was a flex item keeps its sizing on the wrapper
+    const cs = window.getComputedStyle(el);
+    if (cs.flexGrow !== '0' || cs.flexBasis !== 'auto') wrap.style.flex = cs.flex;
+    el.parentNode.insertBefore(wrap, el);
+    wrap.appendChild(el);
+    if (icons.length) wrap.insertAdjacentHTML('beforeend', '<span class="ls-fk-ic">' + icons.join('') + '</span>');
+    _fkSync(wrap);
+    return wrap;
+  }
+  function dressFields(root) {
+    (root || document).querySelectorAll('input,textarea').forEach(dressField);
+  }
+
   window.LibraryShell = {
     init,
     initNav,
+    dressField,
+    dressFields,
+    fieldLaunchers,
     urlControl,
     urlField,
     attachUrlControls,

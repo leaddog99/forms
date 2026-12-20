@@ -115,8 +115,32 @@
     /* Needs-attention box + the list's group headings */
     .d-attn-head{ display:flex; align-items:center; gap:8px; }
     .d-attn-head .ed-attn-title{ flex:1 1 auto; margin:0; white-space:nowrap; letter-spacing:.05em; }
-    #attn.clickable{ cursor:pointer; }
-    #attn .ed-attn-copy{ margin-top:6px; }
+    /* sidebar top, option A (2026-12-20) */
+    .dsb-head{ display:flex; flex-direction:column; gap:12px; padding:0 0 12px; margin-bottom:6px; border-bottom:1px solid var(--line); flex:0 0 auto; }
+    .dsb-title{ display:flex; align-items:center; gap:8px; position:relative; }
+    .dsb-title h2{ margin:0; font-size:19px; font-weight:normal; color:var(--ink); }
+    .dsb-total{ font-size:13px; color:var(--muted); }
+    .dsb-sp{ flex:1 1 auto; }
+    .dsb-ib{ width:40px; height:40px; padding:0; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--muted); display:inline-flex; align-items:center; justify-content:center; cursor:pointer; }
+    .dsb-ib:hover,.dsb-ib[aria-expanded="true"]{ background:var(--accent-soft); color:var(--accent-dark); }
+    .dsb-ib svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+    .dsb-menu{ position:absolute; top:48px; right:0; z-index:20; width:260px; background:#fff; border:1px solid var(--line); border-radius:12px; box-shadow:0 10px 28px rgba(60,40,20,.16); padding:6px; }
+    .dsb-mi{ display:block; width:100%; text-align:left; border:0; background:transparent; border-radius:8px; padding:11px 12px; font:inherit; font-size:15px; color:var(--ink); cursor:pointer; }
+    .dsb-mi:hover,.dsb-mi:focus-visible{ background:var(--accent-soft); outline:0; }
+    .dsb-mi:disabled{ color:var(--muted); cursor:default; }
+    .dsb-mnote{ margin:0; padding:0 12px 10px; font-size:12px; line-height:1.45; color:var(--muted); }
+    .dsb-sr{ position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); }
+    .dsb-chips{ display:flex; flex-wrap:wrap; gap:6px; }
+    .dsb-chip{ display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px; border:1px solid var(--line); border-radius:999px; background:var(--card); color:var(--ink); font:inherit; font-size:13px; cursor:pointer; }
+    .dsb-chip:hover{ border-color:var(--accent); }
+    .dsb-chip .n{ color:var(--muted); }
+    .dsb-chip.on{ background:var(--accent); border-color:var(--accent); color:#fff; }
+    .dsb-chip.on .n{ color:#fff; }
+    .dsb-chip.on .ed-item-flag{ box-shadow:0 0 0 1.5px #fff; }
+    .dsb-chip .ed-item-flag{ width:8px; height:8px; }
+    .dsb-sortrow{ display:flex; align-items:center; gap:6px; font-size:13px; color:var(--muted); }
+    .dsb-sortrow select{ font:inherit; font-size:13px; color:var(--ink); background:transparent; border:0; border-bottom:1px dashed #b9a999; border-radius:0; padding:2px 0; cursor:pointer; width:auto; }
+    @media (pointer:coarse){ .dsb-ib{ width:44px; height:44px; } .dsb-chip{ height:40px; padding:0 14px; } }
     .d-group{ list-style:none; margin:14px 4px 4px; font-size:.7rem; font-weight:600; letter-spacing:.08em;
       text-transform:uppercase; color:var(--muted); }
     .d-group:first-child{ margin-top:2px; }
@@ -161,48 +185,40 @@
 
   <div class="ed-app">
     <aside class="ed-sidebar">
-      <div class="ed-sidebar-head">
-        <input type="search" id="search" placeholder="Search dishes…" autofocus>
-        <span class="ed-count" id="count"></span>
-        <div class="ed-head-actions">
-          <button class="ed-icon-btn" id="addToggle" title="New dish" aria-label="New dish">
-            <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-          </button>
+      <!-- SIDEBAR TOP, option A of the "Field controls and dish sidebar" canvas
+           (curator 2026-12-20: "go with the search and status chips sidebar").
+           Title + total, New and More; the search box (shell field kit); one row of
+           status chips that both filter and explain the list dots (they replace the
+           needs-attention box and the colour key); a quiet sort. Run dish check is a
+           catalogue-wide action, so it lives in More. -->
+      <div class="dsb-head">
+        <div class="dsb-title">
+          <h2>Dishes</h2><span class="dsb-total" id="count"></span>
+          <span class="dsb-sp"></span>
+          <button type="button" class="dsb-ib" id="addToggle" title="New dish" aria-label="New dish">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+          <button type="button" class="dsb-ib" id="moreBtn" title="More" aria-label="More" aria-haspopup="true" aria-expanded="false" aria-controls="moreMenu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+          <div class="dsb-menu" id="moreMenu" hidden>
+            <button type="button" class="dsb-mi" id="dishCheckBtn">Run dish check</button>
+            <p class="dsb-mnote">Re-scores every recipe against the dishes, moves the ones whose best dish changed, and emails the holes report. Free, about two minutes.</p>
+          </div>
         </div>
-      </div>
-
-      <!-- NEEDS ATTENTION (curator 12-18: "nothing lists what they are"). Clicking
-           the box, or its button, shows only those dishes; again shows all. -->
-      <div class="ed-attn" id="attn">
-        <div class="d-attn-head"><div class="ed-attn-title" id="attnTitle"></div>
-          <button type="button" class="d-fbtn sm" id="attnBtn" aria-pressed="false" hidden>Show them</button></div>
-        <div class="ed-attn-copy" id="attnCopy"></div></div>
-
-      <div class="ed-controls" id="controls">
-        <select id="sort" aria-label="Sort dishes">
-          <option value="attention">Sort: needs attention</option>
-          <option value="progress">Sort: incomplete first</option>
-          <option value="name">Sort: name (A–Z)</option>
-          <option value="recipes">Sort: recipes kept (most)</option>
-          <option value="updated">Sort: last refreshed</option>
-        </select>
-      </div>
-
-      <!-- ON-DEMAND DISH CHECK (curator 2026-11-24): the nightly rematch + holes
-           report, now, with their emails. A catalogue-wide action, so it sits with
-           the list controls, not on one dish's record. -->
-      <div class="d-check" id="dishCheck">
-        <div class="d-check-row">
-          <button type="button" class="ed-btn" id="dishCheckBtn">Run dish check</button>
-          <button type="button" class="info-dot" data-info-title="Run dish check" data-info="Runs the two nightly dish jobs now, as one job:<br><br><b>1. Rematch</b> — re-scores every recipe against the dish catalogue and moves the ones whose best dish has changed.<br><b>2. Holes report</b> — lists the recipes no dish fits and the missing dishes they name.<br><br>Each sends its email when it finishes. Free: no search or model calls. About two minutes. The rematch that runs by itself after you create a dish does not email; this one and the nightly run do.">i</button>
+        <label for="search" class="dsb-sr">Search dishes</label>
+        <input type="search" id="search" placeholder="Search dishes, aliases, chapters…" autocomplete="off" autofocus>
+        <div class="dsb-chips" id="chips" role="group" aria-label="Show"></div>
+        <div class="dsb-sortrow">
+          <span id="showing"></span><span class="dsb-sp"></span>
+          <label for="sort">Sort</label>
+          <select id="sort">
+            <option value="attention">needs attention</option>
+            <option value="progress">incomplete first</option>
+            <option value="name">name (A–Z)</option>
+            <option value="recipes">recipes kept</option>
+            <option value="updated">last refreshed</option>
+          </select>
         </div>
-        <div class="d-check-status" id="dishCheckStatus" hidden></div>
-      </div>
-
-      <div class="ed-legend">
-        <span><i class="d ok"></i>fresh</span>
-        <span><i class="d warn"></i>due / error</span>
-        <span><i class="d none"></i>never run</span>
+        <div class="d-check-status" id="dishCheckStatus" role="status" hidden></div>
       </div>
 
       <ul class="ed-list" id="list"><li class="ed-empty">Loading…</li></ul>
@@ -211,7 +227,7 @@
     <main class="ed-content"><div class="ed-page" id="page"></div></main>
   </div>
 
-  <script src="/forms/library-shell.js?v=20261219d"></script>
+  <script src="/forms/library-shell.js?v=20261220a"></script>
   <script src="/forms/query-rows.js?v=20261218b"></script>
   <script>
     const $ = (s) => document.querySelector(s);
@@ -275,7 +291,17 @@
     let selected = null;        // dish name | '__new__'
     let term = '';
     let sortKey = 'attention';
-    let attnOnly = false;   // the needs-attention box's filter
+    // The status chip that filters the list (2026-12-20, replaces the needs-attention
+    // box's on/off filter): all | attn | never | due | fresh.
+    let show = 'all';
+    const SHOW = [
+      { id: 'all',   label: 'All',             test: () => true },
+      { id: 'attn',  label: 'Needs attention', test: (d) => needsAttention(d), dot: 'warn' },
+      { id: 'never', label: 'Never run',       test: (d) => neverRun(d),       dot: 'none' },
+      { id: 'due',   label: 'Due or failed',   test: (d) => !neverRun(d) && (isError(d) || !!d.is_due), dot: 'warn' },
+      { id: 'fresh', label: 'Fresh',           test: (d) => !needsAttention(d), dot: 'ok' },
+    ];
+    const showTest = () => (SHOW.find(x => x.id === show) || SHOW[0]).test;
     let _limits = { serpapi: 200, final: 200, ttl: 180, ttlMax: 365,     // dish caps + TTL default/max from System → Limits
                     // The NEW-DISH PROFILE (System → Limits: dish_default_*). These are
                     // only the seed until /system-config answers.
@@ -486,7 +512,8 @@
 
     function sortedDishes(){
       const t = term.toLowerCase();
-      const rows = Object.values(dishes).filter(d => (!attnOnly || needsAttention(d)) && (!t || d.name.toLowerCase().includes(t) || (d.display_name || '').toLowerCase().includes(t) || (d.chapter || '').toLowerCase().includes(t)));
+      const pass = showTest();
+      const rows = Object.values(dishes).filter(d => pass(d) && (!t || d.name.toLowerCase().includes(t) || (d.display_name || '').toLowerCase().includes(t) || (d.chapter || '').toLowerCase().includes(t)));
       const sorters = {
         attention: (a, b) => (needsAttention(b) - needsAttention(a)) || a.name.localeCompare(b.name),
         name:    (a, b) => a.name.localeCompare(b.name),
@@ -505,30 +532,23 @@
     function renderList(){
       famInvalidate();
       const rows = sortedDishes();
-      $('#count').textContent = `(${rows.length})`;
-      const attnList = Object.values(dishes).filter(needsAttention);
-      const attn = attnList.length;
-      if (!attn) attnOnly = false;
-      const panel = $('#attn'), title = $('#attnTitle'), copy = $('#attnCopy'), abtn = $('#attnBtn');
-      if (attn){
-        panel.classList.remove('none'); panel.classList.add('clickable');
-        title.textContent = `${attn} need${attn === 1 ? 's' : ''} attention`;
-        const by = {};
-        for (const d of attnList){ const w = attnWhy(d); by[w] = (by[w] || 0) + 1; }
-        copy.textContent = ['last run failed', 'due for refresh', 'never run'].filter(w => by[w]).map(w => `${by[w]} ${w}`).join(' · ');
-        abtn.hidden = false;
-        abtn.textContent = attnOnly ? 'Show all' : 'Show them';
-        abtn.setAttribute('aria-pressed', String(attnOnly));
-        abtn.title = attnOnly ? 'Show every dish again' : 'List only the dishes that need attention';
-      } else {
-        panel.classList.add('none'); panel.classList.remove('clickable'); abtn.hidden = true;
-        title.textContent = 'All dishes fresh'; copy.textContent = 'Every dish has refreshed cleanly and is within TTL.';
-      }
+      const all = Object.values(dishes);
+      $('#count').textContent = all.length.toLocaleString();
+      const attn = all.filter(needsAttention).length;
+      // chips: label, live count, and the same dot the list rows carry
+      $('#chips').innerHTML = SHOW.map(c => {
+        const n = all.filter(c.test).length;
+        if (c.id !== 'all' && c.id !== show && !n) return '';      // an empty state hides itself
+        return `<button type="button" class="dsb-chip${c.id === show ? ' on' : ''}" data-show="${c.id}" aria-pressed="${c.id === show}">`
+          + (c.dot ? `<i class="ed-item-flag ${c.dot}"></i>` : '') + `${c.label}<span class="n">${n.toLocaleString()}</span></button>`;
+      }).join('');
+      const cur = SHOW.find(x => x.id === show) || SHOW[0];
+      $('#showing').textContent = (show === 'all' ? 'All dishes' : cur.label) + (term ? ` matching “${term}”` : '') + ` · ${rows.length.toLocaleString()}`;
 
       const ul = $('#list'); ul.innerHTML = '';
       if (!rows.length){ ul.innerHTML = '<li class="ed-empty">No matches</li>'; return; }
       // In the needs-attention order, say where that group ends.
-      const grouped = sortKey === 'attention' && !attnOnly && attn > 0;
+      const grouped = sortKey === 'attention' && show === 'all' && attn > 0;
       const shownAttn = grouped ? rows.filter(needsAttention).length : 0;
       let lastGroup = null;
       for (const d of rows){
@@ -2517,12 +2537,24 @@
     window.addEventListener('beforeunload', (e) => { if (isDirty()){ e.preventDefault(); e.returnValue = ''; } });
     $('#search').addEventListener('input', (e) => { term = e.target.value; renderList(); });
     $('#sort').addEventListener('change', (e) => { sortKey = e.target.value; renderList(); });
-    // The needs-attention box: the whole box (and its button) toggles the filter.
-    $('#attn').addEventListener('click', () => {
-      if ($('#attn').classList.contains('none')) return;
-      attnOnly = !attnOnly; renderList();
-      $('#list').scrollTop = 0;
+    // Status chips filter the list; pressing the one that is on goes back to All.
+    $('#chips').addEventListener('click', (e) => {
+      const c = e.target.closest('[data-show]'); if (!c) return;
+      show = (c.dataset.show === show && show !== 'all') ? 'all' : c.dataset.show;
+      renderList(); $('#list').scrollTop = 0;
     });
+    // More: the catalogue-wide actions (Run dish check).
+    (function(){
+      const btn = $('#moreBtn'), menu = $('#moreMenu');
+      const close = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+      btn.addEventListener('click', (e) => { e.stopPropagation(); menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', String(!menu.hidden)); });
+      document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target)) close(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !menu.hidden){ close(); btn.focus(); } });
+      $('#dishCheckBtn').addEventListener('click', close);
+    })();
+    // The search box wears the shell's field kit (search + clear icons).
+    LibraryShell.dressField($('#search'));
+    $('#search').addEventListener('search', () => { term = $('#search').value; renderList(); });
 
     // Pull the dish caps (System → Limits) so the number inputs show a max
     // hint. The server is the real guard; this just stops the spinner early.
