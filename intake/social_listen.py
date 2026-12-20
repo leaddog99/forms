@@ -65,6 +65,9 @@ _MARK = " (?)"
 class Heard:
     text: str                       # the transcript, unsure words marked "(?)"
     unsure: list[str] = field(default_factory=list)
+    # word (lower case) -> URL of a ~3 s mp3 of the cook saying it, for each
+    # word still marked: the form's play button and correction box.
+    clips: dict[str, str] = field(default_factory=dict)
 
     @property
     def words(self) -> int:
@@ -98,10 +101,11 @@ def instagram_video_url(url: str, *, get=None) -> Optional[str]:
     return found.replace("\\/", "/").replace("\\", "")
 
 
-def mark_candidates(words) -> str:
+def mark_candidates(words) -> tuple[str, list[tuple[str, int, int]]]:
     """The transcript from voicekit Words, every low-scoring content word
-    followed by " (?)". This marked text is what is stored."""
-    out = []
+    followed by " (?)". This marked text is what is stored. Also -> each marked
+    word with its timing (start_ms, end_ms), used once to cut its clip."""
+    out, marked = [], []
     for w in words:
         t = w.text
         core = re.sub(r"^\W+|\W+$", "", t)
@@ -109,8 +113,41 @@ def mark_candidates(words) -> str:
                 and not core.isdigit() and w.probability < UNSURE_BELOW):
             i = t.rfind(core) + len(core)
             t = f"{t[:i]}{_MARK}{t[i:]}"
+            marked.append((core, int(w.start_ms), int(w.end_ms)))
         out.append(t)
-    return " ".join(out).strip()
+    return " ".join(out).strip(), marked
+
+
+# THE CLIP OF EACH UNSURE WORD (curator 12-20: "create a clip of the word in
+# question and a play symbol allowing the modification inline"). Cut while the
+# video is still on disk - the only time we have its audio - from a second
+# before the word to a second after, so the person hears it in its phrase. One
+# clip per distinct word (its first saying), ~12 KB each, only for marked words:
+# never the whole audio. Kept in the image store under audio/.
+CLIP_PAD_MS = 1000
+
+
+def _cut_clips(path: str, code: str, marked: list[tuple[str, int, int]],
+               log: Callable[[str], None]) -> dict[str, str]:
+    clips: dict[str, str] = {}
+    try:
+        import uuid
+        from voicekit import audio
+        from input.pipeline.image_store import get_image_store
+        store = get_image_store()
+        for word, start, end in marked:
+            key = word.lower()
+            if key in clips:
+                continue
+            mp3 = audio.cut(path, start - CLIP_PAD_MS, end + CLIP_PAD_MS)
+            if not mp3:
+                continue
+            safe = re.sub(r"[^a-z0-9]+", "-", key).strip("-") or "word"
+            clips[key] = store.put(f"audio/listen/{code}/{safe}-{uuid.uuid4().hex[:8]}.mp3", mp3,
+                                   content_type="audio/mpeg")
+    except Exception as e:  # noqa: BLE001 - the clips are a courtesy over the text
+        log(f"[LISTEN] clips skipped: {type(e).__name__}: {e}")
+    return clips
 
 
 def confirm(text: str, known: frozenset, fold=str.lower) -> tuple[str, list[str], list[str]]:
@@ -138,19 +175,28 @@ def _store_key(url: str) -> Optional[str]:
     return f"instagram:{code}" if code else None
 
 
-def _stored(key: str) -> Optional[str]:
+def _stored(key: str) -> Optional[dict]:
+    """-> {"text": marked transcript, "clips": {word: url}} or None. A plain-text
+    entry (before clips, 2026-12-20) reads as text with no clips."""
     try:
         import gzip
         from intake.youtube_source import _caption_db
         with _caption_db() as conn:
             row = conn.execute("SELECT text_gz FROM video_transcripts WHERE video_id = ?",
                                (key,)).fetchone()
-        return gzip.decompress(bytes(row[0])).decode("utf-8") if row else None
+        if not row:
+            return None
+        raw = gzip.decompress(bytes(row[0])).decode("utf-8")
+        if raw.startswith("{"):
+            doc = json.loads(raw)
+            return {"text": doc.get("text") or "", "clips": doc.get("clips") or {}}
+        return {"text": raw, "clips": {}}
     except Exception:  # noqa: BLE001 - the store is a convenience
         return None
 
 
-def _store(key: str, text: str, model: str) -> None:
+def _store(key: str, doc: dict, model: str) -> None:
+    text = doc.get("text") or ""
     try:
         import gzip
         from datetime import datetime, timezone
@@ -164,14 +210,15 @@ def _store(key: str, text: str, model: str) -> None:
                 "is_generated = excluded.is_generated, words = excluded.words, "
                 "text_gz = excluded.text_gz, source = excluded.source, "
                 "fetched_at = excluded.fetched_at"),
-                (key, "en", 1, len(text.split()), gzip.compress(text.encode("utf-8")),
+                (key, "en", 1, len(text.split()), gzip.compress(json.dumps(doc).encode("utf-8")),
                  f"listen:{model}", datetime.now(timezone.utc).isoformat()))
     except Exception:  # noqa: BLE001
         pass
 
 
-def _hear(url: str, log: Callable[[str], None]) -> Optional[str]:
-    """Fetch the video, listen, delete. -> the marked transcript, or None."""
+def _hear(url: str, log: Callable[[str], None]) -> Optional[dict]:
+    """Fetch the video, listen, cut the unsure words' clips, delete.
+    -> {"text": marked transcript, "clips": {word: url}}, or None."""
     try:
         video = instagram_video_url(url)
     except Exception as e:  # noqa: BLE001 - listening is a courtesy over the caption
@@ -203,12 +250,15 @@ def _hear(url: str, log: Callable[[str], None]) -> Optional[str]:
         if not t.text:
             log(f"[LISTEN] nothing said ({t.reason}) in {dur:.0f} s of {url[:80]}")
             return None
-        log(f"[LISTEN] heard {len(t.words)} words from {dur:.0f} s of {url[:80]} ({stt.LONG_MODEL})")
-        text = mark_candidates(t.words) or t.text
+        text, marked = mark_candidates(t.words)
+        clips = _cut_clips(path, instagram_code(url) or "post", marked, log)
+        log(f"[LISTEN] heard {len(t.words)} words from {dur:.0f} s of {url[:80]} "
+            f"({stt.LONG_MODEL}); {len(clips)} clip(s)")
+        doc = {"text": text or t.text, "clips": clips}
         key = _store_key(url)
         if key:
-            _store(key, text, stt.LONG_MODEL)
-        return text
+            _store(key, doc, stt.LONG_MODEL)
+        return doc
     except Exception as e:  # noqa: BLE001
         log(f"[LISTEN] failed on {url[:80]}: {type(e).__name__}: {e}")
         return None
@@ -221,26 +271,30 @@ def _hear(url: str, log: Callable[[str], None]) -> Optional[str]:
 
 
 def listen(url: str, *, caption: str = "", log: Callable[[str], None] = print) -> Optional[Heard]:
-    """What the cook said in the post's video, unsure words marked "(?)"; None
-    when there is no video or anything fails (the caller keeps the caption). A
-    post heard before comes from the store. `caption` helps name the dish whose
-    recipes confirm unsure words (intake/spoken_vocab.py)."""
+    """What the cook said in the post's video, unsure words marked "(?)" with a
+    clip of each; None when there is no video or anything fails (the caller
+    keeps the caption). A post heard before comes from the store. `caption`
+    helps name the dish whose recipes confirm unsure words
+    (intake/spoken_vocab.py)."""
     t0 = time.time()
     key = _store_key(url)
-    marked = _stored(key) if key else None
-    stored = marked is not None
-    if marked is None:
-        marked = _hear(url, log)
-    if not marked:
+    doc = _stored(key) if key else None
+    stored = doc is not None
+    if doc is None:
+        doc = _hear(url, log)
+    if not doc or not doc.get("text"):
         return None
+    marked, all_clips = doc["text"], doc.get("clips") or {}
     from intake import spoken_vocab
     plain = marked.replace(_MARK, "")
     dish, known = spoken_vocab.known_words_for(caption, plain, log=log)
     text, unsure, confirmed = confirm(marked, known, spoken_vocab.fold)
+    clips = {w.lower(): all_clips[w.lower()] for w in unsure if w.lower() in all_clips}
     log(f"[LISTEN] {url[:80]}: {len(text.split())} words in {time.time() - t0:.1f} s"
         f"{' (stored)' if stored else ''}; dish: {dish or 'none named'} ({len(known)} words); "
-        f"confirmed: {', '.join(confirmed) or 'none'}; unsure: {', '.join(unsure) or 'none'}")
-    return Heard(text=text, unsure=unsure)
+        f"confirmed: {', '.join(confirmed) or 'none'}; unsure: {', '.join(unsure) or 'none'}; "
+        f"clips: {len(clips)}")
+    return Heard(text=text, unsure=unsure, clips=clips)
 
 
 def transcript_section(heard: Heard) -> str:

@@ -1053,6 +1053,41 @@
       color: #c0392b;
     }
 
+    /* Heard words (2026-12-20): a word the listener was unsure of is marked
+       "(?)" in a recipe built from a video; its row gets a play button and a
+       small box to type what the cook really said. Sizes: field standard
+       (mouse 36 px hit / 20 px icon / 44 px field; finger 44 / 24 / 48). */
+    .heard-btn {
+      flex: none; width: 36px; height: 36px; border-radius: 50%;
+      border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent);
+      font-size: 20px; line-height: 1; cursor: pointer; display: inline-flex;
+      align-items: center; justify-content: center; padding: 0 0 0 3px; align-self: center;
+    }
+    .heard-btn:hover { background: var(--accent); color: #fff; }
+    #heardPop {
+      position: absolute; z-index: 60; background: #fffdf8; border: 1px solid var(--accent);
+      border-radius: 10px; box-shadow: 0 8px 24px rgba(0,0,0,.14); padding: 14px;
+      display: none; gap: 10px; align-items: center; flex-wrap: wrap; max-width: 520px;
+    }
+    #heardPop.open { display: flex; }
+    #heardPop .hp-label { width: 100%; font-size: 13px; font-weight: 600; color: var(--muted); }
+    #heardPop input {
+      height: 44px; font-size: 16px; border-radius: 10px; padding: 0 14px;
+      border: 1px solid #d9cfc2; flex: 1 1 160px; min-width: 120px;
+    }
+    #heardPop button.hp-act {
+      height: 44px; font-size: 16px; border-radius: 10px; padding: 0 14px; cursor: pointer;
+      border: 1px solid var(--accent); background: #fff; color: var(--accent);
+    }
+    #heardPop button.hp-act.primary { background: var(--accent); color: #fff; }
+    #heardPop .hp-close { position: absolute; top: 4px; right: 6px; width: 36px; height: 36px;
+      border: none; background: transparent; font-size: 20px; color: var(--muted); cursor: pointer; }
+    @media (pointer: coarse) {
+      .heard-btn { width: 44px; height: 44px; font-size: 24px; }
+      #heardPop input, #heardPop button.hp-act { height: 48px; }
+      #heardPop .hp-close { width: 44px; height: 44px; font-size: 24px; }
+    }
+
     /* Step items */
     .step-item {
       display: flex;
@@ -8843,6 +8878,144 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       'We built this recipe from what the cook says in the video, on a best-efforts basis. ' +
       'Names and amounts can be misheard, and a word marked (?) is one we weren\u2019t sure of. ' +
       'Please check it against the video before you save.';
+
+    // === Heard words: play the clip, type what was said ===================
+    // (curator 2026-12-20: "create a clip of the word in question and a play
+    // symbol allowing the modification inline with the human heard correction")
+    // A recipe built from a video carries _source.capture.clips: word -> ~3 s
+    // mp3 of the cook saying it, for each word still marked "(?)". Each row
+    // holding "word (?)" gets a play button; it opens a box that plays the clip
+    // with the heard word ready to edit. "Use this" replaces "word (?)" in
+    // EVERY ingredient and step (and the kept transcript); "It's right" just
+    // drops the mark. Either arms Save through the form's input listener.
+    const HEARD_STR = {
+      label: (w) => `We heard \u201c${w}\u201d. Listen, then type what the cook says.`,
+      play: 'Play the cook saying it',
+      use: 'Use this', right: 'It\u2019s right', close: 'Close',
+    };
+    const HEARD_RE = /([^\s()]+) \(\?\)/g;
+    function heardClips() {
+      const c = _loadedSource && _loadedSource.capture;
+      return (c && c.clips) || {};
+    }
+    function heardCore(w) { return w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}'-]+$/gu, ''); }
+    function heardRows() {
+      return [...ingredientList.querySelectorAll('li'), ...stepList.querySelectorAll('li')];
+    }
+    let _heardBusy = false;
+    function refreshHeardButtons() {
+      if (_heardBusy) return;
+      _heardBusy = true;
+      try {
+        const clips = heardClips();
+        for (const li of heardRows()) {
+          const ta = li.querySelector('textarea');
+          if (!ta) continue;
+          const words = [...new Set([...ta.value.matchAll(HEARD_RE)].map(m => heardCore(m[1]))
+                                   .filter(w => clips[w.toLowerCase()]))];
+          const have = [...li.querySelectorAll('.heard-btn')];
+          if (have.map(b => b.dataset.word).join('|') === words.join('|')) continue;
+          have.forEach(b => b.remove());
+          const anchor = li.querySelector('.item-actions');
+          for (const w of words) {
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'heard-btn'; b.dataset.word = w;
+            b.title = HEARD_STR.play; b.setAttribute('aria-label', `${HEARD_STR.play}: ${w}`);
+            b.textContent = '\u25B6';
+            b.addEventListener('click', (e) => { e.preventDefault(); openHeardPop(w, b); });
+            anchor ? anchor.before(b) : li.appendChild(b);
+          }
+        }
+      } finally { _heardBusy = false; }
+    }
+    let _heardAudio = null;
+    function playHeard(word) {
+      const url = heardClips()[word.toLowerCase()];
+      if (!url) return;
+      try { if (_heardAudio) _heardAudio.pause(); _heardAudio = new Audio(url); _heardAudio.play(); } catch (e) { /* no audio */ }
+    }
+    function heardPop() {
+      let pop = document.getElementById('heardPop');
+      if (pop) return pop;
+      pop = document.createElement('div');
+      pop.id = 'heardPop';
+      pop.setAttribute('role', 'dialog');
+      pop.innerHTML = `<div class="hp-label"></div>
+        <button type="button" class="heard-btn hp-play"></button>
+        <input type="text" autocomplete="off" spellcheck="true">
+        <button type="button" class="hp-act primary hp-use"></button>
+        <button type="button" class="hp-act hp-right"></button>
+        <button type="button" class="hp-close">&times;</button>`;
+      pop.querySelector('.hp-play').textContent = '\u25B6';
+      pop.querySelector('.hp-play').title = HEARD_STR.play;
+      pop.querySelector('.hp-use').textContent = HEARD_STR.use;
+      pop.querySelector('.hp-right').textContent = HEARD_STR.right;
+      pop.querySelector('.hp-close').setAttribute('aria-label', HEARD_STR.close);
+      document.body.appendChild(pop);
+      pop.querySelector('.hp-play').onclick = () => playHeard(pop.dataset.word);
+      pop.querySelector('.hp-close').onclick = closeHeardPop;
+      pop.querySelector('.hp-right').onclick = () => { applyHeard(pop.dataset.word, pop.dataset.word); closeHeardPop(); };
+      const use = () => { const v = pop.querySelector('input').value.trim(); if (v) { applyHeard(pop.dataset.word, v); closeHeardPop(); } };
+      pop.querySelector('.hp-use').onclick = use;
+      pop.querySelector('input').addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') { e.preventDefault(); use(); }
+        if (e.key === 'Escape') closeHeardPop();
+      });
+      document.addEventListener('mousedown', (e) => {
+        if (pop.classList.contains('open') && !pop.contains(e.target) && !e.target.closest('.heard-btn')) closeHeardPop();
+      });
+      return pop;
+    }
+    function openHeardPop(word, btn) {
+      const pop = heardPop();
+      pop.dataset.word = word;
+      pop.querySelector('.hp-label').textContent = HEARD_STR.label(word);
+      const input = pop.querySelector('input');
+      input.value = word;
+      const r = btn.getBoundingClientRect();
+      pop.classList.add('open');
+      const w = pop.offsetWidth;
+      pop.style.top = `${window.scrollY + r.bottom + 6}px`;
+      pop.style.left = `${Math.max(8, Math.min(window.scrollX + r.left - w / 2, window.scrollX + document.documentElement.clientWidth - w - 8))}px`;
+      playHeard(word);
+      input.focus(); input.select();
+    }
+    function closeHeardPop() {
+      const pop = document.getElementById('heardPop');
+      if (pop) pop.classList.remove('open');
+      if (_heardAudio) _heardAudio.pause();
+    }
+    function applyHeard(word, replacement) {
+      const esc = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const re = new RegExp(`(^|[^\\p{L}\\p{N}])${esc} \\(\\?\\)`, 'giu');
+      const fix = (s) => s.replace(re, (m, pre) => {
+        const orig = m.slice(pre.length, pre.length + word.length);
+        const rep = /^\p{Lu}/u.test(orig) && /^\p{Ll}/u.test(replacement)
+          ? replacement[0].toUpperCase() + replacement.slice(1) : replacement;
+        return pre + rep;
+      });
+      for (const li of heardRows()) {
+        const ta = li.querySelector('textarea');
+        if (!ta || !re.test(ta.value)) continue;
+        re.lastIndex = 0;
+        ta.value = fix(ta.value);
+        ta.dispatchEvent(new Event('input', { bubbles: true }));   // syncs the row + arms Save
+      }
+      const cap = _loadedSource && _loadedSource.capture;
+      if (cap) {
+        if (cap.transcript) cap.transcript = fix(cap.transcript);
+        if (cap.clips) delete cap.clips[word.toLowerCase()];
+      }
+      refreshHeardButtons();
+    }
+    (function watchHeard() {
+      const obs = new MutationObserver(() => refreshHeardButtons());
+      [ingredientList, stepList].forEach(list => {
+        if (!list) return;
+        obs.observe(list, { childList: true });
+        list.addEventListener('input', () => refreshHeardButtons());
+      });
+    })();
 
     async function applyExtractResult(result, httpOk, opts) {
         opts = opts || {};

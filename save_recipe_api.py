@@ -18257,7 +18257,7 @@ async def extract_from_markdown_endpoint(
                                                    # the transcript lives ON the recipe ("(?)"
                                                    # marks the words to check), and `spoken`
                                                    # says it was heard, not written.
-                                                   "spoken", "transcript") if k in _c}
+                                                   "spoken", "transcript", "clips") if k in _c}
         except Exception as e:
             print(f"[CAPTURE] ignoring malformed capture field: {e}")
     try:
@@ -19612,7 +19612,10 @@ async def _stage_capture(payload: dict) -> dict:
                 # mind): the checked transcript, the "(?)" marks in it, and the
                 # flag that this recipe was heard, not written. Word counts,
                 # timings, the dish used for checking: the log line.
-                listen_extra = {"spoken": True, "transcript": heard.text[:20000]}
+                listen_extra = {"spoken": True, "transcript": heard.text[:20000],
+                                # word -> ~3 s clip of the cook saying it: the
+                                # form's play button on each "(?)" word.
+                                "clips": heard.clips or None}
 
     now = time.time()
     for k in [k for k, v in _staged_markdown.items() if v.get("expires_at", 0) < now]:

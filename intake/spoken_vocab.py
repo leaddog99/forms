@@ -86,17 +86,25 @@ def dish_words(conn, dish: str) -> frozenset:
         return hit[0]
     fam = family_of(conn, dish)
     words: set[str] = set()
+    # WRITTEN RECIPES ONLY (2026-12-20). Tucci's reel, saved with "tamarind (?)
+    # beans", became a minestrone recipe in the book and then confirmed its own
+    # guess: the word list went from 506 to 507 words and "tamarind" lost its
+    # mark. A recipe built from what was heard is not evidence of what was
+    # said, so spoken recipes are left out, and so is any line still carrying
+    # a "(?)" (a heard word nobody has checked).
     rows = conn.execute(
         "SELECT data #>> '{recipeIngredient}' FROM master_recipes "
         "WHERE dish_effective_source IN ('assigned','matched') AND dish_effective IN ("
-        + ", ".join("?" * len(fam)) + ")", fam).fetchall()
+        + ", ".join("?" * len(fam)) + ") "
+        "AND (data #>> '{_source,capture,spoken}') IS DISTINCT FROM 'true'", fam).fetchall()
     for (raw,) in rows:
         try:
             lines = json.loads(raw or "[]")
         except (ValueError, TypeError):
             continue
         for line in lines if isinstance(lines, list) else []:
-            words |= _words_of(str(line))
+            if "(?)" not in str(line):
+                words |= _words_of(str(line))
     out = frozenset(words)
     _CACHE[dish] = (out, time.time())
     return out
