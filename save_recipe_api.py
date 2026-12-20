@@ -18252,7 +18252,14 @@ async def extract_from_markdown_endpoint(
                                                    "selected", "chars", "comments", "links",
                                                    "verified", "rung", "channel", "channel_id", "handle",
                                                    "length_s", "transcript_words", "caption_language",
-                                                   "fallback_rung") if k in _c}
+                                                   "fallback_rung",
+                                                   # A listened-to video (intake/social_listen.py):
+                                                   # what was heard lives ON the recipe, so the
+                                                   # record says the recipe was spoken, not written,
+                                                   # and which words to check.
+                                                   "spoken", "listened_words", "unsure_words",
+                                                   "confirmed_words", "listen_dish", "listen_seconds",
+                                                   "transcript") if k in _c}
         except Exception as e:
             print(f"[CAPTURE] ignoring malformed capture field: {e}")
     try:
@@ -19600,11 +19607,16 @@ async def _stage_capture(payload: dict) -> dict:
         lim = int(get_setting("social_listen_max_caption_chars", 600) or 0)
         if get_setting("social_listen", True) and (lim == 0 or len(text) < lim):
             from intake import social_listen
-            heard = await asyncio.to_thread(social_listen.listen, url)
+            heard = await asyncio.to_thread(social_listen.listen, url, caption=text)
             if heard:
                 md_text = md_text.rstrip() + "\n" + social_listen.transcript_section(heard)
                 listen_extra = {"spoken": True, "listened_words": heard.words,
                                 "unsure_words": heard.unsure or None,
+                                "confirmed_words": heard.confirmed or None,
+                                "listen_dish": heard.dish,
+                                # The marked transcript itself: kept on the
+                                # recipe's _source.capture when it is saved.
+                                "transcript": heard.text[:20000],
                                 "listen_seconds": heard.seconds}
 
     now = time.time()

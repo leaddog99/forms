@@ -60,6 +60,8 @@ class Heard:
     speech_s: float = 0.0
     seconds: float = 0.0            # how long fetching + listening took
     model: str = ""
+    dish: Optional[str] = None      # the dish whose recipes checked the unsure words
+    confirmed: list[str] = field(default_factory=list)   # unsure, but the dish's recipes use them
 
 
 def instagram_code(url: str) -> Optional[str]:
@@ -89,25 +91,106 @@ def instagram_video_url(url: str, *, get=None) -> Optional[str]:
     return found.replace("\\/", "/").replace("\\", "")
 
 
-def mark_unsure(words) -> tuple[str, list[str]]:
-    """Rebuild the text from voicekit Words, marking unsure content words."""
-    out, unsure = [], []
+def mark_unsure(words, known: frozenset = frozenset(), fold=str.lower
+                ) -> tuple[str, list[str], list[str]]:
+    """Rebuild the text from voicekit Words, marking unsure content words.
+    -> (text, unsure, confirmed). An unsure word in `known` (the dish's own
+    recipe words, intake/spoken_vocab.py) is CONFIRMED rather than marked."""
+    out, unsure, confirmed = [], [], []
     for w in words:
         t = w.text
         core = re.sub(r"^\W+|\W+$", "", t)
         if (core and len(core) >= 3 and core.lower() not in FILLER
                 and not core.isdigit() and w.probability < UNSURE_BELOW):
-            i = t.rfind(core) + len(core)
-            t = f"{t[:i]} (?){t[i:]}"
-            unsure.append(core)
+            if fold(core) in known:
+                confirmed.append(core)
+            else:
+                i = t.rfind(core) + len(core)
+                t = f"{t[:i]} (?){t[i:]}"
+                unsure.append(core)
         out.append(t)
-    return " ".join(out).strip(), unsure
+    return " ".join(out).strip(), unsure, confirmed
 
 
-def listen(url: str, *, log: Callable[[str], None] = print) -> Optional[Heard]:
+# STORED ONCE (curator, 2026-12-20: "are we caching this?"). What the listener
+# heard is kept in the same table as YouTube's transcripts (video_transcripts,
+# id "instagram:<code>", source "listen:<model>"), so the same reel imported
+# again - by anyone - is not downloaded or listened to again. Each word is kept
+# WITH its probability and timing (JSON in text_gz), because the "(?)" marks are
+# decided at read time against the dish's recipes, which grow.
+def _store_key(url: str) -> Optional[str]:
+    code = instagram_code(url)
+    return f"instagram:{code}" if code else None
+
+
+def _stored(key: str):
+    """-> (words, duration_s, speech_s, model) or None."""
+    try:
+        import gzip
+        from types import SimpleNamespace as NS
+        from intake.youtube_source import _caption_db
+        with _caption_db() as conn:
+            row = conn.execute("SELECT text_gz, source FROM video_transcripts WHERE video_id = ?",
+                               (key,)).fetchone()
+        if not row:
+            return None
+        doc = json.loads(gzip.decompress(bytes(row[0])).decode("utf-8"))
+        words = [NS(text=w[0], probability=w[1], start_ms=w[2], end_ms=w[3]) for w in doc["words"]]
+        return words, doc.get("duration_s", 0.0), doc.get("speech_s", 0.0), (row[1] or "").removeprefix("listen:")
+    except Exception:  # noqa: BLE001 - the store is a convenience
+        return None
+
+
+def _store(key: str, words, duration_s: float, speech_s: float, model: str) -> None:
+    try:
+        import gzip
+        from datetime import datetime, timezone
+        from input.pipeline import db as db_lib
+        from intake.youtube_source import _caption_db
+        doc = {"words": [[w.text, w.probability, w.start_ms, w.end_ms] for w in words],
+               "duration_s": duration_s, "speech_s": speech_s}
+        with _caption_db() as conn:
+            conn.execute(db_lib.sql(
+                "INSERT OR REPLACE INTO video_transcripts VALUES (?,?,?,?,?,?,?)",
+                "INSERT INTO video_transcripts VALUES (%s,%s,%s,%s,%s,%s,%s) "
+                "ON CONFLICT (video_id) DO UPDATE SET language = excluded.language, "
+                "is_generated = excluded.is_generated, words = excluded.words, "
+                "text_gz = excluded.text_gz, source = excluded.source, "
+                "fetched_at = excluded.fetched_at"),
+                (key, "en", 1, len(words), gzip.compress(json.dumps(doc).encode("utf-8")),
+                 f"listen:{model}", datetime.now(timezone.utc).isoformat()))
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _finish(url: str, caption: str, words, *, duration_s: float, speech_s: float, model: str,
+            t0: float, stored: bool, log: Callable[[str], None]) -> Heard:
+    from intake import spoken_vocab
+    plain = " ".join(w.text for w in words)
+    dish, known = spoken_vocab.known_words_for(caption, plain, log=log)
+    text, unsure, confirmed = mark_unsure(words, known, spoken_vocab.fold)
+    heard = Heard(text=text or plain, words=len(words), unsure=unsure, duration_s=round(duration_s, 1),
+                  speech_s=round(speech_s, 1), seconds=round(time.time() - t0, 1), model=model,
+                  dish=dish, confirmed=confirmed)
+    log(f"[LISTEN] {url[:80]}: {heard.words} words from {heard.duration_s} s "
+        f"in {heard.seconds} s ({'stored' if stored else heard.model}); dish: {dish or 'none named'} "
+        f"({len(known)} words); confirmed: {', '.join(confirmed) or 'none'}; "
+        f"unsure: {', '.join(unsure) or 'none'}")
+    return heard
+
+
+def listen(url: str, *, caption: str = "", log: Callable[[str], None] = print) -> Optional[Heard]:
     """Fetch the post's video, listen, delete. None when there is no video or
-    anything fails; the caller keeps the caption."""
+    anything fails; the caller keeps the caption. `caption` helps name the dish
+    whose recipes confirm unsure words (intake/spoken_vocab.py). A post heard
+    before is read from the store, not listened to again."""
     t0 = time.time()
+    key = _store_key(url)
+    hit = _stored(key) if key else None
+    if hit:
+        words, dur, speech, model = hit
+        return _finish(url, caption, words, duration_s=dur, speech_s=speech, model=model,
+                       t0=t0, stored=True, log=log)
     try:
         video = instagram_video_url(url)
     except Exception as e:  # noqa: BLE001 - listening is a courtesy over the caption
@@ -139,13 +222,11 @@ def listen(url: str, *, log: Callable[[str], None] = print) -> Optional[Heard]:
         if not t.text:
             log(f"[LISTEN] nothing said ({t.reason}) in {dur:.0f} s of {url[:80]}")
             return None
-        text, unsure = mark_unsure(t.words)
-        heard = Heard(text=text or t.text, words=len(t.words), unsure=unsure, duration_s=round(dur, 1),
-                      speech_s=round((t.stats.get("speech_ms") or 0) / 1000, 1),
-                      seconds=round(time.time() - t0, 1), model=stt.LONG_MODEL)
-        log(f"[LISTEN] {url[:80]}: {heard.words} words from {heard.duration_s} s "
-            f"in {heard.seconds} s ({heard.model}); unsure: {', '.join(unsure) or 'none'}")
-        return heard
+        speech = (t.stats.get("speech_ms") or 0) / 1000
+        if key:
+            _store(key, t.words, dur, speech, stt.LONG_MODEL)
+        return _finish(url, caption, t.words, duration_s=dur, speech_s=speech,
+                       model=stt.LONG_MODEL, t0=t0, stored=False, log=log)
     except Exception as e:  # noqa: BLE001
         log(f"[LISTEN] failed on {url[:80]}: {type(e).__name__}: {e}")
         return None
