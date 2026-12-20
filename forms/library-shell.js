@@ -841,9 +841,11 @@
         '<input class="ud-code" inputmode="numeric" autocomplete="one-time-code" placeholder="123456 or a recovery code" ' +
         'style="width:100%;box-sizing:border-box;padding:8px 10px;font:inherit;border:1px solid var(--border,#e6dccf);border-radius:8px">' +
         '</div>' +
-        '<label class="ud-trustrow" style="display:flex;gap:8px;align-items:center;font-size:.88rem;margin:10px 0 0;cursor:pointer">' +
-        '<input type="checkbox" class="ud-trust" checked style="width:18px;height:18px"> Trust this device for 30 days ' +
-        '<span style="color:var(--muted,#6b5b4f)">(only the password next time)</span></label>' +
+        // text-transform/letter-spacing reset: page label styles (small caps) must not reach it.
+        '<label class="ud-trustrow" style="display:flex;gap:10px;align-items:flex-start;font-size:.9rem;font-weight:400;' +
+        'text-transform:none;letter-spacing:0;line-height:1.4;margin:12px 0 0;cursor:pointer">' +
+        '<input type="checkbox" class="ud-trust" checked style="width:18px;height:18px;margin:1px 0 0;flex:0 0 auto">' +
+        '<span>Trust this device for 30 days <span style="color:var(--muted,#6b5b4f)">— only the password next time</span></span></label>' +
         '<div class="ud-msg" style="font-size:.85rem;min-height:1.2em;margin:4px 0 12px;color:#a3382b"></div>' +
         '<div style="display:flex;gap:8px;justify-content:flex-end">' +
         '<button type="button" class="ud-cancel" style="padding:9px 16px;font:inherit;background:none;' +

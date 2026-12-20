@@ -1935,7 +1935,7 @@
        single source of truth for the palette + serif, aligning this form with the dish
        and editor forms. The local :root above is now a fallback. See tokens.css. -->
   <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
-  <script src="/forms/library-shell.js?v=20261220c"></script>
+  <script src="/forms/library-shell.js?v=20261220d"></script>
   <script src="/forms/image-well.js?v=20261219a"></script>
 </head>
 <body>
@@ -4885,7 +4885,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const d = { q: (document.getElementById('filter_q')?.value || '').trim() };
       FILTER_FACETS.forEach(f => { d[f] = _filterEl(f)?.value || ''; });
       d.domain = _resolveDomainHost(_filterEl('domain')?.value);
-      d.dish = (_filterEl('dish')?.value || '').trim();
+      d.dish = _resolveDish(_filterEl('dish')?.value);
       d.dish_family = (_filterEl('dish_family')?.checked && d.dish) ? '1' : '';
       return d;
     }
@@ -4894,6 +4894,19 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // Fed by facets.dish (cascaded counts of FILED recipes), so the list only
     // offers dishes that still have recipes under the other filters.
     let _dishCounts = null;
+    // Typed text -> the dish to filter on: an exact (any case) dish, else the
+    // ONE dish whose name contains it, else the text as typed (the server still
+    // resolves aliases, "minestrone" -> Minestrone Soup). So a half-typed
+    // "minest" with one candidate filters on it instead of on nothing.
+    function _resolveDish(text) {
+      const t = (text || '').trim();
+      if (!t || !_dishCounts) return t;
+      const l = t.toLowerCase();
+      const exact = _dishCounts.find(d => d.value.toLowerCase() === l);
+      if (exact) return exact.value;
+      const hits = _dishCounts.filter(d => d.value.toLowerCase().includes(l));
+      return hits.length === 1 ? hits[0].value : t;
+    }
     function _setDish(dish, family, alsoApplied) {
       const fe = _filterEl('dish'); if (fe) fe.value = dish || '';
       const fc = _filterEl('dish_family'); if (fc) fc.checked = !!family;
