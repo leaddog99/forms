@@ -29,3 +29,20 @@ Columns: # · slide title · dish name used · outcome · notes.
 | 5 | The Best Buttermilk Waffles | Waffles | alias added | "Buttermilk Waffles"; a buttermilk waffle is the classic waffle |
 
 No new dishes in batch 1, so no jobs queued.
+
+**Rerun (curator: "rerun those 5 thru the process ... meaning do the extract"):**
+the five dishes brought to the standard shape where they fell short (Turkey
+Meatloaf: added "Turkey Meatloaf Recipe", 100/10 -> 40/15; Potato Skins: 10 -> 15
+saved; Waffles left at 4 lines / 50 / 20, more than standard) and a refresh queued
+for each: jobs 4426 Chicken and Rice, 4427 Baked Stuffed Shells, 4428 Turkey
+Meatloaf, 4429 Potato Skins, 4430 Waffles. Results: (to fill in when they finish)
+
+## Batch 2 (slides 6-10), 2026-12-20
+
+| # | Slide | Dish | Outcome | Notes |
+|---|---|---|---|---|
+| 6 | The Best Chicken-Fried Steak | Chicken Fried Steak | **created** | lines "Chicken Fried Steak" 40 + "... Recipe" 40, 15 saved; alias "Chicken-Fried Steak"; chapter Meat. Jobs 4433 (dish check), 4434 (refresh) |
+| 7 | The Best Stuffed Peppers | Stuffed Peppers | exists | already standard (2 lines, 40, 15) |
+| 8 | The Best Honey-Glazed Salmon | Glazed Salmon | alias added | "Honey-Glazed Salmon", "Honey Glazed Salmon"; its description already names a honey glaze. Note: Glazed Salmon saves 10, not 15 |
+| 9 | The Best Steak Tips | Steak Tips | exists | already standard |
+| 10 | The Best Minestrone | Minestrone Soup | exists | already standard; vectors agree (tier "same") |

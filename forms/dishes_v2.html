@@ -1028,7 +1028,7 @@
           <textarea id="f_notes" class="ed-notes" style="min-height:90px" placeholder="Scope, query tuning rationale, known issues…">${escapeHtml(d.notes || '')}</textarea>
           <div class="ed-field full" style="margin:14px 0 0">
             <div class="d-fhead"><label for="f_description">Description <button type="button" class="info-dot" data-info-title="Dish description" data-info="One line saying what this dish is. It was written automatically and can be wrong.<br><br><b>It matters:</b> recipes are matched to this dish using a profile (cuisine, main ingredients, technique) that is built from this description.<br><br><b>To correct it</b>, rewrite it in your own words and Save. The profile is rebuilt from what you wrote.<br><b>Rewrite</b>, beside this label, has it rewritten for you by our strongest model. It runs this dish\u2019s first search line and reads the results, the recipes filed under this dish and your curator notes, instead of guessing from the name. Put anything it should know in Curator notes first (for example: not a brown sauce). Nothing is stored until you Save.">i</button></label><button type="button" class="d-fbtn" id="descRetryBtn">Rewrite</button></div>
-            <textarea id="f_description" class="ed-notes" style="min-height:64px" placeholder="Press Rewrite to have it written for you">${escapeHtml(d.description || '')}</textarea>
+            <textarea id="f_description" class="ed-notes auto-grow" rows="1" style="min-height:44px;max-height:none;overflow:hidden;resize:none" placeholder="Press Rewrite to have it written for you">${escapeHtml(d.description || '')}</textarea>
             <p class="d-note" id="descRetryNote" role="status"></p>
             ${d.description_suggestion ? `<div id="descSuggest" style="margin-top:10px;padding:10px 12px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:6px;background:var(--card)">
               <div style="font-weight:600;margin-bottom:4px">After the last refresh, this description does not match the dish\u2019s ${d.description_suggestion.recipes || ''} recipes.</div>
@@ -2556,6 +2556,11 @@
       t.style.height = 'auto';
       t.style.height = Math.max(t.scrollHeight + 2, parseInt(t.style.minHeight) || 0) + 'px';
     }
+    // A narrower or wider window rewraps the text: size the boxes again
+    // (the Description box has no scroll bar to fall back on; curator 12-20).
+    let _growT = 0;
+    window.addEventListener('resize', () => { clearTimeout(_growT); _growT = setTimeout(() =>
+      $('#page')?.querySelectorAll('textarea.auto-grow').forEach(autoGrow), 120); });
     $('#page').addEventListener('input', (e) => {
       if (e.target && e.target.classList && e.target.classList.contains('auto-grow')) autoGrow(e.target);
       _markDirty(e);
