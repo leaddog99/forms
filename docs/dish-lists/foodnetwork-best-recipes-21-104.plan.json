@@ -1,0 +1,581 @@
+[
+ {
+  "n": 21,
+  "title": "Pot Roast",
+  "action": "map",
+  "dish": "Pot Roast"
+ },
+ {
+  "n": 22,
+  "title": "Eggs Benedict",
+  "action": "create",
+  "dish": "Eggs Benedict"
+ },
+ {
+  "n": 23,
+  "title": "Beer Batter",
+  "action": "create",
+  "dish": "Beer Batter"
+ },
+ {
+  "n": 24,
+  "title": "Prime Rib",
+  "action": "map",
+  "dish": "Prime Rib"
+ },
+ {
+  "n": 25,
+  "title": "Italian Wedding Soup",
+  "action": "map",
+  "dish": "Italian Wedding Soup"
+ },
+ {
+  "n": 26,
+  "title": "Mahi-Mahi",
+  "action": "create",
+  "dish": "Mahi Mahi",
+  "aliases": [
+   "Mahi-Mahi"
+  ]
+ },
+ {
+  "n": 27,
+  "title": "Quiche Lorraine",
+  "action": "map",
+  "dish": "Quiche Lorraine"
+ },
+ {
+  "n": 28,
+  "title": "Shrimp Pad Thai",
+  "action": "alias",
+  "dish": "Pad Thai",
+  "aliases": [
+   "Shrimp Pad Thai"
+  ]
+ },
+ {
+  "n": 29,
+  "title": "Spaghetti and Meatballs",
+  "action": "map",
+  "dish": "Spaghetti and Meatballs"
+ },
+ {
+  "n": 30,
+  "title": "Caesar Salad",
+  "action": "map",
+  "dish": "Caesar Salad"
+ },
+ {
+  "n": 31,
+  "title": "Gazpacho",
+  "action": "map",
+  "dish": "Gazpacho"
+ },
+ {
+  "n": 32,
+  "title": "Scrambled Eggs",
+  "action": "map",
+  "dish": "Scrambled Eggs"
+ },
+ {
+  "n": 33,
+  "title": "Chicken Cutlets",
+  "action": "alias",
+  "dish": "Chicken Milanese",
+  "aliases": [
+   "Chicken Cutlets",
+   "Breaded Chicken Cutlets"
+  ]
+ },
+ {
+  "n": 34,
+  "title": "Hummus",
+  "action": "map",
+  "dish": "Hummus"
+ },
+ {
+  "n": 35,
+  "title": "Sloppy Joes",
+  "action": "map",
+  "dish": "Sloppy Joes"
+ },
+ {
+  "n": 36,
+  "title": "Grilled Chicken Salad",
+  "action": "create",
+  "dish": "Grilled Chicken Salad"
+ },
+ {
+  "n": 37,
+  "title": "Swedish Meatballs",
+  "action": "map",
+  "dish": "Swedish Meatballs"
+ },
+ {
+  "n": 38,
+  "title": "Baked Mostaccioli",
+  "action": "alias",
+  "dish": "Baked Ziti",
+  "aliases": [
+   "Baked Mostaccioli"
+  ]
+ },
+ {
+  "n": 39,
+  "title": "Roasted Asparagus",
+  "action": "map",
+  "dish": "Roasted Asparagus"
+ },
+ {
+  "n": 40,
+  "title": "Roast Chicken",
+  "action": "map",
+  "dish": "Roast Chicken"
+ },
+ {
+  "n": 41,
+  "title": "Grilled Lobster Tails",
+  "action": "create",
+  "dish": "Grilled Lobster Tail",
+  "aliases": [
+   "Grilled Lobster Tails"
+  ]
+ },
+ {
+  "n": 42,
+  "title": "Baked Mac and Cheese",
+  "action": "alias",
+  "dish": "Macaroni and Cheese",
+  "aliases": [
+   "Baked Mac and Cheese",
+   "Baked Macaroni and Cheese"
+  ]
+ },
+ {
+  "n": 43,
+  "title": "Fried Chicken",
+  "action": "map",
+  "dish": "Fried Chicken"
+ },
+ {
+  "n": 44,
+  "title": "Broccoli-Cheddar Soup",
+  "action": "map",
+  "dish": "Broccoli Cheddar Soup"
+ },
+ {
+  "n": 45,
+  "title": "Garlic Bread",
+  "action": "map",
+  "dish": "Garlic Bread"
+ },
+ {
+  "n": 46,
+  "title": "Potato and Cheese Pierogi",
+  "action": "create",
+  "dish": "Pierogi",
+  "aliases": [
+   "Potato and Cheese Pierogi",
+   "Pierogi Ruskie"
+  ],
+  "native": {
+   "q": "pierogi ruskie przepis",
+   "hl": "pl",
+   "gl": "pl"
+  }
+ },
+ {
+  "n": 47,
+  "title": "Tofu Scramble",
+  "action": "create",
+  "dish": "Tofu Scramble"
+ },
+ {
+  "n": 48,
+  "title": "Pulled Pork",
+  "action": "map",
+  "dish": "Pulled Pork"
+ },
+ {
+  "n": 49,
+  "title": "Shrimp Scampi",
+  "action": "map",
+  "dish": "Shrimp Scampi"
+ },
+ {
+  "n": 50,
+  "title": "Chicken Tikka Masala",
+  "action": "create",
+  "dish": "Chicken Tikka Masala"
+ },
+ {
+  "n": 51,
+  "title": "Chicken Noodle Soup",
+  "action": "map",
+  "dish": "Chicken Noodle Soup"
+ },
+ {
+  "n": 52,
+  "title": "Lasagna",
+  "action": "map",
+  "dish": "Lasagna"
+ },
+ {
+  "n": 53,
+  "title": "Buttermilk Pancakes",
+  "action": "map",
+  "dish": "Buttermilk Pancakes"
+ },
+ {
+  "n": 54,
+  "title": "Bread Pudding",
+  "action": "map",
+  "dish": "Bread Pudding"
+ },
+ {
+  "n": 55,
+  "title": "Chicken Piccata",
+  "action": "map",
+  "dish": "Chicken Piccata"
+ },
+ {
+  "n": 56,
+  "title": "Lentil Soup",
+  "action": "map",
+  "dish": "Lentil Soup"
+ },
+ {
+  "n": 57,
+  "title": "Chicken Parmesan",
+  "action": "alias",
+  "dish": "Chicken Parmigiana",
+  "aliases": [
+   "Chicken Parmesan",
+   "Chicken Parm"
+  ]
+ },
+ {
+  "n": 58,
+  "title": "Beef Stew",
+  "action": "map",
+  "dish": "Beef Stew"
+ },
+ {
+  "n": 59,
+  "title": "Crepes",
+  "action": "alias",
+  "dish": "Crêpes",
+  "aliases": [
+   "Crepes"
+  ]
+ },
+ {
+  "n": 60,
+  "title": "Marinade for Chicken Wings",
+  "action": "map",
+  "dish": "Chicken Wings"
+ },
+ {
+  "n": 61,
+  "title": "Cinnamon Rolls",
+  "action": "map",
+  "dish": "Cinnamon Roll"
+ },
+ {
+  "n": 62,
+  "title": "Grilled Salmon",
+  "action": "create",
+  "dish": "Grilled Salmon"
+ },
+ {
+  "n": 63,
+  "title": "Focaccia",
+  "action": "map",
+  "dish": "Focaccia"
+ },
+ {
+  "n": 64,
+  "title": "Carbonara",
+  "action": "map",
+  "dish": "Carbonara"
+ },
+ {
+  "n": 65,
+  "title": "Meatloaf",
+  "action": "map",
+  "dish": "Meatloaf"
+ },
+ {
+  "n": 66,
+  "title": "American Potato Salad",
+  "action": "alias",
+  "dish": "Potato Salad",
+  "aliases": [
+   "American Potato Salad",
+   "Classic American Potato Salad"
+  ]
+ },
+ {
+  "n": 67,
+  "title": "Bacon Cheeseburger",
+  "action": "create",
+  "dish": "Bacon Cheeseburger",
+  "parent": "Hamburger"
+ },
+ {
+  "n": 68,
+  "title": "Crab Cakes",
+  "action": "map",
+  "dish": "Crab Cakes"
+ },
+ {
+  "n": 69,
+  "title": "Samosas",
+  "action": "create",
+  "dish": "Samosas",
+  "aliases": [
+   "Samosa",
+   "Aloo Samosa"
+  ],
+  "native": {
+   "q": "आलू समोसा रेसिपी",
+   "hl": "hi",
+   "gl": "in"
+  }
+ },
+ {
+  "n": 70,
+  "title": "Vinegar Coleslaw",
+  "action": "alias",
+  "dish": "Coleslaw",
+  "aliases": [
+   "Vinegar Coleslaw",
+   "Vinegar Slaw"
+  ]
+ },
+ {
+  "n": 71,
+  "title": "Butter Chicken",
+  "action": "map",
+  "dish": "Butter Chicken"
+ },
+ {
+  "n": 72,
+  "title": "French Toast",
+  "action": "map",
+  "dish": "French Toast"
+ },
+ {
+  "n": 73,
+  "title": "Ratatouille",
+  "action": "map",
+  "dish": "Ratatouille"
+ },
+ {
+  "n": 74,
+  "title": "Corn Casserole",
+  "action": "map",
+  "dish": "Corn Casserole"
+ },
+ {
+  "n": 75,
+  "title": "Red Chicken Enchiladas",
+  "action": "create",
+  "dish": "Chicken Enchiladas",
+  "aliases": [
+   "Red Chicken Enchiladas"
+  ],
+  "parent": "Enchiladas"
+ },
+ {
+  "n": 76,
+  "title": "Chili",
+  "action": "map",
+  "dish": "Chili"
+ },
+ {
+  "n": 77,
+  "title": "Egg Salad",
+  "action": "create",
+  "dish": "Egg Salad"
+ },
+ {
+  "n": 78,
+  "title": "Turkey Meatballs",
+  "action": "map",
+  "dish": "Turkey Meatballs"
+ },
+ {
+  "n": 79,
+  "title": "Spinach Artichoke Dip",
+  "action": "map",
+  "dish": "Spinach Artichoke Dip"
+ },
+ {
+  "n": 80,
+  "title": "Deviled Eggs",
+  "action": "map",
+  "dish": "Deviled Eggs"
+ },
+ {
+  "n": 81,
+  "title": "Bolognese",
+  "action": "map",
+  "dish": "Bolognese"
+ },
+ {
+  "n": 82,
+  "title": "Beef Stroganoff",
+  "action": "map",
+  "dish": "Stroganoff"
+ },
+ {
+  "n": 83,
+  "title": "Guacamole",
+  "action": "map",
+  "dish": "Guacamole"
+ },
+ {
+  "n": 84,
+  "title": "Pork Enchiladas",
+  "action": "alias",
+  "dish": "Enchiladas",
+  "aliases": [
+   "Pork Enchiladas"
+  ]
+ },
+ {
+  "n": 85,
+  "title": "Scones",
+  "action": "map",
+  "dish": "Scones"
+ },
+ {
+  "n": 86,
+  "title": "Chicken Marsala",
+  "action": "map",
+  "dish": "Chicken Marsala"
+ },
+ {
+  "n": 87,
+  "title": "Tuna Salad",
+  "action": "map",
+  "dish": "Tuna Salad"
+ },
+ {
+  "n": 88,
+  "title": "Crispy Tofu",
+  "action": "create",
+  "dish": "Crispy Tofu"
+ },
+ {
+  "n": 89,
+  "title": "Chicken Salad",
+  "action": "map",
+  "dish": "Chicken Salad"
+ },
+ {
+  "n": 90,
+  "title": "Granola",
+  "action": "map",
+  "dish": "Granola"
+ },
+ {
+  "n": 91,
+  "title": "French Onion Soup",
+  "action": "map",
+  "dish": "French Onion Soup"
+ },
+ {
+  "n": 92,
+  "title": "Baked Beans",
+  "action": "alias",
+  "dish": "Boston Baked Beans",
+  "aliases": [
+   "Baked Beans"
+  ]
+ },
+ {
+  "n": 93,
+  "title": "French Toast Casserole",
+  "action": "create",
+  "dish": "French Toast Casserole",
+  "parent": "French Toast"
+ },
+ {
+  "n": 94,
+  "title": "Parker House Rolls",
+  "action": "create",
+  "dish": "Parker House Rolls"
+ },
+ {
+  "n": 95,
+  "title": "Homemade Applesauce",
+  "action": "alias",
+  "dish": "Apple Sauce",
+  "aliases": [
+   "Applesauce",
+   "Homemade Applesauce"
+  ]
+ },
+ {
+  "n": 96,
+  "title": "Roasted Brussels Sprouts",
+  "action": "map",
+  "dish": "Roasted Brussels Sprouts"
+ },
+ {
+  "n": 97,
+  "title": "Chicken and Dumplings",
+  "action": "map",
+  "dish": "Chicken and Dumplings"
+ },
+ {
+  "n": 98,
+  "title": "Risotto",
+  "action": "map",
+  "dish": "Risotto"
+ },
+ {
+  "n": 99,
+  "title": "Shepherd's Pie",
+  "action": "map",
+  "dish": "Shepherds Pie"
+ },
+ {
+  "n": 100,
+  "title": "Tomato Sauce",
+  "action": "map",
+  "dish": "Tomato Sauce"
+ },
+ {
+  "n": 101,
+  "title": "Roasted Fennel",
+  "action": "create",
+  "dish": "Roasted Fennel",
+  "parent": "Fennel"
+ },
+ {
+  "n": 102,
+  "title": "Slow-Cooker Little Smokies",
+  "action": "create",
+  "dish": "Little Smokies",
+  "aliases": [
+   "Slow-Cooker Little Smokies",
+   "Cocktail Smokies"
+  ]
+ },
+ {
+  "n": 103,
+  "title": "Ganache",
+  "action": "create",
+  "dish": "Ganache"
+ },
+ {
+  "n": 104,
+  "title": "Brisket",
+  "action": "create",
+  "dish": "Brisket",
+  "parent_of": "Braised Brisket"
+ }
+]
