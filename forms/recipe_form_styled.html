@@ -8836,6 +8836,14 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // (2026-10-06) because the in-progress page (forms/importing.html) now runs
     // the extraction for bookmarklet grabs and hands the RESULT here through
     // sessionStorage — the same handling, whichever page paid for the call.
+    // A recipe built by listening to the video (curator 12-20: "a gentle warning
+    // ... we build the recipe from voice on a best efforts basis"). One string,
+    // so the i18n catalog can replace it when it exists.
+    const SPOKEN_RECIPE_NOTE =
+      'We built this recipe from what the cook says in the video, on a best-efforts basis. ' +
+      'Names and amounts can be misheard, and a word marked (?) is one we weren\u2019t sure of. ' +
+      'Please check it against the video before you save.';
+
     async function applyExtractResult(result, httpOk, opts) {
         opts = opts || {};
         if (httpOk && result.success) {
@@ -8883,8 +8891,15 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             }
           } else {
             const status = result.recipe && result.recipe.current_status;
+            const spoken = !!(result.recipe && result.recipe._source && result.recipe._source.capture
+                              && result.recipe._source.capture.spoken);
             if (status && status.value === 'rejected') {
               showFeedback(`Recipe extracted, but low recipe-phrase score: ${status.reason}`, 'error');
+            } else if (spoken) {
+              // Built from what the cook SAID (intake/social_listen.py): best
+              // efforts, and the person should know before they save. 'info'
+              // stays on screen; 'success' clears itself after 4 s.
+              showFeedback(SPOKEN_RECIPE_NOTE, 'info');
             } else {
               showFeedback('Recipe extracted from markdown! Review and save when ready.', 'success');
             }
