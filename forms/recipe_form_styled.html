@@ -4659,7 +4659,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // relevance (page 0, row 0 — the list is relevance-ordered when a query
     // is typed). Reset per search; survives loadMore pages so the divider
     // lands once wherever the curve crosses, even mid-pagination.
-    let _relThreshold = null, _relDividerDone = false;
+    let _relThreshold = null, _relDividerDone = false, _meaningDividerDone = false;
 
     function renderListRows(rows, { replace }) {
       if (!_listBuildCard) return;
@@ -4670,7 +4670,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         // past the end, showing an empty box. Always start at the top.
         const root = listScrollRoot();
         if (root) root.scrollTop = 0;
-        _relThreshold = null; _relDividerDone = false;
+        _relThreshold = null; _relDividerDone = false; _meaningDividerDone = false;
         if (rows.length && rows[0].relevance != null) {
           _relThreshold = rows[0].relevance * 0.6;
         }
@@ -4679,7 +4679,18 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       // pass each.
       const frag = document.createDocumentFragment();
       rows.forEach(r => {
-        const weak = _relThreshold != null && r.relevance != null && r.relevance < _relThreshold;
+        // MEANING ROWS (2026-12-20): close to what was asked in meaning, not in
+        // words - their own divider, and their similarity is on another scale
+        // from the word rank, so they never trip the 'weaker matches' line.
+        if (r.match === 'meaning' && !_meaningDividerDone) {
+          const div = document.createElement('li');
+          div.className = 'rel-divider';
+          div.textContent = 'close in meaning';
+          div.title = 'These recipes don\u2019t contain your words, but are close to what you asked for.';
+          frag.appendChild(div);
+          _meaningDividerDone = true;
+        }
+        const weak = r.match !== 'meaning' && _relThreshold != null && r.relevance != null && r.relevance < _relThreshold;
         if (weak && !_relDividerDone) {
           const div = document.createElement('li');
           div.className = 'rel-divider';

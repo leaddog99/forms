@@ -15415,9 +15415,56 @@ DEFAULT_SORT = "updated_desc"
 
 # Match tiers of a text search (see _materialise_text_match). Lower = closer to
 # what was typed; with a query present every sort orders by tier first.
-MATCH_TIER_DISH, MATCH_TIER_ABOUT, MATCH_TIER_CONTAINS = 0, 1, 2
+# MEANING (2026-12-20, the meaning-based blend): rows the query's embedding
+# finds close that the words did not put in a higher tier. Above CONTAINS on
+# purpose: "light vegetable soup" by meaning is vegetable and lentil soups; by
+# words alone it is also every recipe with "light olive oil" in its list.
+MATCH_TIER_DISH, MATCH_TIER_ABOUT, MATCH_TIER_MEANING, MATCH_TIER_CONTAINS = 0, 1, 2, 3
 MATCH_TIER_LABEL = {MATCH_TIER_DISH: "dish", MATCH_TIER_ABOUT: "title",
-                    MATCH_TIER_CONTAINS: "ingredients"}
+                    MATCH_TIER_MEANING: "meaning", MATCH_TIER_CONTAINS: "ingredients"}
+
+# The meaning half of a search. Similarities of a query to recipe identity
+# vectors sit in a narrow band (measured 12-20: 0.45-0.76 across "chicken",
+# "something brothy and warming", "sardinian minestrone"), so a fixed cutoff
+# either floods or starves; the band is RELATIVE to this query's best hit.
+MEANING_K = 60            # nearest recipes considered (HNSW)
+MEANING_BAND = 0.08       # kept: within this of the query's best similarity
+MEANING_FLOOR = 0.45      # ... and never below this (the suggestion floor)
+_MEANING_CACHE: dict = {}  # query text -> (EmbeddingBytes, at); the facet dialog re-asks often
+
+
+def _meaning_text(q: str) -> str:
+    """What to embed: the query without search syntax - excluded words
+    (-pancetta), OR/AND/NOT, quotes, field prefixes (name:)."""
+    t = re.sub(r'(^|\s)-\S+', ' ', q or "")
+    t = re.sub(r'\b(OR|AND|NOT)\b', ' ', t)
+    t = re.sub(r'\b\w+:', ' ', t).replace('"', ' ')
+    return " ".join(t.split())
+
+
+def _meaning_vector(q: str):
+    """The query's embedding (cached an hour, 512 queries), or None when the
+    query is too short to mean much or the embedding call fails. A search must
+    never fail because the meaning half could not be had."""
+    text = _meaning_text(q).lower()
+    if len(text) < 3:
+        return None
+    hit = _MEANING_CACHE.get(text)
+    if hit and time.time() - hit[1] < 3600:
+        return hit[0]
+    try:
+        import numpy as np
+        from input.pipeline.db import EmbeddingBytes
+        from input.pipeline.embeddings import embed_text
+        vec = EmbeddingBytes(np.asarray(embed_text(text, operation="search_meaning"), dtype="float32").tobytes())
+    except Exception as e:
+        print(f"[SEARCH] meaning half skipped: {type(e).__name__}: {e}")
+        return None
+    if len(_MEANING_CACHE) > 512:
+        for k in sorted(_MEANING_CACHE, key=lambda k: _MEANING_CACHE[k][1])[:128]:
+            _MEANING_CACHE.pop(k, None)
+    _MEANING_CACHE[text] = (vec, time.time())
+    return vec
 
 
 # List recipes for the given owner. user_id=0 returns the master collection
@@ -15720,22 +15767,49 @@ def _pg_text_match_cte(conn, user_id: int, q: str) -> tuple[str, list]:
         print(f"[SEARCH] dish-aware layer skipped: {e}")
         dish = None
     member = "(t.dish_effective = ? AND t.dish_effective_source IN ('assigned','matched'))"
+    # THE MEANING HALF (2026-12-20): the query's nearest recipes by identity
+    # vector, kept within MEANING_BAND of the best (see the constants). Words
+    # still lead - dish and title tiers stay on top - and meaning ranks above
+    # an ingredient-scatter hit. No vector (short query, API down) = words only.
+    qvec = _meaning_vector(q)
+    sem_cte, sem_params, sem_join, sem_where, neg_params = "", [], "", "", []
+    # An excluded word ("-pancetta") holds for the meaning rows too: the words
+    # half applies it inside its tsquery, the meaning half has to be told.
+    neg = [w for tok in (q or "").split() if tok.startswith("-") for w in re.findall(r"\w+", tok[1:])]
+    if qvec is not None:
+        sem_cte = (
+            f"q_sem0 AS (SELECT id, 1 - (embedding <=> ?::vector) AS sim FROM {table} "
+            f"  WHERE user_id = ? AND embedding IS NOT NULL ORDER BY embedding <=> ?::vector LIMIT {MEANING_K}), "
+            f"q_sem AS (SELECT id, sim FROM q_sem0 WHERE sim >= GREATEST({MEANING_FLOOR}, "
+            f"  (SELECT MAX(sim) FROM q_sem0) - {MEANING_BAND})), ")
+        sem_params = [qvec, int(user_id), qvec]
+        sem_join = " LEFT JOIN q_sem s ON s.id = t.id"
+        if neg:
+            sem_where = " OR (s.id IS NOT NULL AND NOT t.fts @@ to_tsquery('bcc', ?))"
+            neg_params = [" | ".join(neg)]
+        else:
+            sem_where = " OR s.id IS NOT NULL"
+    sim = "s.sim" if qvec is not None else "NULL::float8"
     cte = (
+        sem_cte +
         f"q_hits AS ("
         f" SELECT t.id, (t.fts @@ qq.x) AS hit, (t.fts @@ qa.x) AS about,"
-        f"        ts_rank('{FTS_PG_RANK_WEIGHTS}', t.fts, qq.x) AS r, {member} AS is_dish"
-        f"   FROM {table} t, to_tsquery('bcc', ?) qq(x), to_tsquery('bcc', ?) qa(x)"
-        f"  WHERE t.fts @@ qq.x OR {member}), "
+        f"        ts_rank('{FTS_PG_RANK_WEIGHTS}', t.fts, qq.x) AS r, {member} AS is_dish, {sim} AS sim"
+        f"   FROM {table} t CROSS JOIN to_tsquery('bcc', ?) qq(x) CROSS JOIN to_tsquery('bcc', ?) qa(x){sem_join}"
+        f"  WHERE t.fts @@ qq.x OR {member}{sem_where}), "
         f"q_match AS ("
         f" SELECT id,"
         f"        CASE WHEN hit THEN r"
-        f"             ELSE COALESCE(MAX(r) FILTER (WHERE hit) OVER (), 0) + 1 END AS rel,"
+        f"             WHEN is_dish THEN COALESCE(MAX(r) FILTER (WHERE hit) OVER (), 0) + 1"
+        f"             ELSE sim END AS rel,"
         f"        CASE WHEN is_dish THEN {MATCH_TIER_DISH}"
         f"             WHEN about THEN {MATCH_TIER_ABOUT}"
+        f"             WHEN sim IS NOT NULL THEN {MATCH_TIER_MEANING}"
         f"             ELSE {MATCH_TIER_CONTAINS} END AS tier"
         f"   FROM q_hits)")
-    # Placeholders in text order: is_dish (select list), the two queries, the WHERE arm.
-    return cte, [dish, _fts5_to_tsquery(expr), _fts5_to_tsquery(expr, about=True), dish]
+    # Placeholders in text order: the meaning CTE, is_dish (select list), the two
+    # queries, the WHERE arm.
+    return cte, [*sem_params, dish, _fts5_to_tsquery(expr), _fts5_to_tsquery(expr, about=True), dish, *neg_params]
 
 
 def _materialise_text_match(conn, user_id: int, q: str) -> None:
