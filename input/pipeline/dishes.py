@@ -1187,7 +1187,7 @@ def create_dish(conn: sqlite3.Connection, *,
                 queries: list[str],
                 top_n_serpapi: int = 25,
                 top_n_final: int = 10,
-                refresh_ttl_days: Optional[int] = 30,
+                refresh_ttl_days: Optional[int] = -1,
                 notes: Optional[str] = None,
                 description: Optional[str] = None) -> dict:
     """Insert a new dish. Raises sqlite3.IntegrityError on name
@@ -1198,6 +1198,16 @@ def create_dish(conn: sqlite3.Connection, *,
     here means the column only ever holds rows.
     """
     now = datetime.now(timezone.utc).isoformat()
+    # -1 = not given: the admin default (System -> Limits), the same one the
+    # create form and endpoint use. It was a hard 30 here, so dishes made by
+    # scripts got a 30-day TTL while form-made ones got 180 (curator 12-20:
+    # "all ttls should be 180"). None still means manual-only.
+    if refresh_ttl_days == -1:
+        try:
+            from input.pipeline import system_config as _cfg
+            refresh_ttl_days = int(_cfg.get_setting("dish_refresh_ttl_default_days", 180))
+        except Exception:
+            refresh_ttl_days = 180
     rows = normalize_query_rows(queries)
     conn.execute(
         "INSERT INTO dishes (name, queries, top_n_serpapi, top_n_final, "

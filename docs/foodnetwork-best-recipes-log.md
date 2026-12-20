@@ -46,3 +46,131 @@ Meatloaf, 4429 Potato Skins, 4430 Waffles. Results: (to fill in when they finish
 | 8 | The Best Honey-Glazed Salmon | Glazed Salmon | alias added | "Honey-Glazed Salmon", "Honey Glazed Salmon"; its description already names a honey glaze. Note: Glazed Salmon saves 10, not 15 |
 | 9 | The Best Steak Tips | Steak Tips | exists | already standard |
 | 10 | The Best Minestrone | Minestrone Soup | exists | already standard; vectors agree (tier "same") |
+
+## Batch 3 (slides 11-20), 2026-12-20
+
+| # | Slide | Dish | Outcome | Notes |
+|---|---|---|---|---|
+| 11 | The Best Blueberry Muffins | Blueberry Muffins | exists | under Muffins; 100 searched / 20 saved |
+| 12 | The Best Grilled Chicken Breasts | Grilled Chicken Breast | **created** | singular, like Baked Chicken Breast; alias "Grilled Chicken Breasts"; chapter Poultry; job 4435 |
+| 13 | The Best Baingan Bharta | Baingan Bharta | exists | foreign dish; 40 / 10 (not yet standard, no native-language line) |
+| 14 | The Best Shrimp and Grits | Shrimp and Grits | exists | 120 / 20 |
+| 15 | The Best Shish Kebabs | Kebabs | exists | "Shish Kebabs" is already an alias of Kebabs |
+| 16 | The Best Cheesy Potatoes | Funeral Potatoes | alias added | "Cheesy Potatoes", "Cheesy Potato Casserole": the same cheesy potato casserole |
+| 17 | The Best Baked Salmon | Baked Salmon | exists | standard |
+| 18 | The Best Pepper Steak | Pepper Steak | exists | 1 line, 50 / 12 |
+| 19 | The Best Chicken Cacciatore | Chicken Cacciatore | exists | standard |
+| 20 | The Best Pork Fried Rice | Pork Fried Rice | **created** | child of Fried Rice; chapter Rice & Grains; job 4436 |
+
+Dish check (rematch) for the new dishes: job 4437. From batch 3 on, jobs run four at a time
+(curator: "let's do four in parallel").
+
+**Re-run of every existing dish (curator 2026-12-20):** "run all these jobs since many
+don't have videos". Every dish the slides map to gets a refresh on the current pipeline
+(video lane included). Standard applied to the old ones: two lines and 15 saved; a dish
+with MORE (extra lines, bigger search counts) keeps them ("if they have more leave them").
+Changed: Pepper Steak (added "Recipe" line, 50/12 -> 40/15), Glazed Salmon (10 -> 15),
+Baingan Bharta (10 -> 15, plus Hindi line "बैंगन का भरता" 25 results / 5 keeps, gl=in),
+Waffles (20 -> 15 saved; keeps 4 lines, 50), Blueberry Muffins (20 -> 15; keeps 100),
+Shrimp and Grits (20 -> 15; keeps 120). Refreshes queued: 4439-4448
+(Stuffed Peppers, Minestrone Soup, Glazed Salmon, Blueberry Muffins, Baingan Bharta,
+Shrimp and Grits, Kebabs, Baked Salmon, Pepper Steak, Chicken Cacciatore); Steak Tips
+was already running (job 4438, curator's).
+
+## Slides 21-104, 2026-12-20 (curator: "you might as well add the rest to the queue")
+
+Slides 42-82 were confirmed by two independent reads and by each recipe's own link; 83-104 read verbatim.
+Every dish a slide maps to was brought to the standard (15 saved; search count raised to 40 if lower;
+"<name>" / "<name> Recipe" added when it had fewer than two lines; more left alone) and refreshed.
+All dish TTLs set to 180 days the same day (curator: "all ttls should be 180"; manual-only dishes unchanged).
+
+| # | Slide | Dish | Outcome |
+|---|---|---|---|
+| 21 | The Best Pot Roast | Pot Roast | saved 20->15 |
+| 22 | The Best Eggs Benedict | Eggs Benedict | CREATED (chapter Eggs & Breakfast) |
+| 23 | The Best Beer Batter | Beer Batter | CREATED (chapter Sauces, Dressings & Condiments) |
+| 24 | The Best Prime Rib | Prime Rib | saved 12->15 |
+| 25 | The Best Italian Wedding Soup | Italian Wedding Soup | saved 10->15 |
+| 26 | The Best Mahi-Mahi | Mahi Mahi | CREATED (aliases Mahi-Mahi; chapter Fish & Shellfish) |
+| 27 | The Best Quiche Lorraine | Quiche Lorraine | saved 10->15; added "Quiche Lorraine", "Quiche Lorraine Recipe" |
+| 28 | The Best Shrimp Pad Thai | Pad Thai | alias Shrimp Pad Thai; saved 20->15 |
+| 29 | The Best Spaghetti and Meatballs | Spaghetti and Meatballs | saved 10->15; added "Spaghetti and Meatballs Recipe" |
+| 30 | The Best Caesar Salad | Caesar Salad | saved 20->15 |
+| 31 | The Best Gazpacho | Gazpacho | saved 10->15 |
+| 32 | The Best Scrambled Eggs | Scrambled Eggs | saved 10->15; added "Scrambled Eggs", "Scrambled Eggs Recipe" |
+| 33 | The Best Chicken Cutlets | Chicken Milanese | alias Chicken Cutlets, Breaded Chicken Cutlets; already standard |
+| 34 | The Best Hummus | Hummus | saved 20->15 |
+| 35 | The Best Sloppy Joes | Sloppy Joes | already standard |
+| 36 | The Best Grilled Chicken Salad | Grilled Chicken Salad | CREATED (chapter Salads) |
+| 37 | The Best Swedish Meatballs | Swedish Meatballs | already standard |
+| 38 | The Best Baked Mostaccioli | Baked Ziti | alias Baked Mostaccioli; already standard |
+| 39 | The Best Roasted Asparagus | Roasted Asparagus | saved 10->15 |
+| 40 | The Best Roast Chicken | Roast Chicken | saved 20->15; added "Roast Chicken", "Roast Chicken Recipe" |
+| 41 | The Best Grilled Lobster Tails | Grilled Lobster Tail | CREATED (aliases Grilled Lobster Tails; chapter Fish & Shellfish) |
+| 42 | The Best Baked Mac and Cheese | Macaroni and Cheese | alias Baked Mac and Cheese, Baked Macaroni and Cheese; saved 20->15 |
+| 43 | The Best Fried Chicken | Fried Chicken | already standard |
+| 44 | The Best Broccoli-Cheddar Soup | Broccoli Cheddar Soup | already standard |
+| 45 | The Best Garlic Bread | Garlic Bread | saved 10->15 |
+| 46 | The Best Potato and Cheese Pierogi | Pierogi | CREATED (native line pl; aliases Potato and Cheese Pierogi, Pierogi Ruskie; chapter Sandwiches, Pizza & Savory Pastry) |
+| 47 | The Best Tofu Scramble | Tofu Scramble | CREATED (chapter Eggs & Breakfast) |
+| 48 | The Best Pulled Pork | Pulled Pork | already standard |
+| 49 | The Best Shrimp Scampi | Shrimp Scampi | saved 20->15 |
+| 50 | The Best Chicken Tikka Masala | Chicken Tikka Masala | CREATED (chapter Poultry) |
+| 51 | The Best Chicken Noodle Soup | Chicken Noodle Soup | saved 20->15 |
+| 52 | The Best Lasagna | Lasagna | saved 10->15; searched 25->40; added "Lasagna", "Lasagna Recipe" |
+| 53 | The Best Buttermilk Pancakes | Buttermilk Pancakes | saved 10->15; searched 35->40 |
+| 54 | The Best Bread Pudding | Bread Pudding | already standard |
+| 55 | The Best Chicken Piccata | Chicken Piccata | saved 16->15 |
+| 56 | The Best Lentil Soup | Lentil Soup | saved 20->15 |
+| 57 | The Best Chicken Parmesan | Chicken Parmigiana | alias Chicken Parmesan, Chicken Parm; saved 20->15 |
+| 58 | The Best Beef Stew | Beef Stew | saved 25->15 |
+| 59 | The Best Crepes | Crêpes | alias Crepes; already standard |
+| 60 | The Best Marinade for Chicken Wings | Chicken Wings | saved 30->15 |
+| 61 | The Best Cinnamon Rolls | Cinnamon Roll | saved 10->15 |
+| 62 | The Best Grilled Salmon | Grilled Salmon | CREATED (chapter Fish & Shellfish) |
+| 63 | The Best Focaccia | Focaccia | saved 20->15 |
+| 64 | The Best Carbonara | Carbonara | saved 10->15 |
+| 65 | The Best Meatloaf | Meatloaf | saved 10->15 |
+| 66 | The Best American Potato Salad | Potato Salad | alias American Potato Salad, Classic American Potato Salad; saved 20->15 |
+| 67 | The Best Bacon Cheeseburger | Bacon Cheeseburger | CREATED (under Hamburger; chapter Sandwiches, Pizza & Savory Pastry) |
+| 68 | The Best Crab Cakes | Crab Cakes | saved 30->15 |
+| 69 | The Best Samosas | Samosas | CREATED (native line hi; aliases Samosa, Aloo Samosa; chapter Sandwiches, Pizza & Savory Pastry) |
+| 70 | The Best Vinegar Coleslaw | Coleslaw | alias Vinegar Coleslaw, Vinegar Slaw; already standard |
+| 71 | The Best Butter Chicken | Butter Chicken | already standard |
+| 72 | The Best French Toast | French Toast | saved 10->15; added "French Toast Recipe" |
+| 73 | The Best Ratatouille | Ratatouille | saved 10->15 |
+| 74 | The Best Corn Casserole | Corn Casserole | saved 10->15 |
+| 75 | The Best Red Chicken Enchiladas | Chicken Enchiladas | CREATED (under Enchiladas; aliases Red Chicken Enchiladas; chapter Casseroles & Baked Dishes) |
+| 76 | The Best Chili | Chili | already standard |
+| 77 | The Best Egg Salad | Egg Salad | CREATED (chapter Salads) |
+| 78 | The Best Turkey Meatballs | Turkey Meatballs | saved 10->15; searched 25->40 |
+| 79 | The Best Spinach Artichoke Dip | Spinach Artichoke Dip | saved 5->15; searched 30->40 |
+| 80 | The Best Deviled Eggs | Deviled Eggs | saved 10->15; searched 30->40 |
+| 81 | The Best Bolognese | Bolognese | saved 30->15 |
+| 82 | The Best Beef Stroganoff | Stroganoff | saved 10->15 |
+| 83 | The Best Guacamole | Guacamole | saved 10->15 |
+| 84 | The Best Pork Enchiladas | Enchiladas | alias Pork Enchiladas; saved 20->15 |
+| 85 | The Best Scones | Scones | already standard |
+| 86 | The Best Chicken Marsala | Chicken Marsala | already standard |
+| 87 | The Best Tuna Salad | Tuna Salad | already standard |
+| 88 | The Best Crispy Tofu | Crispy Tofu | CREATED (chapter Beans, Legumes & Tofu) |
+| 89 | The Best Chicken Salad | Chicken Salad | already standard |
+| 90 | The Best Granola | Granola | saved 20->15 |
+| 91 | The Best French Onion Soup | French Onion Soup | already standard |
+| 92 | The Best Baked Beans | Boston Baked Beans | alias Baked Beans; saved 30->15; added "Boston Baked Beans" |
+| 93 | The Best French Toast Casserole | French Toast Casserole | CREATED (under French Toast; chapter Eggs & Breakfast) |
+| 94 | The Best Parker House Rolls | Parker House Rolls | CREATED (chapter Breads) |
+| 95 | The Best Homemade Applesauce | Apple Sauce | alias Applesauce, Homemade Applesauce; already standard |
+| 96 | The Best Roasted Brussels Sprouts | Roasted Brussels Sprouts | already standard |
+| 97 | The Best Chicken and Dumplings | Chicken and Dumplings | already standard |
+| 98 | The Best Risotto | Risotto | saved 10->15; added "Risotto" |
+| 99 | The Best Shepherd's Pie | Shepherds Pie | saved 20->15 |
+| 100 | The Best Tomato Sauce | Tomato Sauce | saved 20->15 |
+| 101 | The Best Roasted Fennel | Roasted Fennel | CREATED (under Fennel; chapter Vegetables) |
+| 102 | The Best Slow-Cooker Little Smokies | Little Smokies | CREATED (aliases Slow-Cooker Little Smokies, Cocktail Smokies; chapter Appetizers & Starters) |
+| 103 | The Best Ganache | Ganache | CREATED (chapter Sauces, Dressings & Condiments) |
+| 104 | The Best Brisket | Brisket | CREATED (parent of Braised Brisket; chapter Meat) |
+
+Queued 85 jobs: 4450..4534 (last is the dish check). Jobs run four at a time.
+
+Totals for slides 1-104: created 24, aliases 16 slides, the rest existing dishes.
