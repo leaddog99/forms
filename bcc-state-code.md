@@ -9,6 +9,33 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-21 — AI models in System settings; video check v3/v4; dish at extract; Dish/Domain/Channel on the form; sidebar search feedback; search log
+
+**AI models are System settings (6a2b1fa).** Model ids live in system_config, not code. Side-by-side test moved seven jobs to cheaper models (Haiku 5.5, Luna, Terra, Sonnet 5.5). Verified on the Tsoureki, Tzatziki and Youvetsi refreshes: every journal row on the new models; the markdown cache hit 26 of 38.
+
+**Video check (d2ce4e7, c1e43e8).**
+- v3: one rule set for every video, judged by gpt-6.1-terra (9 of 10 against hand verdicts, as Opus 4.8; $0.005 vs $0.044 a video).
+- v4: a figure CLOSE to the video's ("4-6 min" for the cook's 3-5) is set to the video's and recorded as `corrected` on the verdict, shown on the form and the dish page. A figure no source states still fails.
+- Re-runs under v3: Kalamari Psito 0 -> 1 seated, Avgofetes 0 -> 1, Banitsa still 0 (now for a coherent reason: listed salt and butter amounts unused).
+- IDEA (not built): on a fail, hand the findings back to the reader for one re-read before dropping the video.
+
+**Recipe form (d2ce4e7, 092d126).** Dish and Domain beside Chapter, and Channel beside Domain for videos (709 of 713 library YouTube recipes have one). Each has a launch arrow that searches the LIBRARY sidebar and opens the first result. Dish shows only for a filed dish; Domain whenever there is a host, resolved to its publisher (ricette.giallozafferano.it searches giallozafferano.it). The dish is matched at extract time.
+
+**Sidebar search feedback (5bd1530, a7d86a9).** Following the research plan: chips for every filter in place, "N of T recipes", Clear filters, a 12 s Undo; an empty list offers "Remove X · n" from the server's relax counts; the search lives in the address hash (back/refresh/links); Apply reads "Show N recipes"; channel filter with counts.
+
+**Search log (a7d86a9, input/pipeline/search_log.py).** search_events (every first-page search: query, filters, what was understood, matched, via, ms) and search_opens (the recipe opened, its position), owner-checked. User: this is a profiling asset for personalization and monetization later.
+
+**Member recipe page: proposal only** (docs/recipe-editor-member-variant.md). Four open questions wait for the user.
+
+**NEEDS bcc_restart.bat** for the server half of a7d86a9/c1e43e8 (relax counts, channel facet, search log, the opened endpoint, v4 on hand saves).
+
+**Open:**
+- 30 held megarun dish jobs still cancelled (held_jobs2.json minus 4801, 4802, 4811); resume only on the user's OK.
+- Health-check banner "Backup check found 12 problems: database error": not yet investigated.
+- Chips "+N more" overflow on phones; the staff form onto the field kit; the chef-collection extract; Authors -> Chefs rename (asked, no answer); model/price watch job.
+
+---
+
 ## Session log — 2026-12-20 — field kit; passkeys + trusted devices; dish filing; dish filter; no SQLite; meaning search; sentence reader; book gateway (MCP); Norton removed
 
 **Field kit on the dish form (857b847, 06528dc).** Every input is dressed by LibraryShell.dressField (launch, copy and clear inside the right edge). The parent field gained a dish launcher; clearing the parent puts the change on the Save button.
