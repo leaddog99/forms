@@ -32,7 +32,8 @@ Running state log for the recipe forms project. Append-only style; prune as item
 **Open:**
 - 30 held megarun dish jobs still cancelled (held_jobs2.json minus 4801, 4802, 4811); resume only on the user's OK.
 - Health-check banner "Backup check found 12 problems: database error": not yet investigated.
-- Chips "+N more" overflow on phones; the staff form onto the field kit; the chef-collection extract; Authors -> Chefs rename (asked, no answer); model/price watch job.
+- FIELD KIT ROLLOUT (deferred by the user 12-21): the recipe form is done (✕/copy/open on every box, built and checked in Chrome). Still to do, in this order: Affiliates, Reviews, Products, Domains, Cuisines, Users, Interludes, Curated collections, Chefs, Channels, then the small pages; replace urlControl/urlField with the kit as each page moves.
+- Chips "+N more" overflow on phones; the chef-collection extract; Authors -> Chefs rename (asked, no answer); model/price watch job.
 
 ---
 

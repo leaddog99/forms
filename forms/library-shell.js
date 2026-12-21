@@ -2454,39 +2454,6 @@
       '</div></div>';
   }
 
-  // Retrofit the shared ↗/⧉ icons onto URL inputs that ALREADY exist in static
-  // markup (memory/feedback_url_field_control). urlField() builds a field from
-  // scratch, which suits the ACDV editors because they render their HTML from
-  // template strings — but the recipe form is hand-written markup with save reads
-  // bound to specific ids, so rewriting it to use urlField would be a large,
-  // risky diff for a cosmetic win. This decorates in place instead: the input
-  // keeps its id, type, styles and event handlers untouched.
-  //
-  // Icons act on the input's LIVE value through the one delegated handler that
-  // urlControl's inputId mode already wires, so there is no per-field click
-  // plumbing and no second copy implementation.
-  function attachUrlControls(ids) {
-    (Array.isArray(ids) ? ids : [ids]).forEach(function (id) {
-      const input = document.getElementById(id);
-      if (!input || input.type === 'hidden') return;
-      if (input.parentElement && input.parentElement.classList.contains('ls-url-wrap')) return;  // idempotent
-      // Always interpose a positioning wrapper — the icons now sit INSIDE the
-      // input, so unlike the old beside-the-input row there is nothing to reuse
-      // and nothing that can wrap. Inheriting the input's flex sizing keeps a
-      // field that already lived in a flex row (bccPermalink) laid out the same.
-      const wrap = document.createElement('div');
-      wrap.className = 'ls-url-wrap';
-      const cs = (function () { try { return window.getComputedStyle(input); } catch (e) { return null; } })();
-      if (cs && cs.flex && cs.flex !== '0 1 auto') wrap.style.flex = cs.flex;
-      input.parentNode.insertBefore(wrap, input);
-      wrap.appendChild(input);
-      input.style.flex = '';
-      input.style.minWidth = '0';
-      if (input.value && !input.title) input.title = input.value;   // hover shows the full URL
-      wrap.insertAdjacentHTML('beforeend', urlControl(input.value, { inputId: id }));
-    });
-  }
-
   // ---------------------------------------------------------------------------
   // FIELD KIT (curator 2026-12-20; canvas "Field controls and dish sidebar",
   // memory/feedback_field_sizes). ONE dressing for every text box and text area:
@@ -2502,7 +2469,7 @@
   // except search boxes and numbers. Clear: every editable field; it deletes
   // through the browser's editing so Ctrl+Z brings the text back, and it fires
   // input/change like typing (so a form's Save lights up).
-  // data-kit="off" on a field leaves it alone. Icons act on the LIVE value.
+  // data-kit="off" on a field leaves it alone; data-copy="off" drops copy (a short field). Icons act on the LIVE value.
   // ---------------------------------------------------------------------------
   const fieldLaunchers = {};
   const _FK_SVG = {
@@ -2525,6 +2492,8 @@
         'color:var(--ink,#2a211b);background:#fff;border:1px solid var(--line,#e2d6c8);border-radius:10px;' +
         'padding-left:14px;padding-right:calc(var(--fk-n,0) * 36px + 10px)}' +
       'span.ls-fk>input{height:44px;padding-top:0;padding-bottom:0}' +
+      // the kit's clear replaces the browser's own search ✕
+      'span.ls-fk>input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}' +
       'span.ls-fk>textarea{min-height:44px;max-height:50vh;overflow-y:auto;padding-top:10px;padding-bottom:10px;line-height:1.45}' +
       'span.ls-fk>input:focus,span.ls-fk>textarea:focus{outline:0;border-color:var(--accent,#9b4a22);box-shadow:0 0 0 3px var(--accent-soft,#ead3c6)}' +
       '.ls-fk-ic{position:absolute;right:4px;top:4px;display:flex}' +
@@ -2613,7 +2582,7 @@
       const lab = kind === 'url' ? 'Open in a new tab' : kind === 'search' ? 'Search' : kind === 'mail' ? 'Write an email' : 'Open';
       icons.push(btn('launch ' + (kind === 'search' ? 'search' : ''), _FK_SVG[kind] ? kind : 'record', lab, kind));
     }
-    if (kind !== 'search' && t !== 'number') icons.push(btn('copy', 'copy', 'Copy', ''));
+    if (kind !== 'search' && t !== 'search' && t !== 'number' && el.dataset.copy !== 'off') icons.push(btn('copy', 'copy', 'Copy', ''));
     if (editable) icons.push(btn('clear', 'clear', 'Clear', ''));
     const wrap = document.createElement('span');
     wrap.className = 'ls-fk';
@@ -2640,7 +2609,6 @@
     fieldLaunchers,
     urlControl,
     urlField,
-    attachUrlControls,
     passwordField,
     signInDialog,
     unlockDialog,
