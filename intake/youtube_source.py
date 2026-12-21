@@ -101,6 +101,12 @@ class VideoInfo:
     # None / "" when the page does not state them: absent, never zero.
     views: Optional[int] = None
     published: str = ""         # ISO date or datetime, as the page gives it
+    # The page's reaction counts and the channel's size (ytInitialData), for the
+    # video score (2026-12-21, curator: fold the other signals into a video
+    # "PA", the way SEO vendors aggregate signals). None = not stated.
+    likes: Optional[int] = None
+    comments: Optional[int] = None
+    subscribers: Optional[int] = None
 
     @property
     def url(self) -> str:
@@ -111,13 +117,13 @@ class VideoInfo:
         return thumbnail_url(self.video_id)
 
 
-def yt_get(url: str, *, params: Optional[dict] = None, timeout: float = _WATCH_TIMEOUT_S):
+def yt_get(url: str, *, params: Optional[dict] = None, timeout: float = _WATCH_TIMEOUT_S, session=None):
     """GET a public YouTube page the way every reader here does: English, an
     ordinary browser's user agent, and the consent cookies that skip the EU
     consent wall. Raises requests.RequestException; callers handle status.
     (One place: the watch page, the channel resolver and the Videos-tab read
     each carried their own copy, and their user agents had drifted.)"""
-    return requests.get(url, params={"hl": "en", **(params or {})},
+    return (session or requests).get(url, params={"hl": "en", **(params or {})},
                         headers={"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9"},
                         cookies={"CONSENT": "YES+1", "SOCS": "CAI"}, timeout=timeout)
 
@@ -134,6 +140,41 @@ def initial_json(html_text: str, var: str) -> Optional[dict]:
     except json.JSONDecodeError:
         return None
     return obj if isinstance(obj, dict) else None
+
+
+_SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "billion": 1e9}
+_COUNT_TXT = re.compile(r"([\d][\d,.]*)\s*(k|m|b|thousand|million|billion)?\b", re.I)
+
+
+def _count(text: str) -> Optional[int]:
+    """'4,168' / '1.2K' / '39.6 thousand subscribers' -> an int; None if no number."""
+    m = _COUNT_TXT.search(text or "")
+    if not m:
+        return None
+    n = m.group(1).replace(",", "")
+    try:
+        return int(round(float(n) * _SCALE.get((m.group(2) or "").lower(), 1)))
+    except ValueError:
+        return None
+
+
+def engagement(data: dict) -> dict:
+    """likes, comments and subscribers from a watch page's ytInitialData, each
+    None when the page does not state it (absent, never zero). Read by text the
+    page shows, so a layout change loses a figure rather than inventing one."""
+    blob = json.dumps(data, ensure_ascii=False)
+    likes = re.search(r"like this video along with ([\d,]+) other", blob)
+    subs = re.search(r'"subscriberCountText":\s*\{[^}]*?"(?:label|simpleText)":\s*"([^"]+)"', blob)
+    comments = None
+    for p in data.get("engagementPanels") or []:
+        r = (p or {}).get("engagementPanelSectionListRenderer") or {}
+        if "comment" in (r.get("panelIdentifier") or "") or "comment" in (r.get("targetId") or ""):
+            runs = ((((r.get("header") or {}).get("engagementPanelTitleHeaderRenderer") or {})
+                     .get("contextualInfo") or {}).get("runs")) or []
+            comments = _count("".join(x.get("text", "") for x in runs))
+            break
+    return {"likes": _count(likes.group(1)) if likes else None, "comments": comments,
+            "subscribers": _count(subs.group(1)) if subs else None}
 
 
 def _player_response(html_text: str) -> Optional[dict]:
@@ -179,6 +220,7 @@ def fetch_watch(video_id: str, *, timeout: float = _WATCH_TIMEOUT_S,
         unplayable_reason=(status.get("reason") or ""),
         views=int(vd["viewCount"]) if str(vd.get("viewCount") or "").isdigit() else None,
         published=(mf.get("publishDate") or mf.get("uploadDate") or "").strip(),
+        **engagement(initial_json(r.text, "ytInitialData") or {}),
     )
     log(f"[YOUTUBE] {video_id}: {info.title!r} by {info.channel!r}, "
         f"{len(info.description)} desc chars, {info.length_s}s, "
@@ -480,30 +522,75 @@ def _pace(log: Callable[[str], None]) -> None:
         time.sleep(wait)
 
 
-def _paid_api():
-    """A transcript client routed through the paid unblocker proxy, or None when
-    there is no proxy-style unblocker configured or the fallback is switched off."""
+def paid_proxy() -> Optional[str]:
+    """The paid unblocker's proxy address, for a YouTube read the free route was
+    refused (captions since 2026-11-24; search pages only when
+    `youtube_search_paid_fallback` is on). None
+    when the fallback is switched off (`caption_paid_fallback`) or no
+    proxy-style unblocker is configured."""
     if not _setting("caption_paid_fallback", True):
         return None
     try:
         from urllib.parse import quote
-        import requests
-        from youtube_transcript_api import YouTubeTranscriptApi
-        from youtube_transcript_api.proxies import GenericProxyConfig
         from to_markdown import fetch as _f
         cfg = _f._unblocker_cfg()
         if cfg["provider"] not in _f._UNBLOCKER_PROXY_PROVIDERS or not _f._has_creds(cfg):
             return None
         host, port, _hdr = _f._UNBLOCKER_PROXY_PROVIDERS[cfg["provider"]]
-        proxy = (f"http://{quote(cfg['proxy_user'], safe='')}:{quote(cfg['proxy_pass'], safe='')}"
-                 f"@{cfg.get('proxy_host') or host}:{cfg.get('proxy_port') or port}")
-        try:
-            import urllib3
-            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-        except Exception:
-            pass
-        sess = requests.Session()
-        sess.verify = False                    # the unblocker intercepts TLS, as for pages
+        return (f"http://{quote(cfg['proxy_user'], safe='')}:{quote(cfg['proxy_pass'], safe='')}"
+                f"@{cfg.get('proxy_host') or host}:{cfg.get('proxy_port') or port}")
+    except Exception:
+        return None
+
+
+def paid_session():
+    """A requests session through the paid unblocker, or None (see paid_proxy)."""
+    from input.pipeline import paid_service as _paid
+    proxy = paid_proxy()
+    if not proxy or _paid.is_out(_paid.UNBLOCKER):
+        return None
+    import requests
+    try:
+        import urllib3
+        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+    except Exception:
+        pass
+    sess = requests.Session()
+    sess.proxies = {"http": proxy, "https": proxy}
+    sess.verify = False                        # the unblocker intercepts TLS, as for pages
+    return sess
+
+
+def record_paid(url: str, ok: bool, reason: str = "", status_code=None, nbytes=None) -> None:
+    """Put one paid YouTube read (captions, search) in the acquisition ledger,
+    as a page fetch through the unblocker is, so the month's paid requests are
+    counted in one place, and tell the outage guard (input/pipeline/paid_service)
+    whether the account answered. Never raises."""
+    try:
+        from input.pipeline import paid_service as _paid
+        if ok:
+            _paid.mark_ok(_paid.UNBLOCKER)
+        elif _paid.account_refusal(reason):
+            _paid.mark_out(_paid.UNBLOCKER, reason)
+    except Exception:
+        pass
+    try:
+        from input.pipeline import acquisition as _acq
+        _acq.record(url, "unblocker", ok=ok, reason=reason, status_code=status_code, nbytes=nbytes,
+                    stamp_domain=False)
+    except Exception:
+        pass
+
+
+def _paid_api():
+    """A transcript client routed through the paid unblocker, or None."""
+    sess = paid_session()
+    if sess is None:
+        return None
+    try:
+        from youtube_transcript_api import YouTubeTranscriptApi
+        from youtube_transcript_api.proxies import GenericProxyConfig
+        proxy = sess.proxies["https"]
         return YouTubeTranscriptApi(proxy_config=GenericProxyConfig(http_url=proxy, https_url=proxy),
                                     http_client=sess)
     except Exception:
@@ -573,7 +660,9 @@ def fetch_transcript(video_id: str, *, languages: tuple[str, ...] = ("en",),
         try:
             got = _read_captions(paid, video_id, languages)
             source = "unblocker"
+            record_paid(canonical_url(video_id), True)
         except Exception as e:  # noqa: BLE001
+            record_paid(canonical_url(video_id), False, f"captions: {type(e).__name__}: {str(e)[:200]}")
             log(f"[YOUTUBE] {video_id}: captions refused, and the paid retry failed "
                 f"({type(e).__name__}: {str(e)[:120]})")
             return None
@@ -622,6 +711,9 @@ class LadderResult:
     readable: bool = True                   # the watch page gave us its player data
     views: Optional[int] = None             # the page's view count; None = not stated
     published: str = ""                     # the page's publish date; "" = not stated
+    likes: Optional[int] = None             # VideoInfo.likes / comments / subscribers
+    comments: Optional[int] = None
+    subscribers: Optional[int] = None
     written: str = "none"                   # recipe | ingredients | link | none
     has_captions: bool = False              # a caption track exists (a transcript could be read)
     # How many method steps are WRITTEN under the video. A "description" rung
@@ -674,7 +766,17 @@ def views_per_day(views: Optional[int], published: str,
     days counted in whole UTC days. None when either input is missing or the
     date does not parse - absent, never zero. The caller stores the two inputs
     and the method id beside the value."""
-    if views is None or not published:
+    days = age_days(published, now)
+    if views is None or days is None:
+        return None
+    return round(views / max(days, 1), 2)
+
+
+def age_days(published: str, now: Optional[datetime] = None) -> Optional[int]:
+    """Whole UTC days since the video was published; None when the date is
+    missing or does not parse. The same count views_per_day divides by (and
+    comments per day, curator 2026-12-21)."""
+    if not published:
         return None
     try:
         d = datetime.fromisoformat(published.strip().replace("Z", "+00:00"))
@@ -685,8 +787,7 @@ def views_per_day(views: Optional[int], published: str,
             return None
     if d.tzinfo is None:
         d = d.replace(tzinfo=timezone.utc)
-    days = ((now or datetime.now(timezone.utc)) - d).days
-    return round(views / max(days, 1), 2)
+    return ((now or datetime.now(timezone.utc)) - d).days
 
 
 def _strip_title(t: str) -> str:
@@ -778,6 +879,8 @@ def ladder(url: str, *, description: Optional[str] = None, comments: Optional[li
                 caption_language=transcript.language if transcript else "", length_s=length_s,
                 readable=info is not None, has_captions=bool(info.caption_tracks) if info else False,
                 views=info.views if info else None, published=(info.published if info else "") or "",
+                likes=info.likes if info else None, comments=info.comments if info else None,
+                subscribers=info.subscribers if info else None,
                 written_steps=sig.step_lines,
                 written=("recipe" if sig.has_recipe
                          else "ingredients" if (sig.has_ingredient_list

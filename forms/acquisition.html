@@ -94,9 +94,10 @@
       const rows = (report?.by_technique || []);
       if (!rows.length){ $('#stats').innerHTML = `<p class="empty">No attempts in this window yet — the ledger fills as jobs run.</p>`; return; }
       $('#stats').innerHTML = `<table class="stats">
-        <thead><tr><th>technique</th><th>attempts</th><th>ok</th><th>usable</th><th>saved</th><th>cost</th><th>cost / usable</th><th>avg ms</th></tr></thead>
-        <tbody>${rows.map(r => `<tr><td><code>${esc(r.technique)}</code></td><td>${r.n}</td><td>${pct(r.ok_rate)}</td><td>${pct(r.usable_rate)}</td><td>${r.saved_n}</td><td>${fmt(r.cost,1)}</td><td>${fmt(r.cost_per_usable)}</td><td>${fmt(r.ms,0)}</td></tr>`).join('')}</tbody>
+        <thead><tr><th>technique</th><th>attempts</th><th>ok</th><th>usable</th><th>saved</th><th title="Paid requests">paid</th><th title="Data the paid service delivered: it bills by the gigabyte">paid MB</th><th>MB / usable</th><th>avg ms</th></tr></thead>
+        <tbody>${rows.map(r => `<tr><td><code>${esc(r.technique)}</code></td><td>${r.n}</td><td>${pct(r.ok_rate)}</td><td>${pct(r.usable_rate)}</td><td>${r.saved_n}</td><td>${fmt(r.cost,0)}</td><td>${r.cost ? fmt(r.paid_mb,1) : '—'}</td><td>${r.cost ? fmt(r.paid_mb_per_usable) : '—'}</td><td>${fmt(r.ms,0)}</td></tr>`).join('')}</tbody>
       </table>
+      ${(report.paid_by_month||[]).length ? `<p class="sub"><b>Paid data by month</b> (billed by the gigabyte; failed requests mostly record no size): ${report.paid_by_month.map(m => `<span class="pill">${esc(m.month)}: ${m.gb.toFixed(2)} GB · ${m.requests} requests</span>`).join(' ')}</p>` : ''}
       ${(report.failure_classes||[]).length ? `<p class="sub"><b>Failure classes:</b> ${report.failure_classes.slice(0,12).map(f => `<span class="pill" title="${esc(f.technique)}">${esc(f.reason || 'other')} × ${f.n}</span>`).join(' ')}</p>` : ''}`;
     }
 

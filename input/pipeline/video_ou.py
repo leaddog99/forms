@@ -1,0 +1,265 @@
+"""Video PA / DA / OU (curator 2026-12-21; design in docs/universal-score.md).
+
+The text lane judges a page by how far its page authority (PA) lands above or
+below what its site's domain authority (DA) predicts: that gap is OU. This is
+the same measure for a video.
+
+  DA   video_da_v1   its channel's typical views a day (video_score's
+                     channel_typical_v1), on a 0-100 log scale
+  PA   video_pa_v1   the video's own views a day, on the same scale
+                     (views only for now; likes and comments per view are
+                     recorded from 2026-12-21 and get folded in once a fit
+                     shows what they add)
+  OU   video_ou_v1   PA minus the PA a channel of that DA is expected to get,
+                     from a straight-line fit PER CHAPTER (the dish's chapter)
+
+The scale: 20 points per tenfold, 0 at 1 view a day, capped 0-100
+(10 a day = 20, 1,000 = 60, 100,000 = 100). So OU +20 means the video got ten
+times what its channel's size predicts in that chapter.
+
+THE FIT. Every video a dish refresh has read (the acquisition ledger, gate
+'video:*'), not just the winners: the winners all cleared the views floor,
+which flattens the line. One point per video (its latest read), where both its
+views a day and its channel's typical are known. A small chapter leans on the
+line fitted over all chapters: its slope, intercept and spread are blended
+with the pooled ones, weight n / (n + SHRINK_N). Fits are stored in
+`ou_fits` under lane 'video' (chapter '' = all chapters) with their sizes; each saved video
+row keeps its OU with the inputs and the fit it used, so it can be checked and
+recomputed.
+"""
+from __future__ import annotations
+
+import json
+import math
+import statistics
+from datetime import datetime, timezone
+from typing import Optional
+
+
+PA_METHOD = "video_pa_v1"
+DA_METHOD = "video_da_v1"
+OU_METHOD = "video_ou_v1"
+LANE = "video"
+POINTS_PER_TENFOLD = 20.0
+SHRINK_N = 25          # default of the System setting video_ou_shrink_n
+MIN_POINTS = 3         # below this a chapter has no line of its own
+
+
+def _shrink_n() -> float:
+    """How many videos a chapter needs to count half against the pooled line
+    (System setting `video_ou_shrink_n`)."""
+    try:
+        from input.pipeline.system_config import get_setting
+        return max(1.0, float(get_setting("video_ou_shrink_n", SHRINK_N)))
+    except Exception:
+        return float(SHRINK_N)
+
+
+def min_da() -> float:
+    """The smallest channel judged: DA of the views floor (System setting
+    `video_min_views_per_day`, 10 = DA 20). A channel whose typical video would
+    not clear our own floor is not a fair line to beat. Chosen 2026-12-21 from
+    six fits (none, 5, 10, 15, 20, 25): the line hardly moved (slope 0.51-0.55,
+    spread 14.6-14.8), so the floor only decides which videos are judged."""
+    try:
+        from input.pipeline.system_config import get_setting
+        return scale(float(get_setting("video_min_views_per_day", 10) or 0)) or 0.0
+    except Exception:
+        return scale(10)
+
+
+def scale(views_per_day) -> Optional[float]:
+    """Views a day -> 0-100 (20 points per tenfold). None when not stated."""
+    if views_per_day is None:
+        return None
+    v = float(views_per_day)
+    if v <= 0:
+        return 0.0
+    return round(max(0.0, min(100.0, POINTS_PER_TENFOLD * math.log10(v))), 1)
+
+
+def too_new(published: str, read_at: str) -> bool:
+    """Read under video_min_age_days after upload: a new video's first days inflate
+    its views a day (the Ham video, 2026-12-21: 35,182 views at 2 days read as
+    17,591 a day, about 1,200 at a month). The channel figure already leaves
+    such uploads out; so does this. Unknown dates are not 'too new'."""
+    from intake.youtube_source import age_days
+    try:
+        at = datetime.fromisoformat(str(read_at).replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    age = age_days(published or "", at)
+    from input.pipeline.video_score import min_age_days
+    return age is not None and age < min_age_days()
+
+
+def _line(points: list[tuple[float, float]]) -> Optional[dict]:
+    if len(points) < MIN_POINTS:
+        return None
+    xs, ys = zip(*points)
+    if len(set(xs)) < 2:
+        return None
+    slope, intercept = statistics.linear_regression(xs, ys)
+    res = [y - (intercept + slope * x) for x, y in points]
+    return {"slope": slope, "intercept": intercept, "sigma": statistics.pstdev(res), "n": len(points)}
+
+
+def fit(points_by_chapter: dict[str, list[tuple[float, float]]]) -> dict[str, dict]:
+    """{chapter: [(da, pa), ...]} -> {chapter: line}; '' is the pooled line.
+    Pure: the database half is `refit`."""
+    pooled = _line([p for pts in points_by_chapter.values() for p in pts])
+    k = _shrink_n()
+    if not pooled:
+        return {}
+    out = {"": dict(pooled, weight=1.0)}
+    for ch, pts in points_by_chapter.items():
+        if not ch:
+            continue
+        own = _line(pts)
+        w = len(pts) / (len(pts) + k) if own else 0.0
+        mix = (lambda k: w * own[k] + (1 - w) * pooled[k]) if own else (lambda k: pooled[k])
+        out[ch] = {"slope": mix("slope"), "intercept": mix("intercept"), "sigma": mix("sigma"),
+                   "n": len(pts), "weight": round(w, 3)}
+    return out
+
+
+def compute(views_per_day, channel_typical, chapter: str, fits: dict[str, dict], *,
+            short=False, young=False) -> dict:
+    """The video's PA, DA and OU: value + methods + inputs + the fit used.
+    `ou` is None (absent), with `why`, when the video is a Short (no comparable
+    channel figure), was read under video_min_age_days old (`young`), an input is
+    missing, its channel is under min_da(), or there is no fit yet."""
+    pa, da = scale(views_per_day), scale(channel_typical)
+    line = fits.get(chapter or "") or fits.get("")
+    ou = expected = None
+    from input.pipeline.video_score import min_age_days
+    why = ("a Short" if short else f"read under {min_age_days()} days after upload" if young
+           else "views or channel not measured" if pa is None or da is None
+           else f"channel too small to judge (DA under {min_da():g})" if da < min_da()
+           else "no fit yet" if not line else None)
+    if why is None:
+        expected = line["intercept"] + line["slope"] * da
+        ou = round(pa - expected, 1)
+    return {"pa": None if young else pa, "da": da, "ou": ou, "why": why,
+            "expected_pa": None if expected is None else round(expected, 1),
+            "ou_sigmas": None if ou is None or not line["sigma"] else round(ou / line["sigma"], 2),
+            "method": OU_METHOD, "pa_method": PA_METHOD, "da_method": DA_METHOD,
+            "chapter": chapter or "", "views_per_day": views_per_day, "channel_typical": channel_typical,
+            "fit": None if not line else {"chapter": chapter if fits.get(chapter or "") else "",
+                                          **{k: round(line[k], 4) for k in ("slope", "intercept", "sigma")},
+                                          "n": line["n"], "weight": line.get("weight")}}
+
+
+# ------------------------------------------------------------------ database
+_table_ready = False
+
+
+def _ensure(conn) -> None:
+    global _table_ready
+    if _table_ready:
+        return
+    # ONE table for every lane's lines (video now; web when S is built,
+    # docs/universal-score.md): derived values, replaced whole on a refit, so
+    # they live here rather than on the curated chapters table.
+    conn.execute("""CREATE TABLE IF NOT EXISTS ou_fits (
+        lane text NOT NULL, chapter text NOT NULL, slope double precision,
+        intercept double precision, sigma double precision, n integer,
+        weight double precision, method text NOT NULL, fitted_at text NOT NULL,
+        PRIMARY KEY (lane, chapter))""")
+    conn.commit()
+    _table_ready = True
+
+
+def load_fits(conn) -> dict[str, dict]:
+    _ensure(conn)
+    return {r[0]: {"slope": r[1], "intercept": r[2], "sigma": r[3], "n": r[4], "weight": r[5]}
+            for r in conn.execute("SELECT chapter, slope, intercept, sigma, n, weight FROM ou_fits "
+                                  "WHERE lane = ? AND method = ?", (LANE, OU_METHOD)).fetchall()}
+
+
+def dish_chapter(conn, dish_name: str) -> str:
+    row = conn.execute("SELECT chapter FROM dishes WHERE name = ?", (dish_name,)).fetchone()
+    return (row[0] or "") if row else ""
+
+
+def _population(conn) -> dict[str, list[tuple[float, float]]]:
+    """(DA, PA) per chapter: each video's latest read in the ledger whose views a
+    day and channel typical are both known."""
+    rows = conn.execute("""
+        SELECT DISTINCT ON (a.url_normalized) d.chapter,
+               (a.notes::jsonb #>> '{views_per_day}')::float, b.typical_vpd,
+               (a.notes::jsonb #>> '{length_s}')::int, a.ts, a.notes::jsonb #>> '{published}',
+               (a.notes::jsonb #>> '{age_days}')::float
+          FROM acquisition_attempts a
+          JOIN jobs j ON j.id = a.job_id AND j.entity_ref LIKE 'dish:%'
+          JOIN dishes d ON d.name = substr(j.entity_ref, 6)
+          JOIN channel_view_baselines b ON b.channel_id = (a.notes::jsonb #>> '{channel_id}')
+         WHERE a.gate LIKE 'video:%' AND a.notes LIKE '{%'
+           AND (a.notes::jsonb #>> '{views_per_day}') IS NOT NULL AND b.typical_vpd > 0
+         ORDER BY a.url_normalized, a.id DESC""").fetchall()
+    from input.pipeline.video_score import is_short
+    floor = min_da()
+    out: dict[str, list] = {}
+    from input.pipeline.video_score import min_age_days
+    for ch, vpd, typ, length_s, read_at, published, age in rows:
+        if (is_short(length_s) or too_new(published, read_at) or scale(typ) < floor
+                or (age is not None and age < min_age_days())):
+            continue
+        out.setdefault(ch or "", []).append((scale(typ), scale(vpd)))
+    return out
+
+
+def refit(conn, *, log=print) -> dict[str, dict]:
+    """Fit the lines from the ledger and store them (replacing this method's)."""
+    _ensure(conn)
+    pop = _population(conn)
+    fits = fit(pop)
+    now = datetime.now(timezone.utc).isoformat()
+    conn.execute("DELETE FROM ou_fits WHERE lane = ?", (LANE,))
+    for ch, f in fits.items():
+        conn.execute("INSERT INTO ou_fits(lane, chapter, slope, intercept, sigma, n, weight, method, fitted_at) "
+                     "VALUES(?,?,?,?,?,?,?,?,?)",
+                     (LANE, ch, f["slope"], f["intercept"], f["sigma"], f["n"], f["weight"], OU_METHOD, now))
+    conn.commit()
+    p = fits.get("")
+    if p:
+        log(f"[VIDEO-OU] fitted {sum(len(v) for v in pop.values())} videos in {len(fits) - 1} chapters; "
+            f"all chapters: PA = {p['intercept']:.1f} + {p['slope']:.2f} x DA, spread {p['sigma']:.1f}")
+    return fits
+
+
+def backfill(conn, *, log=print) -> dict:
+    """Stamp `_master.video.ou` on every saved video row from the current fits
+    (rewrites it: a refit changes every OU)."""
+    fits = load_fits(conn)
+    rows = conn.execute("""
+        SELECT m.id, COALESCE(d.chapter, ''), m.data #> '{_master,video,score}',
+               m.data #>> '{_master,video,published}', m.data #>> '{_master,refreshed_at}'
+          FROM master_recipes m
+          LEFT JOIN dishes d ON d.name = (m.data #>> '{_master,dish}')
+         WHERE m.user_id = 0 AND m.master_kind = 'video'""").fetchall()
+    done = 0
+    for rid, ch, sc, published, read_at in rows:
+        sc = (json.loads(sc) if isinstance(sc, str) else sc) or {}
+        o = compute(sc.get("views_per_day"), sc.get("channel_typical"), ch, fits, short=bool(sc.get("short")),
+                    young=too_new(published or "", read_at or ""))
+        conn.execute("UPDATE master_recipes SET data = jsonb_set(data, '{_master,video,ou}', ?::jsonb) "
+                     "WHERE id = ?", (json.dumps(o), rid))
+        done += o["ou"] is not None
+    conn.commit()
+    log(f"[VIDEO-OU] {len(rows)} saved videos: {done} with an OU, {len(rows) - done} without "
+        "(a Short, read too new, a channel too small, or not measured)")
+    return {"rows": len(rows), "with_ou": done}
+
+
+if __name__ == "__main__":
+    import sys
+    from input.pipeline.db import connect
+    c = connect()
+    try:
+        if "fit" in sys.argv[1:] or "all" in sys.argv[1:]:
+            refit(c)
+        if "backfill" in sys.argv[1:] or "all" in sys.argv[1:]:
+            backfill(c)
+    finally:
+        c.close()

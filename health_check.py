@@ -685,6 +685,26 @@ def check_gateway(r, conn) -> None:
                  look_at=["input/pipeline/book_gateway.py", "server log lines starting [GATEWAY]"])
 
 
+def check_paid_services(r, conn) -> None:
+    """A paid service out of plan quota (input/pipeline/paid_service.py), and the
+    pages lost to it: fetch failures that would have made their dish's list."""
+    try:
+        rows = conn.execute("SELECT service, since, last_seen, refused, reason FROM paid_service_outages").fetchall()
+    except Exception:  # noqa: BLE001  (table appears on the first outage)
+        conn.rollback()
+        return
+    for service, since, last_seen, refused, reason in rows:
+        lost = conn.execute(
+            "SELECT count(*) FROM dish_rejects r JOIN dishes d ON d.name = r.dish_name "
+            "WHERE r.reason LIKE 'fetch-failed%' AND r.created_at >= ? AND r.ou >= d.last_run_bottom_ou",
+            (since,)).fetchone()[0]
+        _problem(r, f"the paid {service} is OUT OF PLAN QUOTA since {since[:16]} UTC "
+                    f"({refused} refusals; {lost} fetch-failed pages since then would have made their dish's list)",
+                 expected="the paid fetch service answers (plan renewed, card current)",
+                 evidence=[reason, f"last refusal {last_seen}"],
+                 look_at=["the provider's dashboard: plan and billing", "input/pipeline/paid_service.py"])
+
+
 def check_service(r) -> None:
     import subprocess
     out = subprocess.run(["sc", "query", "BCC"], capture_output=True, text=True, timeout=30).stdout
@@ -767,7 +787,8 @@ def run(r) -> None:
                      ("mail", lambda: check_mail(r)),
                      ("jobs", lambda: check_jobs(r, conn)),
                      ("readers", lambda: check_heavy_readers(r, conn)),
-                     ("gateway", lambda: check_gateway(r, conn))):
+                     ("gateway", lambda: check_gateway(r, conn)),
+                     ("paid services", lambda: check_paid_services(r, conn))):
         try:
             fn()
         except Exception as e:  # noqa: BLE001

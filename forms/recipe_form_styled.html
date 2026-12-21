@@ -2833,6 +2833,11 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             <span class="score-value empty" id="score_video_score">—</span>
             <span class="exc-chip-basis" id="score_video_score_basis"></span>
           </div>
+          <div class="score-chip hidden" id="score_video_ou_chip">
+            <span class="score-label">Video OU</span>
+            <span class="score-value empty" id="score_video_ou">—</span>
+            <span class="exc-chip-basis" id="score_video_ou_basis"></span>
+          </div>
           <div class="score-chip hidden" id="score_video_how_chip">
             <span class="score-label">Video recipe</span>
             <span class="score-value empty" id="score_video_how">—</span>
@@ -3914,7 +3919,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // says so rather than showing a zero. -> true when the chips are shown.
     function fillVideoChips(recipe) {
       const v = recipe && recipe._master && recipe._master.video;
-      const ids = ['score_video_vpd_chip', 'score_video_score_chip', 'score_video_how_chip'];
+      const ids = ['score_video_vpd_chip', 'score_video_score_chip', 'score_video_ou_chip', 'score_video_how_chip'];
       ids.forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !v); });
       if (!v) return false;
       const put = (id, text, empty) => {
@@ -3937,13 +3942,23 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         put('score_video_score_basis', sc.short ? `a Short (${sc.length_s}s): no comparable channel figure`
           : v.score ? "its channel could not be measured" : 'kept before videos were scored', false);
       }
+      // PA / DA / OU against the dish's chapter line (input/pipeline/video_ou.py)
+      const ou = v.ou || {};
+      if (typeof ou.ou === 'number') {
+        put('score_video_ou', (ou.ou > 0 ? '+' : '') + ou.ou.toFixed(1), false);
+        put('score_video_ou_basis', `PA ${ou.pa.toFixed(0)} · DA ${ou.da.toFixed(0)} · `
+          + (ou.fit && ou.fit.chapter ? `${ou.fit.chapter} line` : 'all-chapters line'), false);
+      } else {
+        put('score_video_ou', '—', true);
+        put('score_video_ou_basis', ou.why || (sc.short ? 'a Short' : 'not measured'), false);
+      }
       const how = { description: 'written under the video', ingredients: 'ingredients written, method spoken',
                     transcript: 'spoken only' }[v.class] || (v.class || '—');
       put('score_video_how', how, !v.class);
       const mc = v.method_check;
       const fixed = (mc && mc.corrected || []).length;
       put('score_video_how_basis', mc ? `method check: ${mc.verdict === 'pass' ? 'passed' : mc.verdict}`
-        + (fixed ? ` · ${fixed === 1 ? '1 figure' : fixed + ' figures'} set to the video's` : '')
+        + (fixed ? ` · ${fixed === 1 ? '1 detail' : fixed + ' details'} set to the video's` : '')
         : (v.method_from === 'captions' ? 'read from the captions' : 'nothing spoken to check'), false);
       return true;
     }

@@ -36,6 +36,9 @@ DB_PATH = os.path.join(_ROOT, "recipes.db")
 TECHNIQUES_DOC = os.path.join(_ROOT, "docs", "acquisition-techniques.md")
 
 TECHNIQUES = ("cache", "direct", "unblocker", "unblocker_render", "wayback", "walker", "human")
+# The paid service bills by DATA (gigabytes delivered: Oxylabs, curator
+# 2026-12-21), so the reports total paid `bytes` as MB/GB; COST_UNITS stays a
+# count of paid requests. A failed paid request usually records no size.
 # Credits per attempt. The unblocker's render is one RENDER credit, priced
 # several× a static one by every provider; recorded as 1 unit of its own kind.
 COST_UNITS = {"cache": 0.0, "direct": 0.0, "unblocker": 1.0, "unblocker_render": 1.0,
@@ -461,6 +464,7 @@ def report(conn: sqlite3.Connection, *, days: int = 90, domain: Optional[str] = 
     args = (since, _host(domain)) if domain else (since,)
     q = ("SELECT {grp} technique, COUNT(*) n, SUM(ok) ok_n, SUM(COALESCE(usable,0)) usable_n, "
          "SUM(saved) saved_n, SUM(cost_units) cost, AVG(ms) ms, "
+         "SUM(CASE WHEN cost_units > 0 THEN COALESCE(bytes, 0) ELSE 0 END) paid_bytes, "
          "SUM(CASE WHEN reason='' OR reason IS NULL THEN 0 ELSE 1 END) fails "
          "FROM acquisition_attempts WHERE " + where + " GROUP BY {grp} technique ORDER BY {grp} technique")
 
@@ -473,6 +477,8 @@ def report(conn: sqlite3.Connection, *, days: int = 90, domain: Optional[str] = 
             d["ok_rate"] = round(d["ok_n"] / d["n"], 3) if d["n"] else None
             d["usable_rate"] = round(d["usable_n"] / d["n"], 3) if d["n"] else None
             d["cost_per_usable"] = round(d["cost"] / d["usable_n"], 2) if d["usable_n"] else None
+            d["paid_mb"] = round((d.pop("paid_bytes") or 0) / 1e6, 1)
+            d["paid_mb_per_usable"] = round(d["paid_mb"] / d["usable_n"], 2) if d["usable_n"] else None
             d["ms"] = int(d["ms"]) if d["ms"] is not None else None
             out.append(d)
         return out
@@ -480,8 +486,12 @@ def report(conn: sqlite3.Connection, *, days: int = 90, domain: Optional[str] = 
     reasons = conn.execute(
         "SELECT technique, reason, COUNT(*) n FROM acquisition_attempts WHERE " + where +
         " AND ok = 0 GROUP BY technique, reason ORDER BY n DESC LIMIT 40", args).fetchall()
+    months = conn.execute(
+        "SELECT substr(ts, 1, 7) m, COUNT(*), COALESCE(SUM(bytes), 0) FROM acquisition_attempts "
+        "WHERE cost_units > 0 GROUP BY 1 ORDER BY 1 DESC LIMIT 12").fetchall()
     return {"days": days, "domain": _host(domain) if domain else None,
             "by_technique": rows(""), "by_domain": rows("domain,"),
+            "paid_by_month": [{"month": m, "requests": n, "gb": round(b / 1e9, 3)} for m, n, b in months],
             "failure_classes": [{"technique": t, "reason": r, "n": n} for t, r, n in reasons]}
 
 
@@ -497,9 +507,11 @@ def run_summary(conn: sqlite3.Connection, job_id: int, *, max_hosts: int = 12) -
     """
     ensure_tables(conn)
     routes = [
-        {"technique": t, "attempts": n, "got": int(ok or 0), "paid_units": float(cost or 0)}
-        for t, n, ok, cost in conn.execute(
-            "SELECT technique, COUNT(*), SUM(ok), SUM(cost_units) FROM acquisition_attempts "
+        {"technique": t, "attempts": n, "got": int(ok or 0), "paid_units": float(cost or 0),
+         "paid_mb": round(float(pb or 0) / 1e6, 1)}
+        for t, n, ok, cost, pb in conn.execute(
+            "SELECT technique, COUNT(*), SUM(ok), SUM(cost_units), "
+            "SUM(CASE WHEN cost_units > 0 THEN COALESCE(bytes, 0) ELSE 0 END) FROM acquisition_attempts "
             "WHERE job_id = ? AND technique <> ? GROUP BY technique", (job_id, VIDEO_TECHNIQUE))]
     order = {t: i for i, t in enumerate(TECHNIQUES)}
     routes.sort(key=lambda r: order.get(r["technique"], 99))
@@ -538,6 +550,7 @@ def run_summary(conn: sqlite3.Connection, job_id: int, *, max_hosts: int = 12) -
                  "classes": classes}
     return {"job_id": job_id, "routes": routes, "urls": {"tried": tried, "got": int(got)},
             "paid_units": round(sum(r["paid_units"] for r in routes), 1),
+            "paid_mb": round(sum(r["paid_mb"] for r in routes), 1),
             "rate_wait_s": int(wait_ms / 1000), "unreachable": unreachable, "video": video}
 
 

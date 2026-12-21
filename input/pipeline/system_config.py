@@ -634,7 +634,33 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "Views per day = total views divided by days since it was published. "
                        "Of the first 49 recipe videos read, 14 were under 10 a day and the next "
                        "lowest was 27. 0 turns the floor off. Since 2026-11-28 this is the fixed "
-                       "minimum under the per-dish bar below.",
+                       "minimum under the per-dish bar below. Since 2026-12-21 it also sets the "
+                       "smallest channel the video OU judges: a channel whose typical video gets "
+                       "fewer views a day than this gets no OU (10 = DA 20).",
+    },
+    {
+        "key": "video_min_age_days",
+        "value": 14,
+        "type": "int",
+        "category": "Limits",
+        "label": "Video score: ignore uploads younger than N days",
+        "description": "A new upload's first days inflate its views per day (a video read at 2 "
+                       "days old showed 17,591 a day; about 1,200 a month later). Uploads younger "
+                       "than this are left out of a channel's typical figure, and a video read "
+                       "this young gets no PA or OU. Changing it applies to channels as they are "
+                       "next measured (their figure is kept 30 days) and to the next refit.",
+    },
+    {
+        "key": "video_ou_shrink_n",
+        "value": 25,
+        "type": "int",
+        "category": "Limits",
+        "label": "Video OU: videos a chapter needs to trust its own line",
+        "description": "The video OU compares each video with a line fitted for its dish's "
+                       "chapter. A small chapter's line is blended with the line over all "
+                       "chapters: with this many videos it counts half, with fewer it leans on "
+                       "the all-chapters line, with many more it is nearly its own. Applies at "
+                       "the next refit (python -m input.pipeline.video_ou all).",
     },
     {
         "key": "dish_refresh_log_detail_file",
@@ -675,31 +701,51 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "day of rapid reading. 0 = no wait.",
     },
     {
+        "key": "paid_outage_recheck_minutes",
+        "value": 30,
+        "type": "int",
+        "category": "Limits",
+        "label": "Paid fetch service out of plan quota: try it again after (minutes)",
+        "description": "When the paid fetch service refuses the ACCOUNT (plan quota reached, "
+                       "billing), every job stops using it, says so in its log, and the health "
+                       "check reports it. After this many minutes the next job tries once more: "
+                       "an answer clears the outage, a refusal pauses it again. Added 2026-12-21 "
+                       "after a used-up plan cost 323 qualifying pages in one day unnoticed.",
+    },
+    {
         "key": "video_search",
         "value": True,
         "type": "bool",
         "category": "Limits",
-        "label": "Run a video search for each dish",
-        "description": "When a dish's web results hold few videos, run one extra search limited "
-                       "to YouTube so the video lane has something to read. Off = the lane sees "
-                       "only the videos the web searches happen to return (often none).",
+        "label": "Search YouTube for each dish",
+        "description": "Each dish refresh searches YouTube itself with the dish's lines (its web "
+                       "lines without search operators, one per language), about 20 videos a "
+                       "line. Shorts, uploads younger than the minimum age and videos under the "
+                       "views floor are set aside from the results page without being read. "
+                       "Replaced 2026-12-21 the Google search limited to YouTube (English only, "
+                       "run only when the web results held few videos). Off = the lane sees only "
+                       "the videos the web searches happen to return.",
     },
     {
-        "key": "video_search_results",
-        "value": 10,
-        "type": "int",
+        "key": "youtube_search_paid_fallback",
+        "value": True,
+        "type": "bool",
         "category": "Limits",
-        "label": "Video search: results to ask for",
-        "description": "How many results the per-dish video search asks for (one page).",
+        "label": "YouTube search: retry through the paid unblocker when YouTube refuses",
+        "description": "A refused YouTube search is tried once more through the paid service, up "
+                       "to the cap below each run. Measured 2026-12-21: one results page is 1.45 MB "
+                       "through it (about 1.5 cents at ~$10/GB), the same as a recipe page, and "
+                       "search grows with dishes, not recipes. Off = a refused search loses that "
+                       "dish's video search for the run. To re-examine with a month of data.",
     },
     {
-        "key": "video_search_below",
-        "value": 5,
+        "key": "youtube_search_paid_max_per_run",
+        "value": 20,
         "type": "int",
         "category": "Limits",
-        "label": "Video search: run when the web results hold fewer videos than this",
-        "description": "The video search is skipped when the web searches already returned at "
-                       "least this many videos.",
+        "label": "YouTube search: paid retries allowed in one run",
+        "description": "The most YouTube searches one job may retry through the paid service "
+                       "(20 = about 30 MB, 30 cents, at worst). 0 = none.",
     },
     {
         "key": "caption_paid_fallback",

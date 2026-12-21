@@ -9,6 +9,29 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-21 (evening) — video PA/DA/OU; YouTube's own search; cue repair (v5); paid-service outage guard; GB cost ledger; dish_recover
+
+**Video PA/DA/OU (input/pipeline/video_ou.py; design for the universal score S in docs/universal-score.md).** PA = 20·log10(views a day), DA = the same of the channel's typical, a per-chapter line PA ~ DA shrunk toward the all-chapters line (weight n/(n+25)); OU = PA − expected PA. Fits live in `ou_fits(lane, chapter, ...)` (lane 'video'); `python -m input.pipeline.video_ou fit|backfill|all`. Excluded from fits: Shorts, reads under `video_min_age_days` (14) after upload, channels under DA 20 (= `video_min_views_per_day`). First fit: 2,489 videos, PA = 12.5 + 0.54·DA, spread 14.7; 509 of 695 saved videos have an OU. Watch reads now also record likes, comments, comments a day, subscribers and age. Seated videos are now TAKEN IN OU ORDER (was the ×channel ratio). Shown: "Video OU" chip on the recipe form; the dish page's Videos kept rows redesigned (still, length, recap of views/likes/comments/subscribers, OU and PA·DA).
+
+**YouTube's own search (intake/youtube_search.py) replaces the Google "site:youtube.com" query.** Every refresh searches YouTube with the dish's lines (web lines without operators, one per language; Greek lines steered to GR). The results page gives views, age and length, so Shorts, too-new and under-floor videos are set aside unread (ledger gate `video:search-skipped`, figures kept for the fit). Vasilopita: 19-20 videos a line vs 13 read before. Re-run of the 13 Greek dishes with no video: 7 seated (Zambonotiropita 2, Sofrito 2, Vyssinada, Vyssino Glyko, Sardeles Psites); Trahanas still 0 (4 spoken methods failed). Settings: `video_search`; paid retry `youtube_search_paid_fallback` ON with `youtube_search_paid_max_per_run` 20. Scraped pages, not the Data API: user chose to leave the API alone (quota 10k units/day free, search 100 units; terms not yet read).
+
+**Video check v5:** a doneness/texture CUE the cook did not say ("until tender" where the cook said taste it) is listed under differences and replaced by the cook's own cue, like v4's close figures.
+
+**Paid-service outage (the big one).** The unblocker's plan ran out ~20:26 local 12-20 (card/renewal; user bought 10 GB for ~$100). Refreshes did not fail - reserves backfilled - but 669 pages failed to fetch (62 the day before) and 323 of them, across 163 dishes, would have made their dish's list (Guardian "perfect X" pieces, NYT, giorgostsoulis.com x48). Built:
+- `input/pipeline/paid_service.py`: an ACCOUNT refusal (quota, billing) marks the service out for every process (table paid_service_outages); callers skip it, the job log says so once, it retries every `paid_outage_recheck_minutes` (30); a success clears it. Wired into page fetches (to_markdown/fetch.py), YouTube captions and YouTube search. Health check reports it with the qualifying pages lost since.
+- Billing is BY THE GIGABYTE: the acquisition report shows paid MB per route and paid GB by month (Sep 0.22, Oct 0.62, Nov 1.36, Dec 1.0 so far); the dish run line shows MB. Measured: a YouTube results page or watch page via the unblocker = ~1.5 MB uncompressed (~1.5¢). RE-EXAMINE both YouTube paid fallbacks with a month of GB data.
+- `dish_recover` job: re-fetches only a dish's fetch-failed rejects since `since`, vets each with `_vet_dish_winner` (the refresh's own per-page checks, now one shared function), and seats it in an empty seat or in place of the weakest OPEN-seat winner (reserved line seats are never given up). Marks each reject recovered/skipped/unreachable. Kleftiko: both Guardian pages back. 143 dishes queued (jobs 4859-5001) and running at commit time.
+
+**NEEDS bcc_restart.bat** for the new System settings and the dish/acquisition page figures.
+
+**Open:**
+- Read the dish_recover totals when 4859-5001 finish.
+- Trahanas: look at why four spoken methods failed v5.
+- "Lamb Wellingtom" dish-name typo; the rematch's held move of a beef bulgogi bowl to Pork Bulgogi Rice Bowl looks wrong.
+- Proposed, not built: Video model fit block + top-10 by OU in the chapters editor; Channels editor measured block (and its stale ⓘ); measure the ~2,300 unmeasured channels; fold likes/comments a day into video PA; S (steps 3-5 of docs/universal-score.md); dish-page YouTube tab (own lines, every result with where it stopped).
+
+---
+
 ## Session log — 2026-12-21 — AI models in System settings; video check v3/v4; dish at extract; Dish/Domain/Channel on the form; sidebar search feedback; search log
 
 **AI models are System settings (6a2b1fa).** Model ids live in system_config, not code. Side-by-side test moved seven jobs to cheaper models (Haiku 5.5, Luna, Terra, Sonnet 5.5). Verified on the Tsoureki, Tzatziki and Youvetsi refreshes: every journal row on the new models; the markdown cache hit 26 of 38.

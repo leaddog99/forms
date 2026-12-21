@@ -308,69 +308,69 @@ _VIDEO_HOSTS = frozenset({"youtube.com", "youtu.be"})
 _VIDEO_ADMITTED = frozenset({"description", "ingredients"})
 
 
-def _video_search(dish: str, entries: list[dict], should_cancel=None) -> dict:
-    """The video lane's OWN search (2026-11-27).
+def _video_search(dish: str, entries: list[dict], query_rows: list[dict], should_cancel=None) -> dict:
+    """The video lane's OWN search: YouTube's search box (2026-12-21; replaces
+    the 2026-11-27 Google "site:youtube.com" query, which was English only and
+    ran only when the web results were short of videos).
 
-    Until now the lane lived on whatever videos the web queries happened to
-    return, and a recipe-worded web query often returns none: 31 of 74 refreshes
-    had zero video results and the lane said nothing (review of jobs 3324-3339).
-    When the web results hold fewer than `video_search_below` videos, one extra
-    query - "<dish> recipe site:youtube.com" - is run and its videos are added
-    to `entries` (they are still dropped from the web lane by the blocked-host
-    filter, exactly like the ones the web queries found).
+    Every refresh searches YouTube with the dish's lines (intake/youtube_search:
+    its web lines without search operators, one per language, so the
+    native-language line finds the home cooks an English search never shows).
+    The results page states each video's views, age and length, so three
+    things are set aside before any watch page is read, for free: Shorts (or no
+    length stated), uploads under `video_min_age_days`, and videos under the
+    views floor (`video_min_views_per_day`). Each of those goes to the
+    acquisition ledger with its figures and why (gate 'video:search-skipped'):
+    the video OU fit learns from them too. The rest join `entries` to be read.
 
-    Settings: `video_search` (on/off), `video_search_results` (how many to ask
-    for), `video_search_below`. Returns {ran, query, found, added, have}."""
-    out = {"ran": False, "query": "", "found": 0, "added": 0,
-           "have": sum(1 for e in entries if (e.get("domain") or "").lower() in _VIDEO_HOSTS)}
+    Setting `video_search` (on/off). -> {ran, lines, found, added, skipped}."""
+    out = {"ran": False, "lines": [], "found": 0, "added": 0, "skipped": {}}
     try:
         from input.pipeline.system_config import get_setting as _gs
         if not _gs("video_search", True) or int(_gs("video_seats", 3) or 0) <= 0:
             return out
-        want = int(_gs("video_search_results", 10) or 0)
-        below = int(_gs("video_search_below", 5) or 0)
+        floor = float(_gs("video_min_views_per_day", 10) or 0)
     except Exception:
-        want, below = 10, 5
-    if want <= 0 or out["have"] >= below or not (dish or "").strip():
+        floor = 10.0
+    import json as _json
+    from intake import youtube_search as _yts
+    from intake.youtube_source import canonical_url, youtube_id
+    from input.pipeline import acquisition as _acq
+    from input.pipeline.video_score import min_age_days
+    lines = _yts.default_lines(query_rows)
+    if not lines:
         return out
-    if should_cancel and should_cancel():
-        from input.pipeline.jobs import JobCancelled
-        raise JobCancelled("cancelled before the video search")
-    from input.pipeline.serp_search import serp_search
-    # Search under the name people see: the key is immutable and can carry a
-    # typo the display name corrects ("Seared Scallope" / "Seared Scallops").
-    shown = dish.strip()
-    try:
-        from input.pipeline.db import connect as _db_connect
-        with _db_connect("file:recipes.db?mode=ro", uri=True, timeout=5) as _c:
-            _row = _c.execute("SELECT display_name FROM dishes WHERE name = ?", (shown,)).fetchone()
-        if _row and (_row[0] or "").strip():
-            shown = _row[0].strip()
-    except Exception:
-        pass
-    query = f"{shown} recipe site:youtube.com"
-    out.update(ran=True, query=query)
-    # skip_hosts is EMPTY on purpose: youtube.com is a blocked host for the web
-    # lane, and with it skipped the provider would page on looking for "usable"
-    # results that this query can never return.
-    results = serp_search(query, pages=1, want=want, gl="us", hl="en",
-                          skip_hosts=frozenset(), should_cancel=should_cancel)
-    seen = {normalize_url(e["url"]) or e["url"] for e in entries}
-    for r in results:
-        url = r.get("link")
-        if not (isinstance(url, str) and url.startswith(("http://", "https://"))):
-            continue
-        if (root_domain(url) or "").lower() not in _VIDEO_HOSTS:
-            continue
-        out["found"] += 1
-        key = normalize_url(url) or url
-        if key in seen:
-            continue
-        seen.add(key)
-        entries.append({"url": url, "title": r.get("title") or "", "google_rank": r.get("rank"),
-                        "domain": root_domain(url), "_queries": [query], "_hls": ["en"],
-                        "_lines": [], "_video_search": True})
-        out["added"] += 1
+    out.update(ran=True, lines=[ln["q"] for ln in lines])
+    seen = {youtube_id(e["url"]) for e in entries if (e.get("domain") or "").lower() in _VIDEO_HOSTS}
+    min_age = min_age_days()
+    for ln in lines:
+        if should_cancel and should_cancel():
+            from input.pipeline.jobs import JobCancelled
+            raise JobCancelled("cancelled during the video search")
+        results = _yts.search(ln["q"], gl=ln.get("gl") or "", log=print)
+        print(f"      [video] YouTube search {ln['q']!r}: {len(results)} videos")
+        for r in results:
+            out["found"] += 1
+            if r.video_id in seen:
+                continue
+            seen.add(r.video_id)
+            why = ("a Short" if r.length_s is None or r.length_s <= 180
+                   else f"under {min_age} days old" if r.age_days is not None and r.age_days < min_age
+                   else "under the views floor" if r.views_per_day is None or r.views_per_day < floor
+                   else None)
+            url = canonical_url(r.video_id)
+            if why:
+                out["skipped"][why] = out["skipped"].get(why, 0) + 1
+                notes = {"source": _yts.METHOD, "rank": r.rank, "lines": [ln["q"]], "channel": r.channel,
+                         "channel_id": r.channel_id, "views": r.views, "age_days": r.age_days,
+                         "views_per_day": r.views_per_day, "length_s": r.length_s, "skipped": why}
+                _acq.record_video(url, "search-skipped", admitted=False, notes=_json.dumps(
+                    {k: v for k, v in notes.items() if v not in (None, "", [])}, ensure_ascii=False))
+                continue
+            entries.append({"url": url, "title": r.title, "google_rank": None, "domain": "youtube.com",
+                            "_queries": [ln["q"]], "_hls": [ln.get("hl") or "en"], "_lines": [ln["q"]],
+                            "_video_search": True, "_yt_rank": r.rank})
+            out["added"] += 1
     return out
 
 
@@ -414,7 +414,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
     from intake import youtube_source as _ys
     from input.pipeline import acquisition as _acq
     from input.pipeline.video_score import is_short as _is_short
-    videos.sort(key=lambda e: (e.get("google_rank") is None, e.get("google_rank") or 0))
+    videos.sort(key=lambda e: (e.get("google_rank") is None, e.get("google_rank") or 0, e.get("_yt_rank") or 0))
     quiet = lambda *_a, **_k: None                                   # noqa: E731
     for e in videos[:cap]:
         if should_cancel and should_cancel():
@@ -430,14 +430,21 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
             continue                                   # a channel or playlist page, not a video
         cls = res.watch_class
         vpd = _ys.views_per_day(res.views, res.published)
+        # the video score's inputs (docs/universal-score.md): reactions, their
+        # daily rate, the age they are divided by, the channel's size
+        signals = {"age_days": _ys.age_days(res.published), "likes": res.likes, "comments": res.comments,
+                   "comments_per_day": _ys.views_per_day(res.comments, res.published),
+                   "subscribers": res.subscribers}
         e["_video"] = {"class": cls, "channel": res.channel, "channel_id": res.channel_id,
                        "views": res.views, "published": res.published, "views_per_day": vpd,
-                       "length_s": res.length_s or None}
+                       "length_s": res.length_s or None,
+                       **{k: v for k, v in signals.items() if v is not None}}
         notes = {"rank": e.get("google_rank"), "lines": e.get("_lines") or [],
                  "channel": res.channel or None, "channel_id": res.channel_id or None,
                  "views": res.views, "published": res.published or None,
                  "views_per_day": vpd,
                  "views_per_day_method": _ys.VIEWS_PER_DAY_METHOD if vpd is not None else None,
+                 "length_s": res.length_s or None, **signals,
                  "link": res.links[0] if (cls == "link" and res.links) else None}
         short = not allow_shorts and _is_short(res.length_s)
         admitted = cls in admit and not short
@@ -2291,10 +2298,11 @@ def build_batch(
     # Video lane, admission read (ledger first - counts, seats nothing).
     _cc("the video search")
     try:
-        _vs = _video_search(dish, entries, should_cancel=should_cancel)
+        _vs = _video_search(dish, entries, query_rows, should_cancel=should_cancel)
         if _vs["ran"]:
-            print(f"      [video] the web searches returned only {_vs['have']} video(s), so one search was run "
-                  f"for videos alone ({_vs['query']!r}): {_vs['found']} found, {_vs['added']} not seen before")
+            _sk = ", ".join(f"{n} {why}" for why, n in _vs["skipped"].items())
+            print(f"      [video] YouTube searched with {len(_vs['lines'])} line(s): {_vs['found']} results, "
+                  f"{_vs['added']} new to read" + (f"; set aside without reading: {_sk}" if _sk else ""))
     except Exception as _vse:
         if type(_vse).__name__ == "JobCancelled":
             raise

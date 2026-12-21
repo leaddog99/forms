@@ -318,6 +318,9 @@ contradiction in ReciMe's framing, see the dossier §5); frame OCR of video.
    `differences`; on a pass `apply_differences` sets the recipe's figure to the
    source's and records each change on the verdict as `corrected` (shown on
    the recipe form and the dish page). A figure no source states is still a fail.
+   v5 (2026-12-21, curator): the same for a CUE the cook did not say ("until
+   tender" where the cook said to taste it): listed and replaced by the cook's
+   own cue. A cue that changes what the cook does is still a fail.
    NO TRANSCRIPT-ONLY CLASS (curator decision 2026-11-24). `transcript` and
    `none` videos over the floor are named on the dish's reject list: "Video not
    considered: the recipe is only spoken...". Failed method checks go there too.

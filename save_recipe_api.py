@@ -7893,12 +7893,15 @@ def list_dish_videos(name: str):
                 "SELECT id, recipe_id, data FROM master_recipes WHERE user_id = 0 "
                 "AND master_kind = 'video' AND dish_key = %(dish)s"),
                 {"dish": dish}).fetchall()
+        from intake import youtube_source as _ys
         out = []
         for rid, ruuid, dj in rows:
             d = dj if isinstance(dj, dict) else json.loads(dj)
             m = d.get("_master") or {}
             v = m.get("video") or {}
             src = d.get("_source") or {}
+            _url = src.get("originalUrl") or src.get("url") or d.get("url")
+            _vid = _ys.youtube_id(_url or "") if _url else None
             out.append({
                 "id": rid, "recipe_id": ruuid, "name": d.get("name"),
                 "url": src.get("originalUrl") or src.get("url") or d.get("url"),
@@ -7909,6 +7912,12 @@ def list_dish_videos(name: str):
                 "method_from": v.get("method_from"), "recipe_from": v.get("recipe_from"),
                 "method_check": ({k: (v.get("method_check") or {}).get(k) for k in ("verdict", "reason", "method", "corrected")}
                                  if v.get("method_check") else None),
+                # the row's recap (2026-12-21): still, length, the counts as read, age today, OU
+                "thumbnail": f"https://img.youtube.com/vi/{_vid}/mqdefault.jpg" if _vid else None,
+                "length_s": v.get("length_s") or (v.get("score") or {}).get("length_s"),
+                "views": v.get("views"), "age_days": _ys.age_days(v.get("published") or ""),
+                **{k: v.get(k) for k in ("likes", "comments", "comments_per_day", "subscribers")},
+                "ou": v.get("ou"),
             })
         out.sort(key=lambda r: (r["rank"] is None, int(r["rank"] or 0)))
         return {"dish": dish, "count": len(out), "videos": out}
@@ -11360,7 +11369,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     if lane.get("results"):
         print(f"[REFRESH-DISH] VIDEOS for {canonical_name!r}: {lane.get('results')} found by the searches, "
               f"{lane.get('read', 0)} read. Up to {seats} are kept, "
-              f"{'the strongest against its own channel first' if _rank_by_channel else 'the most watched first'}. Each video is "
+              f"{'the highest OU first' if _rank_by_channel else 'the most watched first'}. Each video is "
               f"asked the same questions in order and stops at the first NO.")
         print(f"[REFRESH-DISH] VIDEOS: to be watched enough for this dish a video needs {_bar_txt}.")
         if _linked:
@@ -11447,22 +11456,45 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         # at a time (video_score.channel_typicals, the path the backfill uses).
         _typ_by_ch = await asyncio.to_thread(
             _vsc.channel_typicals, _db, [(a.get("_video") or {}).get("channel_id") for a in admitted])
+        # ...and its PA / DA / OU against its dish's chapter line
+        # (input/pipeline/video_ou.py), kept on the row with the fit it used.
+        from input.pipeline import video_ou as _vou
+        with _db() as _oc:
+            _ou_fits = _vou.load_fits(_oc)
+            _ou_chapter = _vou.dish_chapter(_oc, canonical_name)
         for a in admitted:
             _av = a.get("_video") or {}
             _ch = (_av.get("channel_id") or "").strip()
             _av["score"] = _vsc.score(_av.get("views_per_day"), _typ_by_ch.get(_ch) if _ch else None,
                                       _av.get("length_s"))
+            _av["ou"] = _vou.compute(_av["score"]["views_per_day"], _av["score"]["channel_typical"],
+                                     _ou_chapter, _ou_fits, short=_av["score"]["short"],
+                                     young=_vou.too_new(_av.get("published") or "", now_iso))
             a["_video"] = _av
         if _rank_by_channel:
-            admitted.sort(key=lambda a: ((a["_video"]["score"]["value"] is None),
+            # BY OU (curator 2026-12-21): views a day against what a channel this
+            # size gets in this dish's chapter (video_ou_v1), the same PA/DA/OU
+            # idea as the web lane. A video with no OU (channel unmeasured, too
+            # new) follows, ordered by its x-channel figure, then views a day.
+            def _ou_of(a):
+                return (a["_video"].get("ou") or {}).get("ou")
+            admitted.sort(key=lambda a: (_ou_of(a) is None, -(_ou_of(a) or 0.0),
+                                         (a["_video"]["score"]["value"] is None),
                                          -(a["_video"]["score"]["value"] or 0.0),
                                          -((a["_video"].get("views_per_day")) or 0.0)))
         print(f"[REFRESH-DISH] VIDEOS: {len(admitted)} passed questions 1 to 3. "
-              + ("They are taken in this order, by how each does against its own channel's typical video:"
+              + ("They are taken in this order, by OU: views a day against what a channel this size gets "
+                 "in this dish's chapter:"
                  if _rank_by_channel else "They are taken most watched first (ranking by channel is off):"))
         for _i, a in enumerate(admitted, 1):
-            _av = a["_video"]; _sv = _av["score"]
-            _st = (f"{_sv['value']:.1f} x its channel's typical {_sv['channel_typical']:,.0f} a day"
+            _av = a["_video"]
+            _sv = _av["score"]
+            _ou = _av.get("ou") or {}
+            _st = (f"OU {_ou['ou']:+.1f} (PA {_ou['pa']:.0f}, DA {_ou['da']:.0f})"
+                   + (f", {_sv['value']:.1f} x its channel's typical" if _sv["value"] is not None else "")
+                   if _ou.get("ou") is not None else
+                   f"no OU ({_ou.get('why') or 'not worked out'}); {_sv['value']:.1f} x its channel's typical "
+                   f"{_sv['channel_typical']:,.0f} a day"
                    if _sv["value"] is not None else
                    f"a Short ({_sv.get('length_s')}s): no comparable channel figure" if _sv.get("short") else
                    "its channel could not be measured" if not _sv.get("channel_typical") else "no score")
@@ -11734,6 +11766,244 @@ def _inherit_dish_origin(payload: dict) -> None:
             prov.pop("fromCard", None)
         payload["provenance"] = prov
         m["origin_from_dish"] = took
+
+
+async def _vet_dish_winner(canonical_name: str, entry: dict, extract_result: dict, *, rank: int,
+                           now_iso: str, seat_line: Optional[str] = None):
+    """One extracted page of a dish refresh, from its extraction to the payload
+    that saves it as the dish's winner: the save gate (too thin), the qualifier,
+    right-dish and more-specific-dish guards, the `_master` block and the dish
+    cohort scoring. Shared by the dish refresh and the outage recovery
+    (`dish_recover`), so a recovered page passes exactly what a refreshed one does.
+
+    -> (payload, None, stays_with) to save; (None, reason, None) when the page
+    is not saved (the caller records `reason` as the reject). `stays_with` names
+    the dish that keeps the label when another dish already holds the recipe."""
+    url = entry["url"]
+    recipe_dict = (extract_result or {}).get("recipe") or {}
+    if not recipe_dict:
+        print(f"[REFRESH-DISH] NOT SAVED - nothing usable was read from the page  {url}")
+        return None, "extract-miss: empty recipe", None
+
+    ok, reason = _is_cacheable(
+        recipe_dict,
+        min_ings=SAVE_GATE_MIN_INGREDIENTS,
+        min_steps=SAVE_GATE_MIN_INSTRUCTIONS,
+    )
+    if not ok:
+        print(f"[REFRESH-DISH] NOT SAVED - what was read is too thin to be a recipe ({reason})  {url}")
+        return None, f"skip-thin: {reason}", None
+
+    # QUALIFIER GUARD: a run harvesting a family-split dish (Chicken
+    # Breast - Boneless) must not stamp a recipe whose OWN words claim the
+    # sibling attribute ('split chicken breasts (bone-in, skin on)').
+    # Google returns them for the sibling's query; the blind stamp was how
+    # 21 contradictions got into the breast/thigh cohorts (2026-08-30).
+    # Dropped like any other reject — the slot backfills from the pool.
+    try:
+        from input.pipeline import dish_match as _dm
+        with _db() as _qc:
+            _cat = [r[0] for r in _qc.execute("SELECT name FROM dishes")]
+        _sib = _dm.qualifier_contradiction(
+            canonical_name, _dm.evidence_text(recipe_dict), _cat)
+    except Exception as _qe:
+        _sib = None
+        print(f"[REFRESH-DISH] the check for a different version of the dish could not run "
+              f"({type(_qe).__name__}: {_qe}); the page goes on")
+    if _sib:
+        print(f"[REFRESH-DISH] NOT SAVED - its own words say it is {_sib!r}, a different version "
+              f"of the dish than {canonical_name!r}  {url}")
+        return None, f"qualifier-contradiction: recipe text says {_sib}", None
+
+    # RIGHT-DISH GUARD: a stranger Google padded the results with (kimchi in
+    # Apple Crumble, 2026-09-18) is far from the dish AND never names it -
+    # dish_match.off_dish wants both. Uses the row's stored vector when the
+    # page is already in the library, else embeds the same text the save
+    # will. Dropped like any other reject; the slot backfills.
+    _ovec = None   # never the previous candidate's vector (the hand-on guard reads it)
+    try:
+        from input.pipeline import dish_match as _dmo
+        from input.pipeline.embeddings import (bytes_to_vec as _ob2v,
+                                               compose_recipe_text as _octxt,
+                                               embed_text as _oemb)
+        with _db() as _oc:
+            _orow = _oc.execute(
+                "SELECT embedding FROM master_recipes WHERE url_normalized = ? "
+                "AND user_id = 0", (normalize_url(url) or url,)).fetchone()
+            _ovec = _ob2v(_orow[0]) if (_orow and _orow[0]) else None
+            if _ovec is None:
+                _otxt = _octxt(recipe_dict)
+                _ovec = _oemb(_otxt) if _otxt.strip() else None
+            _stranger = _dmo.off_dish(_oc, _ovec, canonical_name, recipe_dict)
+    except Exception as _oe:
+        _stranger = None
+        print(f"[REFRESH-DISH] the right-dish check could not run ({type(_oe).__name__}: {_oe}); "
+              f"the page goes on")
+    if _stranger:
+        print(f"[REFRESH-DISH] NOT SAVED - the recipe reads as a different dish and never names "
+              f"{canonical_name!r} ({_stranger})  {(recipe_dict.get('name') or '')[:60]!r}  {url}")
+        return None, _stranger, None
+
+    # HAND-ON GUARD (input/pipeline/dish_handoff.py): a page that plainly
+    # belongs to a MORE SPECIFIC dish in the catalog (roasted cauliflower in a
+    # Cauliflower run) is not saved here; it joins that dish's next refresh as
+    # a candidate, and the slot backfills from the pool.
+    _home = None
+    try:
+        from input.pipeline import dish_handoff as _dho
+        _ho_mode = _dho.mode(DB_PATH)
+        if _ho_mode != "off" and _ovec is not None:
+            with _db() as _hoc:
+                _home = _dho.better_home(
+                    _hoc, _ovec, canonical_name,
+                    likely_dish=((recipe_dict.get("_identity") or {}).get("likelyDish") or ""))
+                if _home and _ho_mode == "drop":
+                    _dho.record(_hoc, to_dish=_home["to"], from_dish=canonical_name, url=url,
+                                url_normalized=normalize_url(url) or url,
+                                title=recipe_dict.get("name") or entry.get("title") or "",
+                                verdict=_home)
+    except Exception as _hoe:
+        _home = None
+        print(f"[REFRESH-DISH] the more-specific-dish check could not run "
+              f"({type(_hoe).__name__}: {_hoe}); the page goes on")
+    if _home:
+        _why = (f"{_home['method']}: {canonical_name}={_home.get('current')} vs "
+                f"{_home['to']}={_home.get('challenger')}")
+        if _ho_mode == "drop":
+            print(f"[REFRESH-DISH] NOT SAVED as a winner - handed on to {_home['to']!r}, the more "
+                  f"specific dish it belongs to ({_why})  {(recipe_dict.get('name') or '')[:60]!r}  {url}")
+            _handed = f"handed-on: belongs to {_home['to']} ({_why})"
+            # OPTION 4 (curator 2026-12-17): keep the paid extraction in the
+            # library as a plain row with NO winner block. The save path
+            # matches it to the child (its own likelyDish names it), so it is
+            # a member of the child at once; the child's next refresh decides
+            # whether it wins. A page already in the library is left alone:
+            # this save carries no _master and must not strip anyone's.
+            try:
+                _ho_norm = normalize_url(url) or url
+                with _db() as _hoc2:
+                    _ho_have = _hoc2.execute(
+                        "SELECT 1 FROM master_recipes WHERE url_normalized = ? AND user_id = 0",
+                        (_ho_norm,)).fetchone()
+                if _ho_have:
+                    print(f"[REFRESH-DISH]   already in the library; left as it is  {url}")
+                else:
+                    _lib = dict(recipe_dict)
+                    _lib.pop("_master", None)
+                    _lib["recipe_id"] = extract_result.get("recipe_id") or recipe_dict.get("id")
+                    _lib["user_id"] = 0
+                    _lib["_skip_auto_enrich"] = True
+                    await asyncio.to_thread(_save_recipe_core, _lib)
+                    print(f"[REFRESH-DISH]   kept in the library as a member of {_home['to']!r} "
+                          f"(not a winner)  {url}")
+            except Exception as _hle:
+                if type(_hle).__name__ == "JobCancelled":
+                    raise
+                print(f"[REFRESH-DISH]   could not keep it in the library "
+                      f"({type(_hle).__name__}: {_hle}); it is still queued for {_home['to']!r}")
+            return None, _handed, None
+        print(f"[REFRESH-DISH] (report) would hand on to {_home['to']!r} ({_why})  {url}")
+
+    payload = dict(recipe_dict)
+    payload["recipe_id"] = extract_result.get("recipe_id") or recipe_dict.get("id")
+    payload["user_id"] = 0
+    master_block = {
+        "kind": "top",
+        "dish": canonical_name,
+        "refreshed_at": now_iso,
+        # Re-sequence 1..N over the ACTUAL saved set (a backfilled reserve
+        # takes the next slot rather than showing its raw blend rank).
+        "rank": rank,
+        "queries": entry.get("_queries") or [],
+        # WHICH search line captured this recipe: the first line (row order)
+        # whose results carried it, text + locale. `lines` = every line that
+        # did. `seat_line` = the line whose RESERVED seat it took; absent
+        # when it won an open seat on merit.
+        "search_line": ((entry.get("_lines") or entry.get("_queries") or [None])[0]),
+        "lines": entry.get("_lines") or [],
+        "batch_source": "/dishes/refresh",
+    }
+    if seat_line:
+        master_block["seat_line"] = seat_line
+    # Found through a video whose description links to this page (the video
+    # lane's link class): keep which video, so the page can show it.
+    if entry.get("_via_video"):
+        master_block["via_video"] = {k: v for k, v in entry["_via_video"].items()
+                                     if v not in (None, "")}
+    # Exceptionalism grade was computed in _compute_custom_ou at the
+    # batch step. Stamp it onto _master so the row carries its grade
+    # forever (the cohort's σ is also persisted on dish.last_ou_fit
+    # for future harvest-grading). n<25 dishes don't get a custom
+    # fit and therefore no exceptionalism — surfaces as em-dash in
+    # display.
+    exc = entry.get("exceptionalism")
+    if exc:
+        master_block["exceptionalism"] = exc
+    payload["_master"] = master_block
+    _stays_with = None
+    # A recipe ANOTHER dish already holds moves here only if this dish is
+    # its nearer neighbour (dish_match.label_holder - the suggested-dish
+    # judgment). When the other dish keeps it, its _master block is left
+    # exactly as it was: the recipe is still THIS run's winner (the
+    # selection ledger says so, and the dish results page reads the ledger),
+    # its content is still refreshed, only the label does not move.
+    try:
+        from input.pipeline import dish_match as _dmh
+        from input.pipeline.embeddings import bytes_to_vec as _b2v
+        _norm = normalize_url(url) or url
+        with _db() as _hc:
+            _held = _hc.execute(
+                "SELECT data, embedding FROM master_recipes "
+                "WHERE url_normalized = ? AND user_id = 0", (_norm,)).fetchone()
+            _prior = (json.loads(_held[0]).get("_master") or {}) if _held else {}
+            if (_prior.get("kind") == "top" and _prior.get("dish")
+                    and _prior["dish"] != canonical_name):
+                _v = _b2v(_held[1]) if _held[1] else None
+                _who = _dmh.label_holder(
+                    _hc, _v, _prior["dish"], canonical_name,
+                    likely_dish=((recipe_dict.get("_identity") or {}).get("likelyDish") or ""),
+                    title=str(recipe_dict.get("name") or ""))
+                if _who["holder"] == _prior["dish"]:
+                    payload["_master"] = _prior
+                    _stays_with = _prior["dish"]
+                    print(f"[REFRESH-DISH] LABEL STAYS with {_prior['dish']!r} "
+                          f"({_who['method']}: {_prior['dish']}={_who['current']} vs "
+                          f"{canonical_name}={_who['challenger']})  {url}")
+                else:
+                    print(f"[REFRESH-DISH] LABEL MOVES {_prior['dish']!r} -> "
+                          f"{canonical_name!r} ({_who['method']}: "
+                          f"{_prior['dish']}={_who['current']} vs "
+                          f"{canonical_name}={_who['challenger']})  {url}")
+    except Exception as _he:
+        print(f"[REFRESH-DISH] label-holder check skipped: {type(_he).__name__}: {_he}")
+    # Stamp the DISH-COHORT scoring (in-cohort percentiles + field context +
+    # competitiveness) onto _scoring. This is the LIVE refresh path — it does
+    # NOT use pre_scored_from_entry, so the cohort signals must be merged here,
+    # on top of the URL-static Moz _scoring set during extract. Feeds the
+    # editorial authority commentary (relative/qualitative only).
+    _cs = payload.get("_scoring") or {}
+    if entry.get("power") is not None:
+        _cs["power"] = float(entry["power"])
+    if entry.get("ou_pct") is not None:
+        _cs["ouPercentile"] = round(float(entry["ou_pct"]) * 100, 1)
+    if entry.get("power_pct") is not None:
+        _cs["powerPercentile"] = round(float(entry["power_pct"]) * 100, 1)
+    _f = entry.get("_field") or {}
+    if _f.get("avg_power") is not None:
+        _cs["fieldAvgPower"] = float(_f["avg_power"])
+        _cs["fieldMaxPower"] = float(_f.get("max_power", _f["avg_power"]))
+        _cs["fieldMinPower"] = float(_f.get("min_power", _f["avg_power"]))
+        _cs["fieldN"] = int(_f.get("n", 0))
+    if _f.get("site_restriction"):
+        _cs["fieldScope"] = ", ".join(_f["site_restriction"])
+    payload["_scoring"] = _cs
+    # A dish refresh never enriches at save time: the three enrich blocks
+    # (~$0.05 + ~10s per row) are a separate, batch-shaped step. The
+    # per-dish opt-in that used to sit here was removed 2026-10-16 (3 of
+    # 461 dishes had it on; everyone enriched later by hand).
+    _inherit_dish_origin(payload)
+    payload["_skip_auto_enrich"] = True
+    return payload, None, _stays_with
 
 
 async def _handle_dish_refresh_job(job: dict) -> dict:
@@ -12228,233 +12498,13 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                       f"({type(e).__name__}: {e})  {url}")
                 _record_reject(entry, f"extract-miss: {type(e).__name__}")
                 continue
-            recipe_dict = (extract_result or {}).get("recipe") or {}
-            if not recipe_dict:
-                print(f"[REFRESH-DISH] NOT SAVED - nothing usable was read from the page  {url}")
-                _record_reject(entry, "extract-miss: empty recipe")
+            payload, _reason, _stays_with = await _vet_dish_winner(
+                canonical_name, entry, extract_result, rank=saved_count + 1, now_iso=now_iso,
+                seat_line=_seat_line if _seat_hold == ("line", _seat_line) else None)
+            if payload is None:
+                _record_reject(entry, _reason)
                 continue
-
-            ok, reason = _is_cacheable(
-                recipe_dict,
-                min_ings=SAVE_GATE_MIN_INGREDIENTS,
-                min_steps=SAVE_GATE_MIN_INSTRUCTIONS,
-            )
-            if not ok:
-                print(f"[REFRESH-DISH] NOT SAVED - what was read is too thin to be a recipe ({reason})  {url}")
-                _record_reject(entry, f"skip-thin: {reason}")
-                continue
-
-            # QUALIFIER GUARD: a run harvesting a family-split dish (Chicken
-            # Breast - Boneless) must not stamp a recipe whose OWN words claim the
-            # sibling attribute ('split chicken breasts (bone-in, skin on)').
-            # Google returns them for the sibling's query; the blind stamp was how
-            # 21 contradictions got into the breast/thigh cohorts (2026-08-30).
-            # Dropped like any other reject — the slot backfills from the pool.
-            try:
-                from input.pipeline import dish_match as _dm
-                with _db() as _qc:
-                    _cat = [r[0] for r in _qc.execute("SELECT name FROM dishes")]
-                _sib = _dm.qualifier_contradiction(
-                    canonical_name, _dm.evidence_text(recipe_dict), _cat)
-            except Exception as _qe:
-                _sib = None
-                print(f"[REFRESH-DISH] the check for a different version of the dish could not run "
-                      f"({type(_qe).__name__}: {_qe}); the page goes on")
-            if _sib:
-                print(f"[REFRESH-DISH] NOT SAVED - its own words say it is {_sib!r}, a different version "
-                      f"of the dish than {canonical_name!r}  {url}")
-                _record_reject(entry, f"qualifier-contradiction: recipe text says {_sib}")
-                continue
-
-            # RIGHT-DISH GUARD: a stranger Google padded the results with (kimchi in
-            # Apple Crumble, 2026-09-18) is far from the dish AND never names it -
-            # dish_match.off_dish wants both. Uses the row's stored vector when the
-            # page is already in the library, else embeds the same text the save
-            # will. Dropped like any other reject; the slot backfills.
-            _ovec = None   # never the previous candidate's vector (the hand-on guard reads it)
-            try:
-                from input.pipeline import dish_match as _dmo
-                from input.pipeline.embeddings import (bytes_to_vec as _ob2v,
-                                                       compose_recipe_text as _octxt,
-                                                       embed_text as _oemb)
-                with _db() as _oc:
-                    _orow = _oc.execute(
-                        "SELECT embedding FROM master_recipes WHERE url_normalized = ? "
-                        "AND user_id = 0", (normalize_url(url) or url,)).fetchone()
-                    _ovec = _ob2v(_orow[0]) if (_orow and _orow[0]) else None
-                    if _ovec is None:
-                        _otxt = _octxt(recipe_dict)
-                        _ovec = _oemb(_otxt) if _otxt.strip() else None
-                    _stranger = _dmo.off_dish(_oc, _ovec, canonical_name, recipe_dict)
-            except Exception as _oe:
-                _stranger = None
-                print(f"[REFRESH-DISH] the right-dish check could not run ({type(_oe).__name__}: {_oe}); "
-                      f"the page goes on")
-            if _stranger:
-                print(f"[REFRESH-DISH] NOT SAVED - the recipe reads as a different dish and never names "
-                      f"{canonical_name!r} ({_stranger})  {(recipe_dict.get('name') or '')[:60]!r}  {url}")
-                _record_reject(entry, _stranger)
-                continue
-
-            # HAND-ON GUARD (input/pipeline/dish_handoff.py): a page that plainly
-            # belongs to a MORE SPECIFIC dish in the catalog (roasted cauliflower in a
-            # Cauliflower run) is not saved here; it joins that dish's next refresh as
-            # a candidate, and the slot backfills from the pool.
-            _home = None
-            try:
-                from input.pipeline import dish_handoff as _dho
-                _ho_mode = _dho.mode(DB_PATH)
-                if _ho_mode != "off" and _ovec is not None:
-                    with _db() as _hoc:
-                        _home = _dho.better_home(
-                            _hoc, _ovec, canonical_name,
-                            likely_dish=((recipe_dict.get("_identity") or {}).get("likelyDish") or ""))
-                        if _home and _ho_mode == "drop":
-                            _dho.record(_hoc, to_dish=_home["to"], from_dish=canonical_name, url=url,
-                                        url_normalized=normalize_url(url) or url,
-                                        title=recipe_dict.get("name") or entry.get("title") or "",
-                                        verdict=_home)
-            except Exception as _hoe:
-                _home = None
-                print(f"[REFRESH-DISH] the more-specific-dish check could not run "
-                      f"({type(_hoe).__name__}: {_hoe}); the page goes on")
-            if _home:
-                _why = (f"{_home['method']}: {canonical_name}={_home.get('current')} vs "
-                        f"{_home['to']}={_home.get('challenger')}")
-                if _ho_mode == "drop":
-                    print(f"[REFRESH-DISH] NOT SAVED as a winner - handed on to {_home['to']!r}, the more "
-                          f"specific dish it belongs to ({_why})  {(recipe_dict.get('name') or '')[:60]!r}  {url}")
-                    _record_reject(entry, f"handed-on: belongs to {_home['to']} ({_why})")
-                    # OPTION 4 (curator 2026-12-17): keep the paid extraction in the
-                    # library as a plain row with NO winner block. The save path
-                    # matches it to the child (its own likelyDish names it), so it is
-                    # a member of the child at once; the child's next refresh decides
-                    # whether it wins. A page already in the library is left alone:
-                    # this save carries no _master and must not strip anyone's.
-                    try:
-                        _ho_norm = normalize_url(url) or url
-                        with _db() as _hoc2:
-                            _ho_have = _hoc2.execute(
-                                "SELECT 1 FROM master_recipes WHERE url_normalized = ? AND user_id = 0",
-                                (_ho_norm,)).fetchone()
-                        if _ho_have:
-                            print(f"[REFRESH-DISH]   already in the library; left as it is  {url}")
-                        else:
-                            _lib = dict(recipe_dict)
-                            _lib.pop("_master", None)
-                            _lib["recipe_id"] = extract_result.get("recipe_id") or recipe_dict.get("id")
-                            _lib["user_id"] = 0
-                            _lib["_skip_auto_enrich"] = True
-                            await asyncio.to_thread(_save_recipe_core, _lib)
-                            print(f"[REFRESH-DISH]   kept in the library as a member of {_home['to']!r} "
-                                  f"(not a winner)  {url}")
-                    except Exception as _hle:
-                        if type(_hle).__name__ == "JobCancelled":
-                            raise
-                        print(f"[REFRESH-DISH]   could not keep it in the library "
-                              f"({type(_hle).__name__}: {_hle}); it is still queued for {_home['to']!r}")
-                    continue
-                print(f"[REFRESH-DISH] (report) would hand on to {_home['to']!r} ({_why})  {url}")
-
-            payload = dict(recipe_dict)
-            payload["recipe_id"] = extract_result.get("recipe_id") or recipe_dict.get("id")
-            payload["user_id"] = 0
-            master_block = {
-                "kind": "top",
-                "dish": canonical_name,
-                "refreshed_at": now_iso,
-                # Re-sequence 1..N over the ACTUAL saved set (a backfilled reserve
-                # takes the next slot rather than showing its raw blend rank).
-                "rank": saved_count + 1,
-                "queries": entry.get("_queries") or [],
-                # WHICH search line captured this recipe: the first line (row order)
-                # whose results carried it, text + locale. `lines` = every line that
-                # did. `seat_line` = the line whose RESERVED seat it took; absent
-                # when it won an open seat on merit.
-                "search_line": ((entry.get("_lines") or entry.get("_queries") or [None])[0]),
-                "lines": entry.get("_lines") or [],
-                "batch_source": "/dishes/refresh",
-            }
-            if _seat_hold == ("line", _seat_line):
-                master_block["seat_line"] = _seat_line
-            # Found through a video whose description links to this page (the video
-            # lane's link class): keep which video, so the page can show it.
-            if entry.get("_via_video"):
-                master_block["via_video"] = {k: v for k, v in entry["_via_video"].items()
-                                             if v not in (None, "")}
-            # Exceptionalism grade was computed in _compute_custom_ou at the
-            # batch step. Stamp it onto _master so the row carries its grade
-            # forever (the cohort's σ is also persisted on dish.last_ou_fit
-            # for future harvest-grading). n<25 dishes don't get a custom
-            # fit and therefore no exceptionalism — surfaces as em-dash in
-            # display.
-            exc = entry.get("exceptionalism")
-            if exc:
-                master_block["exceptionalism"] = exc
-            payload["_master"] = master_block
-            _stays_with = None
-            # A recipe ANOTHER dish already holds moves here only if this dish is
-            # its nearer neighbour (dish_match.label_holder - the suggested-dish
-            # judgment). When the other dish keeps it, its _master block is left
-            # exactly as it was: the recipe is still THIS run's winner (the
-            # selection ledger says so, and the dish results page reads the ledger),
-            # its content is still refreshed, only the label does not move.
-            try:
-                from input.pipeline import dish_match as _dmh
-                from input.pipeline.embeddings import bytes_to_vec as _b2v
-                _norm = normalize_url(url) or url
-                with _db() as _hc:
-                    _held = _hc.execute(
-                        "SELECT data, embedding FROM master_recipes "
-                        "WHERE url_normalized = ? AND user_id = 0", (_norm,)).fetchone()
-                    _prior = (json.loads(_held[0]).get("_master") or {}) if _held else {}
-                    if (_prior.get("kind") == "top" and _prior.get("dish")
-                            and _prior["dish"] != canonical_name):
-                        _v = _b2v(_held[1]) if _held[1] else None
-                        _who = _dmh.label_holder(
-                            _hc, _v, _prior["dish"], canonical_name,
-                            likely_dish=((recipe_dict.get("_identity") or {}).get("likelyDish") or ""),
-                            title=str(recipe_dict.get("name") or ""))
-                        if _who["holder"] == _prior["dish"]:
-                            payload["_master"] = _prior
-                            _stays_with = _prior["dish"]
-                            print(f"[REFRESH-DISH] LABEL STAYS with {_prior['dish']!r} "
-                                  f"({_who['method']}: {_prior['dish']}={_who['current']} vs "
-                                  f"{canonical_name}={_who['challenger']})  {url}")
-                        else:
-                            print(f"[REFRESH-DISH] LABEL MOVES {_prior['dish']!r} -> "
-                                  f"{canonical_name!r} ({_who['method']}: "
-                                  f"{_prior['dish']}={_who['current']} vs "
-                                  f"{canonical_name}={_who['challenger']})  {url}")
-            except Exception as _he:
-                print(f"[REFRESH-DISH] label-holder check skipped: {type(_he).__name__}: {_he}")
-            # Stamp the DISH-COHORT scoring (in-cohort percentiles + field context +
-            # competitiveness) onto _scoring. This is the LIVE refresh path — it does
-            # NOT use pre_scored_from_entry, so the cohort signals must be merged here,
-            # on top of the URL-static Moz _scoring set during extract. Feeds the
-            # editorial authority commentary (relative/qualitative only).
-            _cs = payload.get("_scoring") or {}
-            if entry.get("power") is not None:
-                _cs["power"] = float(entry["power"])
-            if entry.get("ou_pct") is not None:
-                _cs["ouPercentile"] = round(float(entry["ou_pct"]) * 100, 1)
-            if entry.get("power_pct") is not None:
-                _cs["powerPercentile"] = round(float(entry["power_pct"]) * 100, 1)
-            _f = entry.get("_field") or {}
-            if _f.get("avg_power") is not None:
-                _cs["fieldAvgPower"] = float(_f["avg_power"])
-                _cs["fieldMaxPower"] = float(_f.get("max_power", _f["avg_power"]))
-                _cs["fieldMinPower"] = float(_f.get("min_power", _f["avg_power"]))
-                _cs["fieldN"] = int(_f.get("n", 0))
-            if _f.get("site_restriction"):
-                _cs["fieldScope"] = ", ".join(_f["site_restriction"])
-            payload["_scoring"] = _cs
-            # A dish refresh never enriches at save time: the three enrich blocks
-            # (~$0.05 + ~10s per row) are a separate, batch-shaped step. The
-            # per-dish opt-in that used to sit here was removed 2026-10-16 (3 of
-            # 461 dishes had it on; everyone enriched later by hand).
-            _inherit_dish_origin(payload)
-            payload["_skip_auto_enrich"] = True
+            recipe_dict = payload
             try:
                 await asyncio.to_thread(_save_recipe_core, payload)
                 saved_count += 1
@@ -12656,6 +12706,156 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
 # Register the handler so the runner knows about it. Done at module
 # import time — the runner loop reads JOB_HANDLERS each tick.
 jobs_lib.register_handler("dish_refresh", _handle_dish_refresh_job)
+
+
+async def _handle_dish_recover_job(job: dict) -> dict:
+    """Job 'dish_recover': bring back the pages a dish refresh lost to a FETCH
+    FAILURE, without re-running the whole refresh (curator 2026-12-21, after the
+    paid fetch service ran out of plan quota and 323 pages that would have made
+    their dish's list were dropped).
+
+    The pages are the dish's `fetch-failed` rejects since `since` (status new)
+    whose OU reaches the weakest web winner the dish holds now, best first. Each
+    is fetched and extracted again, then vetted by `_vet_dish_winner` - the very
+    checks a refresh applies. A page that passes takes a seat: an empty one if
+    the dish is short of its target, else the place of the weakest winner on an
+    open seat (seats reserved for a search line are not given up), which is
+    retired exactly as a refresh retires last month's winners. Every reject
+    tried is marked: recovered, skipped (not strong enough, or not saved) or
+    unreachable, with why in its notes. No search, no scoring call: the page's
+    stored authority figures are used.
+
+    params: dish_name, since (ISO time; default the last 2 days)."""
+    params = job.get("params") or {}
+    name = params.get("dish_name") or ""
+    since = params.get("since") or (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+    with _db() as conn:
+        dish = dishes_lib.get_dish(conn, name)
+    if dish is None:
+        raise RuntimeError(f"Dish {name!r} not found at run time (deleted?)")
+    canonical_name = dish["name"]
+    _max_serp, _max_final = dishes_lib.dish_limits()
+    target = min(int(dish["top_n_final"]), _max_final)
+    now_iso = datetime.now(timezone.utc).isoformat()
+
+    def _kept():
+        with _db() as conn:
+            rows = conn.execute(
+                "SELECT url_normalized, data FROM master_recipes WHERE user_id = 0 "
+                "AND data #>> '{_master,dish}' = ? AND data #>> '{_master,kind}' = 'top'",
+                (canonical_name,)).fetchall()
+        out = []
+        for un, data in rows:
+            d = json.loads(data)
+            ou = (d.get("_scoring") or {}).get("ouScore")
+            out.append({"url_normalized": un, "ou": float(ou) if isinstance(ou, (int, float)) else None,
+                        "rank": (d.get("_master") or {}).get("rank"),
+                        "reserved": bool((d.get("_master") or {}).get("seat_line")),
+                        "title": d.get("name") or ""})
+        return out
+
+    def _mark(rid, status, note):
+        with _db() as conn:
+            conn.execute("UPDATE dish_rejects SET status = ?, notes = ?, marked_at = ? WHERE id = ?",
+                         (status, note[:500], datetime.now(timezone.utc).isoformat(), rid))
+            conn.commit()
+
+    with _db() as conn:
+        lost = conn.execute(
+            "SELECT id, url, title, da, pa, ou FROM dish_rejects WHERE dish_name = ? "
+            "AND reason LIKE 'fetch-failed%' AND reason NOT LIKE 'fetch-failed (the page is gone%' "
+            "AND status = 'new' AND created_at >= ? AND ou IS NOT NULL ORDER BY ou DESC",
+            (canonical_name, since)).fetchall()
+    seen, todo = set(), []
+    for rid, url, title, da, pa, ou in lost:
+        key = normalize_url(url) or url
+        if key not in seen:
+            seen.add(key)
+            todo.append({"id": rid, "url": url, "title": title or "", "da": da, "pa": pa, "ou": float(ou)})
+    kept = _kept()
+    print(f"[RECOVER] {canonical_name!r}: {len(todo)} page(s) lost to a fetch failure since {since[:16]}; "
+          f"the dish holds {len(kept)} web winners of {target}")
+    result = {"dish": canonical_name, "tried": 0, "recovered": [], "skipped": 0, "unreachable": 0,
+              "retired": []}
+    for t in todo:
+        kept = _kept()
+        open_seat = len(kept) < target
+        weakest = min((k for k in kept if not k["reserved"] and k["ou"] is not None),
+                      key=lambda k: k["ou"], default=None)
+        if not open_seat and (weakest is None or t["ou"] <= weakest["ou"]):
+            _bar = "none on an open seat" if weakest is None else f"OU {weakest['ou']:+.1f}"
+            print(f"[RECOVER] not strong enough now: OU {t['ou']:+.1f} does not beat the weakest winner "
+                  f"({_bar})  {t['url']}")
+            _mark(t["id"], "skipped", "recover: does not beat the weakest winner the dish holds now")
+            result["skipped"] += 1
+            continue
+        if normalize_url(t["url"]) in {k["url_normalized"] for k in kept}:
+            _mark(t["id"], "recovered", "recover: already one of the dish's winners")
+            continue
+        result["tried"] += 1
+        try:
+            extract_result = await asyncio.to_thread(
+                extract_recipe_from_url, t["url"], user_id=0, force_refresh=True,
+                pre_scored={"pageAuthority": t["pa"], "domainAuthority": t["da"], "ouScore": t["ou"]})
+        except Exception as e:
+            if type(e).__name__ == "JobCancelled":
+                raise
+            print(f"[RECOVER] still could not be read ({type(e).__name__}: {e})  {t['url']}")
+            _mark(t["id"], "unreachable", f"recover: still could not be read ({type(e).__name__})")
+            result["unreachable"] += 1
+            continue
+        if not (extract_result or {}).get("recipe"):
+            _mark(t["id"], "unreachable", "recover: nothing usable was read from the page")
+            result["unreachable"] += 1
+            continue
+        rank = len(kept) + 1 if open_seat else (weakest["rank"] or len(kept))
+        entry = {"url": t["url"], "title": t["title"], "ou": t["ou"], "da": t["da"], "pa": t["pa"],
+                 "_queries": [], "_lines": []}
+        payload, reason, stays_with = await _vet_dish_winner(
+            canonical_name, entry, extract_result, rank=rank, now_iso=now_iso)
+        if payload is None:
+            print(f"[RECOVER] NOT SAVED - {reason}  {t['url']}")
+            _mark(t["id"], "skipped", f"recover: not saved - {reason}")
+            result["skipped"] += 1
+            continue
+        payload["_master"]["batch_source"] = "dish_recover"
+        try:
+            await asyncio.to_thread(_save_recipe_core, payload)
+        except Exception as e:
+            print(f"[RECOVER] NOT SAVED - saving failed ({type(e).__name__}: {e})  {t['url']}")
+            _mark(t["id"], "skipped", f"recover: saving failed ({type(e).__name__})")
+            result["skipped"] += 1
+            continue
+        if stays_with:
+            print(f"[RECOVER] saved, but the label stays with {stays_with!r}  {t['url']}")
+            _mark(t["id"], "recovered", f"recover: saved; filed under {stays_with}")
+            continue
+        if not open_seat:
+            with _db() as conn:
+                dishes_lib.retire_master_membership(
+                    conn, marker="dish", value=canonical_name, other_marker="publisher",
+                    remove_fields=["dish", "exceptionalism"], also_match=("kind", "top"),
+                    url_normalized=weakest["url_normalized"])
+                conn.commit()
+            result["retired"].append(weakest["url_normalized"])
+            print(f"[RECOVER] RETIRED to make room: OU {weakest['ou']:+.1f} {weakest['title'][:60]!r}")
+        print(f"[RECOVER] RECOVERED: OU {t['ou']:+.1f} {(payload.get('name') or '')[:60]!r}  {t['url']}")
+        _mark(t["id"], "recovered", "recover: saved as one of the dish's winners"
+              + ("" if open_seat else f" in place of {weakest['url_normalized']}"))
+        result["recovered"].append(t["url"])
+    kept = _kept()
+    bottom = min((k["ou"] for k in kept if k["ou"] is not None), default=None)
+    with _db() as conn:
+        conn.execute("UPDATE dishes SET last_run_count = ?, last_run_bottom_ou = COALESCE(?, last_run_bottom_ou) "
+                     "WHERE name = ?", (len(kept), bottom, canonical_name))
+        conn.commit()
+    print(f"[RECOVER] {canonical_name!r} done: {len(result['recovered'])} recovered, "
+          f"{len(result['retired'])} retired to make room, {result['skipped']} skipped, "
+          f"{result['unreachable']} still unreachable; {len(kept)} web winners now")
+    return result
+
+
+jobs_lib.register_handler("dish_recover", _handle_dish_recover_job)
 
 
 async def _handle_chapter_rollups_job(job: dict) -> dict:

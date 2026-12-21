@@ -37,7 +37,18 @@ from input.pipeline import db as _db
 
 TYPICAL_METHOD = "channel_typical_v1"
 SCORE_METHOD = "video_outperformance_v1"
-MIN_AGE_DAYS = 14
+MIN_AGE_DAYS = 14      # default of the System setting video_min_age_days
+
+
+def min_age_days() -> int:
+    """Uploads younger than this are not judged on views a day (System setting
+    `video_min_age_days`): the channel figure leaves them out, and so does the
+    video OU (video_ou.too_new)."""
+    try:
+        from input.pipeline.system_config import get_setting
+        return max(0, int(get_setting("video_min_age_days", MIN_AGE_DAYS)))
+    except Exception:
+        return MIN_AGE_DAYS
 MIN_SAMPLE = 5
 CACHE_DAYS = 30
 # SHORTS (found in the 2026-12-17 backfill: a 17-second Chicken Gyro Short scored
@@ -151,7 +162,7 @@ def typical_from_uploads(uploads: list[dict]) -> dict:
     """-> {value, n, method, uploads_seen}; value None when the sample is too small."""
     vpds = sorted(u["views"] / max(u["age_days"], 1.0) for u in uploads
                   if u.get("views") is not None and u.get("age_days") is not None
-                  and u["age_days"] >= MIN_AGE_DAYS)
+                  and u["age_days"] >= min_age_days())
     value = round(statistics.median(vpds), 2) if len(vpds) >= MIN_SAMPLE else None
     return {"value": value, "n": len(vpds), "method": TYPICAL_METHOD, "uploads_seen": len(uploads)}
 

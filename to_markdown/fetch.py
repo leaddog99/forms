@@ -38,6 +38,8 @@ from typing import Optional
 
 import requests
 
+from input.pipeline import paid_service as _paid
+
 
 DEFAULT_USER_AGENT = (
     "Mozilla/5.0 (compatible; recipe-forms/0.1; +https://example.com)"
@@ -908,6 +910,8 @@ def _fetch_via_proxy_unblocker(url, provider, cfg, timeout, render):
                                 timeout=timeout, verify=False)
         except Exception as e:
             print(f"[unblocker] {provider} transport/account error for {url}: {e}")
+            if _paid.account_refusal(str(e)):
+                _paid.mark_out(_paid.UNBLOCKER, f"{provider}: {e}")
             if isinstance(e, requests.exceptions.Timeout) and not render:
                 st = _host_run(target)
                 with _RUN_LOCK:
@@ -923,6 +927,7 @@ def _fetch_via_proxy_unblocker(url, provider, cfg, timeout, render):
                 st.unblocker_timed_out = False
             tag = f" (attempt {attempt + 1})" if attempt else ""
             print(f"[unblocker] {provider} fetched {url} LIVE{tag}")
+            _paid.mark_ok(_paid.UNBLOCKER)
             _note_paid(url)
             return (resp, {"source": "unblocker", "provider": provider, "render": bool(render)}), None
         # Non-2xx = the TARGET ORIGIN's status relayed through the proxy (a provider/account
@@ -931,6 +936,12 @@ def _fetch_via_proxy_unblocker(url, provider, cfg, timeout, render):
         # rather than hammering an Oxylabs-side 429. seriouseats/People Inc. serve 402 here,
         # which read like "account unpaid" under the old "{provider} returned" wording.
         origin_echo = resp.headers.get("x-oxylabs-content-status-code")
+        # The PROVIDER refusing the account (2026-12-21: a 429 "Your current plan's
+        # quota has been reached", no origin echo) is not the target blocking us:
+        # no retry, and every process stops trying until it answers again.
+        if origin_echo is None and _paid.account_refusal(resp.text[:2000]):
+            _paid.mark_out(_paid.UNBLOCKER, f"{provider} {resp.status_code}: {resp.text[:200].strip()}")
+            return None, None
         is_origin_block = resp.status_code in _ORIGIN_BLOCK_STATUSES and (
             origin_echo is None or origin_echo == str(resp.status_code))
         if is_origin_block and attempt < retries:
@@ -968,6 +979,8 @@ def _fetch_via_get_unblocker(url, provider, cfg, timeout, render):
         resp = requests.get(endpoint, params=params, timeout=timeout)
         if not (200 <= resp.status_code < 300):
             print(f"[unblocker] {provider} returned {resp.status_code} for {url}")
+            if _paid.account_refusal(resp.text[:2000]):
+                _paid.mark_out(_paid.UNBLOCKER, f"{provider} {resp.status_code}: {resp.text[:200].strip()}")
             return None, None
     except Exception as e:
         print(f"[unblocker] {provider} failed for {url}: {e}")
@@ -975,6 +988,7 @@ def _fetch_via_get_unblocker(url, provider, cfg, timeout, render):
     resp.url = url                          # base-url must be the TARGET, not the API
     _fix_response_encoding(resp)
     print(f"[unblocker] {provider} fetched {url} LIVE")
+    _paid.mark_ok(_paid.UNBLOCKER)
     _note_paid(url)
     return (resp, {"source": "unblocker", "provider": provider, "render": bool(render)}), None
 
@@ -983,7 +997,7 @@ def _unblocker_attempt(url: str, timeout: int, render: bool):
     """One paid fetch. (hit, origin_status) as the provider fetchers return it;
     (None, None) with no credentials or an open breaker."""
     cfg = _unblocker_cfg()
-    if not _has_creds(cfg):
+    if not _has_creds(cfg) or _paid.is_out(_paid.UNBLOCKER):
         return None, None
     provider = cfg["provider"]
     if provider not in _UNBLOCKER_PROXY_PROVIDERS:

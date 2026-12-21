@@ -41,6 +41,12 @@ sets the recipe's figure to the source's, and every change is recorded on the
 verdict (`corrected`), so the row says exactly what was altered. A figure no
 source states, or one far from it, is still a fail.
 
+v5 (2026-12-21, curator): the same for a CUE. A common doneness or texture cue
+the cook did not say - "until tender" where the cook said to taste the trahana
+for readiness (Trahanas lost its best video for it) - is listed under
+`differences` with the cook's own cue, and replaced by it. A cue that changes
+what the cook does, or an added step, ingredient or amount, is still a fail.
+
 LIMIT (known, curator decision 2026-11-24): the judge reads the CAPTIONS, not
 the video. A number the captions misheard passes the extraction and this check
 alike. The verdicts have not yet been compared with a person watching the
@@ -51,7 +57,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Optional
 
-METHOD_ID = "video_method_check_v4"
+METHOD_ID = "video_method_check_v5"
 MODEL_SETTING = "video_check_model"   # System setting: which model judges the video
 CHECKS = ("recipe_lesson", "ingredients_used", "cues_present", "complete", "nothing_invented")
 _MAX_TRANSCRIPT_CHARS = 60_000
@@ -70,12 +76,14 @@ _TOOL = {
                    "required": ["ok", "note"]} for k in CHECKS},
             "differences": {
                 "type": "array",
-                "description": "Each figure in the recipe that is close to, but not the same as, one a source states.",
+                "description": "Each figure in the recipe that is close to, but not the same as, one a "
+                               "source states, and each cue the recipe words differently from the cook's own.",
                 "items": {"type": "object",
                           "properties": {"ours": {"type": "string",
-                                                  "description": "The figure exactly as the recipe writes it, e.g. '4-6 minutes'."},
+                                                  "description": "The figure or cue exactly as the recipe writes it, e.g. '4-6 minutes' or 'until tender'."},
                                          "source": {"type": "string",
-                                                    "description": "The figure as the source states it, written the same way, e.g. '3-5 minutes'."}},
+                                                    "description": "The source's figure written the same way, e.g. '3-5 minutes', or the cook's own cue in "
+                                                                   "English, e.g. 'until it tastes soft when you try a spoonful'."}},
                           "required": ["ours", "source"]}},
             "reason": {"type": "string",
                        "description": "One plain sentence a curator can read: why this method passes or fails."},
@@ -128,7 +136,12 @@ _SYSTEM = (
     "a slightly different amount of a seasoning), is not invented: list it under differences, with our "
     "figure exactly as the recipe writes it and the source's figure written the same way, and do not "
     "fail any question for it. A figure no source states, or one far enough from the source to change "
-    "the dish, is not a small difference: fail.\n\n"
+    "the dish, is not a small difference: fail. The same holds for a CUE: when the recipe gives a "
+    "common doneness or texture cue the cook did not say (\"until tender\", \"until golden\") where the "
+    "cook gave a different sign of the same moment (taste it, look at the colour, a time), list it under "
+    "differences with the recipe's words exactly and the cook's own cue in English, and do not fail any "
+    "question for it. A cue that would make the cook do something different, or any added step, "
+    "ingredient or amount, is not a small difference: fail.\n\n"
     "WHAT IS A DEFECT. Judge invented content strictly (question 4): a stated number nobody said is "
     "always a defect. Judge omissions and order by their effect: fail one that would leave a cook "
     "unable to make the dish or would change the result; do not fail a sound method for brevity, for a "

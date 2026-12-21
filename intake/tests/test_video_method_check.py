@@ -69,3 +69,12 @@ def test_a_fail_is_never_corrected():
     r = vmc.check(recipe, "words", "", create=_reply(complete={"ok": False, "note": "stops early"},
                                                        differences=[{"ours": "20 minutes", "source": "25 minutes"}]))
     assert r["verdict"] == "fail" and vmc.apply_differences(recipe, r) == []
+
+
+def test_a_cue_difference_is_replaced_by_the_cooks_own_cue():
+    recipe = {"recipeIngredient": ["1 cup trahana"],
+              "recipeInstructions": [{"text": "Simmer until tender, about 10 minutes."}]}
+    r = vmc.check(recipe, "words", "", create=_reply(
+        differences=[{"ours": "until tender", "source": "until it tastes soft"}]))
+    assert vmc.apply_differences(recipe, r) and r["method"] == "video_method_check_v5"
+    assert recipe["recipeInstructions"][0]["text"] == "Simmer until it tastes soft, about 10 minutes."

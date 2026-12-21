@@ -172,7 +172,14 @@
     @media (prefers-reduced-motion: no-preference){
       .d-tabs [role="tab"]{ transition:color .15s, background-color .15s; }
     }
-  </style>
+      /* Videos kept: a 16:9 still with the video's length, like a player's */
+    .ed-vid-thumb{ flex:0 0 auto; position:relative; width:112px; height:63px; border-radius:10px; overflow:hidden;
+      background:var(--ed-paper); border:1px solid var(--ed-hairline); display:block; }
+    .ed-vid-thumb img{ width:100%; height:100%; object-fit:cover; display:block; }
+    .ed-vid-len{ position:absolute; right:4px; bottom:4px; padding:1px 5px; border-radius:5px; font-size:.68em;
+      font-variant-numeric:tabular-nums; color:#fff; background:rgba(0,0,0,.72); }
+    .ed-vid-recap{ font-variant-numeric:tabular-nums; }
+</style>
 </head>
 <body>
   <header class="app-header">
@@ -1132,7 +1139,7 @@
 
         <section class="ed-block">
           <h3 class="ed-block-label">Videos kept <span class="ed-count" id="vidcount"></span>
-            <button type="button" class="info-dot" data-info-title="Videos kept" data-info="The dish&#39;s video winners, from the refresh&#39;s video lane. They never take a web place.<br><br><b>Views a day</b> decide who gets in: a video needs at least the run&#39;s <i>bar</i> (half the dish&#39;s typical video, never under the fixed minimum).<br><b>Vs its channel</b> decides the order among those that get in: the video&#39;s views a day divided by its own channel&#39;s typical video (the median of the channel&#39;s recent uploads). 3.0&times; = three times what that channel usually gets, so a small cook&#39;s best video can beat a big channel&#39;s ordinary one.<br><b>Recipe</b> says where the recipe was read: written under the video, ingredients written with the method spoken, or spoken only. Anything spoken has passed the method check.">i</button></h3>
+            <button type="button" class="info-dot" data-info-title="Videos kept" data-info="The dish&#39;s video winners, from the refresh&#39;s video lane. They never take a web place.<br><br><b>Views a day</b> decide who gets in: a video needs at least the run&#39;s <i>bar</i> (half the dish&#39;s typical video, never under the fixed minimum).<br><b>Vs its channel</b> decides the order among those that get in: the video&#39;s views a day divided by its own channel&#39;s typical video (the median of the channel&#39;s recent uploads). 3.0&times; = three times what that channel usually gets, so a small cook&#39;s best video can beat a big channel&#39;s ordinary one.<br><b>OU</b> (PA &minus; the PA its channel&#39;s size predicts in this chapter) is the video&#39;s counterpart of a web recipe&#39;s OU: <b>PA</b> and <b>DA</b> are its own and its channel&#39;s views a day on one 0&ndash;100 scale (20 points per tenfold). +20 = ten times what a channel that size usually gets. None for a Short, a video read under 14 days old or a channel under DA 20.<br><b>Recipe</b> says where the recipe was read: written under the video, ingredients written with the method spoken, or spoken only. Anything spoken has passed the method check.">i</button></h3>
           <ol class="ed-t10" id="vidlist"><li class="ed-empty-fit">Loading…</li></ol>
         </section>
 
@@ -1359,24 +1366,46 @@
         const n0 = x => Number(x).toLocaleString(undefined, { maximumFractionDigits: x < 10 ? 1 : 0 });
         const how = { description: 'written under the video', ingredients: 'ingredients written, method spoken',
                       transcript: 'spoken only' };
-        wrap.innerHTML = d.videos.map(v => {
-          const sc = v.score || {};
-          const scored = typeof sc.value === 'number';
+        // ONE ROW PER VIDEO (2026-12-21, curator: "dress up with thumbnail and
+        // stats recap"): the still with its length, the title (opens the video),
+        // where the recipe was read and its check, a one-line recap of the
+        // counts, and on the right the video OU with PA / DA - the same shape as
+        // the Top 10 recipes above. Absent figures are left out, never zero.
+        const k = x => x >= 1e6 ? (x / 1e6).toFixed(x >= 1e7 ? 0 : 1) + 'M' : x >= 1e3 ? (x / 1e3).toFixed(x >= 1e4 ? 0 : 1) + 'K' : String(Math.round(x));
+        const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        const num = x => typeof x === 'number';
+        const age = d => d >= 730 ? `${Math.floor(d / 365)} years old` : d >= 60 ? `${Math.floor(d / 30.4)} months old` : `${d} days old`;
+        wrap.innerHTML = d.videos.map((v, i) => {
+          const sc = v.score || {}, ou = v.ou || {};
           const mc = v.method_check;
           const sub = [v.channel || 'channel not stated', how[v.class] || v.class || '',
                        mc ? `method check ${mc.verdict === 'pass' ? 'passed' : (mc.verdict || '')}`
-                         + ((mc.corrected || []).length ? `, ${mc.corrected.map(d => `${d.ours} set to ${d.source}`).join(', ')}` : '') : '',
-                       scored ? `channel's typical ${n0(sc.channel_typical)} a day` + (sc.channel_typical_n ? ` over ${sc.channel_typical_n} uploads` : '')
-                              : (sc.short ? `a Short (${sc.length_s}s): no comparable channel figure` : v.score ? 'its channel could not be measured' : 'kept before videos were scored')]
+                         + ((mc.corrected || []).length ? `, ${mc.corrected.map(c => `${c.ours} set to ${c.source}`).join(', ')}` : '') : '']
                       .filter(Boolean).map(escapeHtml).join(' · ');
+          const recap = [num(v.views_per_day) ? `${n0(v.views_per_day)} views a day` : '',
+                         num(sc.channel_typical) ? `channel ${n0(sc.channel_typical)} a day` : '',
+                         num(v.views) ? `${k(v.views)} views` : '', num(v.age_days) ? age(v.age_days) : '',
+                         num(v.likes) ? `${k(v.likes)} likes` : '',
+                         num(v.comments) ? `${k(v.comments)} comments` + (num(v.comments_per_day) ? ` (${n0(v.comments_per_day)} a day)` : '') : '',
+                         num(v.subscribers) ? `${k(v.subscribers)} subscribers` : '']
+                        .filter(Boolean).map(escapeHtml).join(' · ');
+          const still = v.thumbnail
+            ? `<img src="${escapeHtml(v.thumbnail)}" alt="" loading="lazy">` + (num(v.length_s) ? `<span class="ed-vid-len">${mmss(v.length_s)}</span>` : '')
+            : '';
+          const ouTxt = num(ou.ou) ? (ou.ou > 0 ? '+' : '') + ou.ou.toFixed(1) : '—';
+          const ouTip = num(ou.ou) ? `${ou.fit && ou.fit.chapter ? ou.fit.chapter : 'all chapters'} line: expected PA ${ou.expected_pa}` : (ou.why || 'not measured');
           return `<li class="ed-t10-row">
+            <span class="ed-t10-rank">${i + 1}</span>
+            <a class="ed-vid-thumb" href="${escapeHtml(v.url || '#')}" target="_blank" rel="noopener" aria-label="Watch the video">${still}</a>
             <span class="ed-t10-main">
-              <span class="ed-t10-name"><a href="${escapeHtml(v.url || '#')}" target="_blank" rel="noopener">${escapeHtml(v.name || v.url || 'video')}</a></span>
+              <a class="ed-t10-name" href="${escapeHtml(v.url || '#')}" target="_blank" rel="noopener">${escapeHtml(v.name || v.url || 'video')}</a>
               <span class="ed-t10-sub">${sub}</span>
+              ${recap ? `<span class="ed-t10-sub ed-vid-recap">${recap}</span>` : ''}
             </span>
-            <span class="ed-t10-stats">
-              <span class="ed-t10-stat score" title="views a day divided by its channel's typical video"><span class="v">${scored ? sc.value.toFixed(1) + '×' : '—'}</span><span class="l">vs channel</span></span>
-              <span class="ed-t10-stat pct" title="views a day${v.bar && typeof v.bar.value === 'number' ? '; the bar was ' + n0(v.bar.value) : ''}"><span class="v">${typeof v.views_per_day === 'number' ? n0(v.views_per_day) : '—'}</span><span class="l">a day</span></span>
+            <span class="ed-t10-metrics" title="${escapeHtml(ouTip)}">
+              <span class="ed-t10-ouline"><span class="ed-t10-ou">${ouTxt}<small>OU</small></span></span>
+              <span class="ed-t10-dapa">${num(ou.pa) ? `PA ${ou.pa.toFixed(0)}` : 'PA —'} · ${num(ou.da) ? `DA ${ou.da.toFixed(0)}` : 'DA —'}</span>
+              ${num(sc.value) ? `<span class="ed-t10-dapa">${sc.value.toFixed(1)}× channel</span>` : ''}
             </span>
           </li>`;
         }).join('');
@@ -2164,7 +2193,7 @@
         $('#fetchPill').textContent = `${f.urls.got} of ${f.urls.tried} pages` + (lost.length ? ` · ${lost.length} site${lost.length === 1 ? '' : 's'} unreachable` : '');
         $('#fetchPill').classList.toggle('warn', lost.length > 0);
         const facts = [`Run #${f.job_id}`,
-          f.paid_units ? `${f.paid_units} paid fetch${f.paid_units === 1 ? '' : 'es'}` : 'nothing paid for',
+          f.paid_units ? `${f.paid_units} paid fetch${f.paid_units === 1 ? '' : 'es'}${f.paid_mb ? `, ${f.paid_mb} MB` : ''}` : 'nothing paid for',
           f.rate_wait_s ? `${f.rate_wait_s}s waiting on “too many requests”` : ''].filter(Boolean).join(' · ');
         const tag = (t, cls) => `<span class="ed-pill ${cls || ''}">${t}</span>`;
         $('#fetchBody').innerHTML = `

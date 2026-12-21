@@ -400,3 +400,14 @@ def test_views_per_day_absent_is_none_not_zero():
     assert ys.views_per_day(1000, "2026-11-11", now) == 100.0
     assert ys.views_per_day(1000, "2026-11-11T08:00:00-07:00", now) == 111.11
     assert ys.views_per_day(500, "2026-11-21", now) == 500.0       # published today: one day
+
+
+def test_engagement_reads_likes_comments_and_subscribers():
+    from intake import youtube_source as ys
+    data = {"contents": {"x": {"accessibilityText": "like this video along with 4,168 other people"},
+                         "subscriberCountText": {"accessibility": {"accessibilityData": {"label": "39.6 thousand subscribers"}}}},
+            "engagementPanels": [{"engagementPanelSectionListRenderer": {
+                "panelIdentifier": "engagement-panel-comments-section",
+                "header": {"engagementPanelTitleHeaderRenderer": {"contextualInfo": {"runs": [{"text": "1.2K"}]}}}}}]}
+    assert ys.engagement(data) == {"likes": 4168, "comments": 1200, "subscribers": 39600}
+    assert ys.engagement({}) == {"likes": None, "comments": None, "subscribers": None}   # absent, not zero
