@@ -1218,6 +1218,8 @@
     .info-pill {
       display: inline-flex;
       align-items: center;
+      height: 36px;
+      box-sizing: border-box;
       max-width: 22em;
       font-family: Georgia, serif;
       font-size: 0.95em;
@@ -1228,25 +1230,34 @@
       overflow: hidden;
     }
     .info-val {
-      padding: 6px 12px;
+      padding: 0 12px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
     .info-val.empty, .info-val.guess { color: var(--muted); }
     .pill-launch {
-      align-self: stretch;
-      padding: 0 10px;
-      font-size: 0.95em;
-      line-height: 1;
+      flex: none;
+      width: 36px;
+      height: 100%;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       color: var(--accent);
       background: none;
       border: none;
       border-left: 1px solid var(--line);
       cursor: pointer;
     }
-    .pill-launch:hover { color: #fff; background: var(--accent); }
+    .pill-launch svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .pill-launch:hover, .pill-launch:focus-visible { color: #fff; background: var(--accent); outline: 0; }
     .pill-launch[hidden] { display: none; }
+    @media (pointer: coarse) {
+      .info-pill { height: 44px; }
+      .pill-launch { width: 44px; }
+      .pill-launch svg { width: 24px; height: 24px; }
+    }
 
     /* Scoring strip: PA/DA/OU/Recipe-text score chips at the top of the
        form. Visible up front so the user can decide whether the recipe
@@ -1718,32 +1729,63 @@
     .source-tabs {
       display: flex; align-items: center; gap: 4px; margin-top: 6px;
     }
-    /* Active filters above the list: what narrowed it, each a click to undo. */
-    .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; }
-    .filter-chips[hidden] { display: none; }
+    /* What the list is showing, above it: the filters in place as chips (the
+       style guide's pill: tint, 13 px semibold), the count and an Undo.
+       Mouse: 32 px chips, the remove button a 32 px square. Finger: 44 px. */
+    .search-status { padding: 8px 12px 4px; display: flex; flex-direction: column; gap: 8px; }
+    .search-status[hidden] { display: none; }
+    .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .filter-chips:empty { display: none; }
     .filter-chip {
-      display: inline-flex; align-items: center; max-width: 100%;
-      font-size: 0.8em; line-height: 1.2; color: var(--ink);
-      background: var(--accent-soft, #faf3ee);
-      border: 1px solid var(--line); border-radius: 999px;
+      display: inline-flex; align-items: center; max-width: 100%; height: 32px;
+      font-size: 13px; line-height: 1; color: var(--accent-dark, #7a3a1a);
+      background: var(--accent-soft, #f4e6dd);
+      border: 1px solid transparent; border-radius: 999px;
     }
-    .filter-chip .fc-kind { padding-left: 10px; color: var(--muted); white-space: nowrap; }
+    .filter-chip .fc-kind { padding-left: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
     .filter-chip .fc-val {
-      padding: 4px 2px 4px 4px; font-weight: 600;
+      padding: 0 4px 0 5px; font-weight: 600;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
-    .filter-chip button, .filter-chips .fc-clear {
-      font-family: inherit; background: none; border: none; cursor: pointer;
+    .filter-chip .fc-tag { padding-right: 4px; font-size: 11px; color: var(--muted); white-space: nowrap; }
+    .filter-chip .fc-x {
+      flex: none; width: 32px; height: 32px; margin-left: -2px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: var(--accent-dark, #7a3a1a); background: none; border: none;
+      border-radius: 999px; cursor: pointer;
     }
-    .filter-chip button {
-      padding: 4px 9px 4px 5px; font-size: 1em; line-height: 1; color: var(--muted);
-      border-radius: 0 999px 999px 0;
+    .filter-chip .fc-x svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+    .filter-chip .fc-x:hover, .filter-chip .fc-x:focus-visible { background: var(--accent); color: #fff; outline: 0; }
+    /* From the search words, not a filter: no remove, a quieter outline. */
+    .filter-chip.quiet { color: var(--ink); background: transparent; border-color: var(--line); }
+    .filter-chip.quiet .fc-val { padding: 0 12px 0 5px; font-weight: 400; }
+    .filter-chip.is-new { animation: chip-arrive 1.2s ease-out; }
+    @keyframes chip-arrive { 0% { box-shadow: 0 0 0 0 var(--accent); } 40% { box-shadow: 0 0 0 4px var(--accent-soft); } 100% { box-shadow: 0 0 0 0 transparent; } }
+    @media (prefers-reduced-motion: reduce) { .filter-chip.is-new { animation: none; outline: 2px solid var(--accent); } }
+    .search-count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; color: var(--muted); }
+    .search-count:empty { display: none; }
+    .search-count strong { color: var(--ink); font-weight: 600; }
+    .search-count .sc-link {
+      padding: 0; font: inherit; font-weight: 600; color: var(--accent);
+      background: none; border: none; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
     }
-    .filter-chip button:hover { color: var(--accent); }
-    .filter-chips .fc-clear {
-      padding: 4px 6px; font-size: 0.8em; color: var(--muted); text-decoration: underline;
+    .search-count .sc-link:hover { color: var(--accent-dark, #7a3a1a); }
+    /* An empty list says which filter is in the way and offers it back. */
+    .empty-state.recover { text-align: left; padding: 16px 12px; color: var(--ink); font-size: 14px; }
+    .empty-state.recover p { margin: 0 0 12px; line-height: 1.45; }
+    .empty-state.recover .rc-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .rc-btn {
+      height: 40px; padding: 0 14px; font: 600 14px/1 inherit; font-family: inherit;
+      color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
     }
-    .filter-chips .fc-clear:hover { color: var(--accent); }
+    .rc-btn .n { margin-left: 6px; font-weight: 400; color: var(--muted); }
+    .rc-btn:hover, .rc-btn:focus-visible { border-color: var(--accent); color: var(--accent-dark, #7a3a1a); outline: 0; }
+    @media (pointer: coarse) {
+      .filter-chip { height: 44px; }
+      .filter-chip .fc-x { width: 44px; height: 44px; }
+      .filter-chip .fc-x svg { width: 16px; height: 16px; }
+      .rc-btn { height: 44px; }
+    }
     .source-tabs .src-tab {
       flex: 1 1 0; min-width: 0; padding: 5px 4px;
       font-family: inherit; font-size: 0.8em; line-height: 1.2;
@@ -2242,9 +2284,14 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                 title="Reset every field to your defaults and search">Clear</button>
       </div>
     </div>
-    <!-- The filters the list is under, one removable chip each (renderFilterChips).
-         Source is left out: the lane tabs above already show it. -->
-    <div class="filter-chips" id="filterChips" hidden></div>
+    <!-- What the list is showing (renderSearchStatus): one removable chip per
+         filter in place (Source is left out: the lane tabs show it), quiet
+         chips for what the sentence reader took from the words, then the count
+         and, after a removal, its Undo. Read out when it changes. -->
+    <div class="search-status" id="searchStatus" hidden>
+      <div class="filter-chips" id="filterChips"></div>
+      <div class="search-count" id="searchCount" role="status" aria-live="polite"></div>
+    </div>
     <ul class="recipe-list" id="recipeList">
       <li class="empty-state">Loading...</li>
     </ul>
@@ -2407,7 +2454,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                 <!-- Options populated from JS CHAPTERS at init -->
               </select>
               <!-- Where this recipe sits, read-only. Each field is a label and a
-                   pill; the ↗ inside the pill searches the sidebar for that one
+                   pill; the arrow inside the pill (the field kit's "inside BCC" launch, not the new-tab one) searches the sidebar for that one
                    thing and opens the first recipe (launchSidebarSearch).
                    Dish: its own dish (a dish run), else the confident match, else
                    the nearest dish marked as a guess; matched at extract and again
@@ -2418,19 +2465,19 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                 <span class="chapter-label">Dish</span>
                 <span class="info-pill"><span id="recipeDish" class="info-val empty">—</span><button
                   type="button" class="pill-launch" id="recipeDishLaunch" hidden
-                  title="Find the recipes filed under this dish">↗</button></span>
+                  title="Find the recipes filed under this dish" aria-label="Find the recipes filed under this dish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></span>
               </span>
               <span class="info-field">
                 <span class="chapter-label">Domain</span>
                 <span class="info-pill"><span id="recipeDomain" class="info-val empty">—</span><button
                   type="button" class="pill-launch" id="recipeDomainLaunch" hidden
-                  title="Find the recipes from this site">↗</button></span>
+                  title="Find the recipes from this site" aria-label="Find the recipes from this site"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></span>
               </span>
               <span class="info-field" id="recipeChannelField" hidden>
                 <span class="chapter-label">Channel</span>
                 <span class="info-pill"><span id="recipeChannel" class="info-val">—</span><button
                   type="button" class="pill-launch" id="recipeChannelLaunch"
-                  title="Find the recipes from this channel">↗</button></span>
+                  title="Find the recipes from this channel" aria-label="Find the recipes from this channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></span>
               </span>
             </div>
             <div class="form-group">
@@ -4176,9 +4223,12 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       document.getElementById('recipeDishLaunch').hidden = !dish;
     }
 
-    // The Domain pill: the host of the recipe's URL, www. dropped - the same
-    // value the sidebar's Site filter matches (_search_where on the server: a
-    // URL prefix, so a site with no domains-master record still searches).
+    // The Domain pill: the host of the recipe's URL, www. dropped. Its launch
+    // searches the PUBLISHER: when the host is, or sits under, a site in the
+    // domains master (ricette.giallozafferano.it -> giallozafferano.it), that
+    // site, whose Site filter takes in its subdomains (76 recipes, not the 52 on
+    // one subdomain); otherwise the host itself, which still searches (the
+    // filter is a URL prefix, no master record needed).
     function setRecipeDomain(url = document.getElementById('originalUrl').value) {
       const el = document.getElementById('recipeDomain');
       if (!el) return;
@@ -4189,6 +4239,14 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       el.classList.toggle('empty', !host);
       el.dataset.domain = host;
       document.getElementById('recipeDomainLaunch').hidden = !host;
+      if (!host) return;
+      ensureDomainOptions().then(() => {
+        if (el.textContent !== host) return;               // the URL changed meanwhile
+        const site = (_domainIndex || [])
+          .filter(d => host === d.host || host.endsWith('.' + d.host))
+          .sort((a, b) => b.host.length - a.host.length)[0];
+        if (site) el.dataset.domain = site.host;
+      });
     }
 
     // The Channel field: the video channel the recipe was captured from (the
@@ -4206,19 +4264,26 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       el.dataset.channel = id;
     }
 
-    // A pill's launch: the sidebar searches for that one thing alone (every
-    // other filter and the search text cleared; sort and collection kept) and
-    // the first recipe it finds opens. Opening replaces the form, so unsaved
-    // work is asked about first.
+    // A pill's launch: the sidebar searches the LIBRARY for that one thing alone
+    // (every other filter and the search text cleared; sort kept) and the first
+    // recipe it finds opens. The library, whatever collection the sidebar was
+    // on: the question is "what recipes are there for this dish / site /
+    // channel", and the library is where they are filed - a launch from your
+    // own Kreatopita found your one copy instead of the library's 16 (curator,
+    // 2026-12-21). Opening replaces the form, so unsaved work is asked first.
     async function launchSidebarSearch({ dish = '', domain = '', channel = '' }) {
       if (isRecipeDirty() && !confirm('Open the first matching recipe? Your unsaved changes to this one will be lost.')) return;
       FILTER_FACETS.forEach(f => { const el = _appliedEl(f); if (el) el.value = ''; });
       _appliedEl('domain').value = domain;
       _appliedEl('channel').value = channel;
       _setDish(dish, '', true);
+      const uidEl = document.getElementById('user_id');
+      if (uidEl && uidEl.value !== '0') { uidEl.value = '0'; syncUserIdToggleLabel(); }
       document.getElementById('sidebar_search').value = '';
       _searchQuery = '';
       persistSidebarState();
+      _undo = null;
+      _searchVia = 'launch';
       await loadRecipes();
       const first = listEl.querySelector('li.recipe-item');
       if (first) first.click();
@@ -4765,7 +4830,11 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     //                                computed locally (relevance cannot: bm25
     //                                lives in the index); otherwise one fetch
     //   nothing changed           -> a refresh of page 0
-    function runSearch() {
+    // `via` names what started it, for the search log: box (the default),
+    // dialog, dialog-clear, clear, chip, chip-clear, undo, recovery.
+    function runSearch(via) {
+      _searchVia = via || 'box';
+      if (!['chip', 'chip-clear', 'recovery', 'undo'].includes(_searchVia)) _undo = null;
       const draft = _draftSearch();
       const changed = _applied ? _searchDiff(draft, _applied) : SEARCH_FIELDS.slice();
       _searchQuery = draft.q;
@@ -4778,11 +4847,12 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         resetListWindow();
         renderRecipes();
         armSearch();
+        writeSearchToAddress(_searchVia);
+        _searchVia = '';
         return;
       }
       loadRecipes();              // snapshots _applied itself
     }
-    function applySearch() { runSearch(); }
 
     // Escape in the box: the TEXT goes back to what the list shows. Nothing runs.
     function clearSearch() {
@@ -4821,7 +4891,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const fq = document.getElementById('filter_q'); if (fq) fq.value = d.q || '';
       syncFilterButton();
       syncSourceTabs();
-      runSearch();
+      runSearch('clear');
     }
 
     let _listWindow = null;         // retained for the reset path
@@ -4875,31 +4945,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // used (reader / meaning: 'called' = spent, 'cached' = free this time).
     let _listUnderstood = null, _listPaid = {};
 
-    // The line above a searched list: what the sentence reader took from it
-    // ("with corn tortillas - spicy") and a SMART SEARCH mark when a paid part
-    // ran (reader or meaning). Plain word searches cost nothing and show none.
-    function _understoodLine() {
-      const u = _listUnderstood, paid = _listPaid || {};
-      const bits = [];
-      if (u) {
-        if (u.dish) bits.push(u.dish);
-        (u.include || []).forEach(x => bits.push('with ' + x));
-        (u.exclude || []).forEach(x => bits.push('no ' + x));
-        (u.qualities || []).forEach(x => bits.push(x));
-      }
-      const used = Object.keys(paid);
-      const spent = used.filter(k => paid[k] === 'called');
-      if (!bits.length && !used.length) return document.createDocumentFragment();
-      const li = document.createElement('li');
-      li.className = 'rel-divider understood-line';
-      li.textContent = (bits.length ? 'Looking for: ' + bits.join(' \u00b7 ') : 'Words + meaning')
-        + (used.length ? '  \u2022 smart search' + (spent.length ? '' : ' (cached)') : '');
-      li.title = used.length
-        ? 'Smart search (' + used.join(' + ') + ') is a small paid call; '
-          + (spent.length ? 'spent this time.' : 'answered from cache this time, free.')
-        : '';
-      return li;
-    }
 
     function renderListRows(rows, { replace }) {
       if (!_listBuildCard) return;
@@ -4918,7 +4963,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       // One fragment, one reflow — appending cards individually costs a layout
       // pass each.
       const frag = document.createDocumentFragment();
-      if (replace && _searchQuery) frag.appendChild(_understoodLine());
       rows.forEach(r => {
         // MEANING ROWS (2026-12-20): close to what was asked in meaning, not in
         // words - their own divider, and their similarity is on another scale
@@ -5039,14 +5083,29 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             .filter(c => c.channel_id)
             .map(c => ({ id: c.channel_id, name: c.display_name || c.handle || c.channel_id }))
             .sort((a, b) => a.name.localeCompare(b.name))
-            .forEach(c => sel.add(new Option(c.name, c.id)));
+            .forEach(c => { const o = new Option(c.name, c.id); o.dataset.name = c.name; sel.add(o); });
         } catch (e) { /* no list: the row stays hidden */ }
       }
       const applied = _appliedEl('channel')?.value || '';
       if (applied && ![...sel.options].some(o => o.value === applied)) {
-        sel.add(new Option(document.getElementById('recipeChannel')?.textContent || applied, applied));
+        const o = new Option(document.getElementById('recipeChannel')?.textContent || applied, applied);
+        o.dataset.name = o.textContent;
+        sel.add(o);
       }
       document.getElementById('filterChannelRow').hidden = sel.options.length < 2;
+    }
+    // The channel options show their cascaded counts like the other facets; a
+    // channel with none under the other filters is hidden (the chosen one stays).
+    function updateChannelCounts(counts, selected) {
+      const sel = _filterEl('channel');
+      if (!sel || !Array.isArray(counts)) return;
+      const n = new Map(counts.map(c => [c.value, c.count]));
+      [...sel.options].forEach(o => {
+        if (!o.value) return;
+        const c = n.get(o.value) || 0;
+        o.textContent = `${o.dataset.name || o.textContent} (${c})`;
+        o.hidden = c === 0 && o.value !== selected;
+      });
     }
     let _domainCounts = null;   // host -> live cascaded count (facets.domain)
     function _renderDomainOptions() {
@@ -5230,6 +5289,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         if (seq !== _filterSeq) return;                 // a newer edit won
         FILTER_FACETS.forEach(f => fillFacetSelect(f, (d.facets || {})[f], draft[f]));
         updateDomainCounts((d.facets || {}).domain);
+        updateChannelCounts((d.facets || {}).channel, draft.channel);
         _dishCounts = Array.isArray((d.facets || {}).dish) ? d.facets.dish : null;
         _renderDishOptions();
         if (countEl) {
@@ -5239,9 +5299,18 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             ? `All <strong>${d.total}</strong> recipes`
             : `<strong>${n}</strong> of ${d.total} recipes`;
         }
+        // The button names what it will do (eBay, Baymard: "See 120 results").
+        // With none it still applies: the empty list then offers the way back.
+        const apply = document.getElementById('filterApplyBtn');
+        if (apply) {
+          const n = d.matched || 0;
+          apply.textContent = n === 0 ? 'Show no recipes' : n === 1 ? 'Show 1 recipe' : `Show ${n.toLocaleString()} recipes`;
+        }
       } catch (e) {
         if (seq !== _filterSeq) return;
         if (countEl) countEl.textContent = 'Could not reach the server.';
+        const apply = document.getElementById('filterApplyBtn');
+        if (apply) apply.textContent = 'Show recipes';
       }
     }
 
@@ -5324,7 +5393,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const sb = document.getElementById('sidebar_search');
       if (sb) sb.value = draft.q || '';
       closeFilterDialog();
-      runSearch();
+      runSearch('dialog');
     }
 
     // Clear all removes the filters, not just the form's memory of them. It
@@ -5346,7 +5415,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       // The dialog stays open — you cleared in order to choose something else,
       // so leaving it up saves a click. The list and badge update behind it.
       refreshFilterFacets();
-      runSearch();
+      runSearch('dialog-clear');
     }
 
     // Show the active-filter count on the trigger. A filtered list that looks
@@ -5363,15 +5432,27 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       label.innerHTML = n
         ? `Filters <span class="badge">${n}</span>`
         : 'Filters';
-      renderFilterChips();
+      renderSearchStatus();
     }
 
-    // The chips above the list: one per applied filter, named the way the
-    // dialog names it (the site's display name, the channel's name), each with
-    // a ✕ that removes just that filter and searches again. Two or more get a
-    // "Clear all", which clears the filters and keeps the search text.
+    // ---- What the list is showing (2026-12-21) ----------------------------
+    // Above the list: a chip per filter in place, named the way the dialog
+    // names it (a site's display name, a channel's name), each with a remove;
+    // quiet chips for what the sentence reader took from the words (they change
+    // in the box, so they have no remove); then "108 of 23,919 recipes" and,
+    // after a removal, Undo. Research behind it: Baymard (an applied-filters
+    // overview, not a bare count), NN/g and the UK DWP design system (batch
+    // apply), the no-results pattern guides (name the filter in the way).
     const _CHIP_KINDS = { chapter: 'Chapter', cuisine: 'Cuisine', ethnicity: 'Ethnicity',
                           dish: 'Dish', domain: 'Site', channel: 'Channel' };
+    const _X_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+    let _listRelax = [];         // nothing found: per filter, the count without it (server)
+    let _listSearchId = null;    // this list's row in the search log, sent back with an open
+    let _searchVia = '';         // what started the next fetch (the search log's `via`)
+    let _undo = null;            // { label, items: [{kind, v, family}], until }
+    let _chipsShown = new Set(); // 'kind=value' drawn last time, to mark arrivals
+    let _focusChip = null;       // after a removal: index of the chip to focus
+
     function _chipValueText(kind, v) {
       if (kind === 'domain') {
         const hit = (_domainIndex || []).find(d => d.host === v);
@@ -5379,53 +5460,255 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       }
       if (kind === 'channel') {
         const opt = [..._filterEl('channel').options].find(o => o.value === v);
-        if (opt) return opt.textContent;
+        if (opt) return opt.dataset.name || opt.textContent;
         const field = document.getElementById('recipeChannel');
         return field && field.dataset.channel === v ? field.textContent : v;
       }
-      if (kind === 'dish' && _appliedEl('dish_family')?.value) return v + ' and under it';
+      if (kind === 'source') return (SOURCE_CLASSES.find(c => c[0] === v) || [v, v])[1];
       return v;
     }
-    function _clearAppliedFilter(kind) {
-      if (kind === 'dish') _setDish('', '', true);
-      else {
-        _appliedEl(kind).value = '';
-        const fe = _filterEl(kind); if (fe) fe.value = '';
-      }
-    }
-    function renderFilterChips() {
-      const box = document.getElementById('filterChips');
-      if (!box) return;
-      const active = Object.keys(_CHIP_KINDS)
-        .map(kind => ({ kind, v: _appliedEl(kind)?.value || '' }))
+    function _activeFilters() {
+      return Object.keys(_CHIP_KINDS)
+        .map(kind => ({ kind, v: _appliedEl(kind)?.value || '',
+                        family: kind === 'dish' ? (_appliedEl('dish_family')?.value || '') : '' }))
         .filter(c => c.v);
+    }
+    function _setAppliedFilter(kind, v, family) {
+      if (kind === 'dish') { _setDish(v, family, true); return; }
+      if (kind === 'source') { _appliedEl('source').value = v; const fs = _filterEl('source'); if (fs) fs.value = v; return; }
+      _appliedEl(kind).value = v;
+      const fe = _filterEl(kind); if (fe) fe.value = kind === 'domain' ? _domainTextForHost(v) : v;
+    }
+    // Remove filters and search again, keeping what was removed for Undo.
+    function _removeFilters(items, label, via) {
+      _undo = { label, items, until: Date.now() + 12000 };
+      items.forEach(c => _setAppliedFilter(c.kind, '', ''));
+      runSearch(via);
+    }
+
+    function renderSearchStatus() {
+      const wrap = document.getElementById('searchStatus');
+      const box = document.getElementById('filterChips');
+      const countEl = document.getElementById('searchCount');
+      if (!wrap || !box || !countEl) return;
+      const active = _activeFilters();
+      const shown = new Set();
       box.replaceChildren();
-      box.hidden = !active.length;
-      active.forEach(({ kind, v }) => {
+      const defaults = (_searchDefaults && _searchDefaults.fields) || {};
+      active.forEach(({ kind, v, family }, i) => {
+        const key = kind + '=' + v;
+        shown.add(key);
         const chip = document.createElement('span');
-        chip.className = 'filter-chip';
-        const k = document.createElement('span');
-        k.className = 'fc-kind'; k.textContent = _CHIP_KINDS[kind];
-        const val = document.createElement('span');
-        val.className = 'fc-val'; val.textContent = _chipValueText(kind, v);
-        val.title = val.textContent;
+        chip.className = 'filter-chip' + (_chipsShown.has(key) ? '' : ' is-new');
+        const name = _chipValueText(kind, v) + (family ? ' and under it' : '');
+        chip.innerHTML = '<span class="fc-kind"></span><span class="fc-val"></span>';
+        chip.querySelector('.fc-kind').textContent = _CHIP_KINDS[kind];
+        const val = chip.querySelector('.fc-val');
+        val.textContent = name; val.title = name;
+        if (defaults[kind] && defaults[kind] === v) {
+          const tag = document.createElement('span');
+          tag.className = 'fc-tag'; tag.textContent = 'default';
+          tag.title = 'One of your search defaults';
+          chip.appendChild(tag);
+        }
         const x = document.createElement('button');
-        x.type = 'button'; x.textContent = '\u2715';
+        x.type = 'button'; x.className = 'fc-x'; x.innerHTML = _X_SVG;
+        x.setAttribute('aria-label', `Remove filter ${_CHIP_KINDS[kind]}: ${name}`);
         x.title = 'Remove this filter';
-        x.addEventListener('click', () => { _clearAppliedFilter(kind); runSearch(); });
-        chip.append(k, val, x);
+        x.addEventListener('click', () => {
+          _focusChip = i;
+          _removeFilters([{ kind, v, family }], `${_CHIP_KINDS[kind]} ${name}`, 'chip');
+        });
+        chip.appendChild(x);
         box.appendChild(chip);
       });
-      if (active.length > 1) {
+      // What the sentence reader took from the words: quiet, no remove.
+      const u = _searchQuery ? _listUnderstood : null;
+      if (u) {
+        const bits = [];
+        if (u.dish) bits.push(['Dish', u.dish]);
+        (u.include || []).forEach(x => bits.push(['With', x]));
+        (u.exclude || []).forEach(x => bits.push(['No', x]));
+        (u.qualities || []).forEach(x => bits.push(['', x]));
+        bits.forEach(([k, v]) => {
+          const chip = document.createElement('span');
+          chip.className = 'filter-chip quiet';
+          chip.title = 'Read from your search words; change the words to change it';
+          chip.innerHTML = '<span class="fc-kind"></span><span class="fc-val"></span>';
+          chip.querySelector('.fc-kind').textContent = k;
+          if (!k) chip.querySelector('.fc-kind').style.paddingLeft = '7px';
+          chip.querySelector('.fc-val').textContent = v;
+          box.appendChild(chip);
+        });
+      }
+      _chipsShown = shown;
+
+      // The count, the Clear-all and the Undo, on one quiet line.
+      countEl.replaceChildren();
+      const narrowed = active.length || _searchQuery || (_appliedEl('source')?.value || '');
+      const nothing = _listMatched === 0;      // the empty list below says it, with the way back
+      if (narrowed && _listTotal && !nothing) {
+        const c = document.createElement('span');
+        c.innerHTML = `<strong>${_listMatched.toLocaleString()}</strong> of ${_listTotal.toLocaleString()} recipes`;
+        countEl.appendChild(c);
+        const paid = Object.keys(_listPaid || {});
+        if (paid.length) {
+          const m = document.createElement('span');
+          const spent = paid.some(k => _listPaid[k] === 'called');
+          m.textContent = 'smart search' + (spent ? '' : ' (cached)');
+          m.title = 'Smart search (' + paid.join(' + ') + ') is a small paid call; '
+            + (spent ? 'spent this time.' : 'answered from cache this time, free.');
+          countEl.appendChild(m);
+        }
+      }
+      if (active.length > 1 && !nothing) {
         const all = document.createElement('button');
-        all.type = 'button'; all.className = 'fc-clear'; all.textContent = 'Clear all';
-        all.addEventListener('click', () => { active.forEach(c => _clearAppliedFilter(c.kind)); runSearch(); });
-        box.appendChild(all);
+        all.type = 'button'; all.className = 'sc-link'; all.textContent = 'Clear filters';
+        all.title = 'Remove every filter; your search words stay';
+        all.addEventListener('click', () => _removeFilters(active, 'the filters', 'chip-clear'));
+        countEl.appendChild(all);
+      }
+      if (_undo && _undo.until > Date.now()) {
+        const t = document.createElement('span');
+        t.textContent = 'Removed ' + _undo.label + '.';
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'sc-link'; b.textContent = 'Undo';
+        b.addEventListener('click', () => {
+          const items = _undo.items; _undo = null;
+          items.forEach(c => _setAppliedFilter(c.kind, c.v, c.family));
+          runSearch('undo');
+        });
+        countEl.append(t, b);
+        clearTimeout(renderSearchStatus._t);
+        renderSearchStatus._t = setTimeout(() => { if (_undo && _undo.until <= Date.now()) { _undo = null; renderSearchStatus(); } },
+                                           _undo.until - Date.now() + 50);
+      }
+      wrap.hidden = !box.childElementCount && !countEl.childElementCount;
+
+      // Keyboard: after a removal, stay on the chips (the next one), else the box.
+      if (_focusChip != null) {
+        const xs = box.querySelectorAll('.fc-x');
+        const target = xs[Math.min(_focusChip, xs.length - 1)] || document.getElementById('sidebar_search');
+        _focusChip = null;
+        if (target) target.focus({ preventScroll: true });
       }
       // Friendly names load on first use; draw again once they are in.
-      if (active.some(c => c.kind === 'domain') && !_domainIndex) ensureDomainOptions().then(renderFilterChips);
-      if (active.some(c => c.kind === 'channel') && !_channelsLoaded) ensureChannelOptions().then(renderFilterChips);
+      if (active.some(c => c.kind === 'domain') && !_domainIndex) ensureDomainOptions().then(renderSearchStatus);
+      if (active.some(c => c.kind === 'channel') && !_channelsLoaded) ensureChannelOptions().then(renderSearchStatus);
     }
+
+    // The empty list names the filter in the way: "No recipes match Dish
+    // Stifado on Site Serious Eats", then up to three removals with the count
+    // each would give (the server's `relax`, true counts), most first. When no
+    // single removal helps, one button clears the filters. The words stay.
+    function renderEmptyRecovery(empty) {
+      const active = _activeFilters();
+      const relax = (_listRelax || []).filter(r => r.count > 0).slice(0, 3);
+      const source = _appliedEl('source')?.value || '';
+      if (!active.length && !source) return false;
+      empty.className = 'empty-state recover';
+      const names = active.map(c => `${_CHIP_KINDS[c.kind]} ${_chipValueText(c.kind, c.v)}`);
+      if (source) names.push(`${_chipValueText('source', source)} recipes`);
+      const p = document.createElement('p');
+      const list = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1] : names[0];
+      p.textContent = (_searchQuery ? `Nothing matches "${_searchQuery}" with ` : 'No recipes match ') + list + '.';
+      // A site's or channel's friendly name may still be loading: say it again once it is.
+      if (active.some(c => c.kind === 'domain') && !_domainIndex) ensureDomainOptions().then(() => renderRecipes());
+      if (active.some(c => c.kind === 'channel') && !_channelsLoaded) ensureChannelOptions().then(() => renderRecipes());
+      const actions = document.createElement('div');
+      actions.className = 'rc-actions';
+      const kindLabel = k => k === 'source' ? 'the source' : (_CHIP_KINDS[k] || k);
+      relax.forEach(r => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'rc-btn';
+        b.innerHTML = '<span></span><span class="n"></span>';
+        b.firstChild.textContent = 'Remove ' + kindLabel(r.filter);
+        b.lastChild.textContent = r.count.toLocaleString();
+        b.setAttribute('aria-label', `Remove ${kindLabel(r.filter)}: shows ${r.count} recipes`);
+        b.addEventListener('click', () => {
+          const it = r.filter === 'source' ? { kind: 'source', v: source, family: '' }
+                                           : active.find(c => c.kind === r.filter);
+          if (it) _removeFilters([it], `${kindLabel(it.kind)} ${_chipValueText(it.kind, it.v)}`, 'recovery');
+        });
+        actions.appendChild(b);
+      });
+      if (!relax.length && active.length) {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'rc-btn'; b.textContent = 'Clear filters';
+        b.addEventListener('click', () => _removeFilters(active, 'the filters', 'recovery'));
+        actions.appendChild(b);
+      }
+      empty.replaceChildren(p, actions);
+      return true;
+    }
+
+    // A result opened from this list: tell the search log which one, and where
+    // it sat. Fire and forget; it never delays the open.
+    function noteOpened(recipeId, position) {
+      if (!_listSearchId || !recipeId) return;
+      try {
+        fetch(`${API}/recipes/search/opened`, {
+          method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ search_id: _listSearchId, recipe_id: String(recipeId), position: position || null }),
+        }).catch(() => {});
+      } catch (e) { /* logging never blocks */ }
+    }
+
+    // ---- The search lives in the page address ------------------------------
+    // #q=lamb&dish=Stifado&site=seriouseats.com: Back returns to the previous
+    // search, a reload keeps it, and a search can be sent as a link. Only the
+    // fragment is used, so ?recipe_id= and the bookmarklet's ?url= are untouched;
+    // a fragment carrying `staged=` belongs to the bookmarklet and is left alone.
+    const _HASH_KEYS = { q: 'q', sort: 'sort', chapter: 'chapter', cuisine: 'cuisine', ethnicity: 'ethnicity',
+                         source: 'source', domain: 'site', channel: 'channel', dish: 'dish', dish_family: 'family' };
+    function _searchHash(a) {
+      const p = new URLSearchParams();
+      Object.entries(_HASH_KEYS).forEach(([k, h]) => {
+        const v = a && a[k];
+        if (!v || (k === 'sort' && v === 'updated_desc')) return;
+        p.set(h, v);
+      });
+      return p.toString();
+    }
+    function _hashOwnedElsewhere() { return /(^|[#&])staged=/.test(location.hash); }
+    function writeSearchToAddress(via) {
+      if (_hashOwnedElsewhere() || via === 'back' || via === 'refresh') return;
+      const h = _searchHash(_applied);
+      if (h === location.hash.replace(/^#/, '')) return;
+      const url = location.pathname + location.search + (h ? '#' + h : '');
+      if (via === 'open') history.replaceState(history.state, '', url);
+      else history.pushState({ search: true }, '', url);
+    }
+    // The address -> the sidebar's fields. True when the address held a search.
+    function readSearchFromAddress() {
+      if (_hashOwnedElsewhere()) return false;
+      const p = new URLSearchParams(location.hash.replace(/^#/, ''));
+      if (![...p.keys()].some(k => Object.values(_HASH_KEYS).includes(k))) return false;
+      const g = h => p.get(h) || '';
+      const sb = document.getElementById('sidebar_search'); if (sb) sb.value = g('q');
+      _searchQuery = g('q').toLowerCase();
+      const sel = document.getElementById('sidebar_sort');
+      if (sel) sel.value = [...sel.options].some(o => o.value === g('sort')) ? g('sort') : 'updated_desc';
+      FILTER_FACETS.forEach(f => { _appliedEl(f).value = g(f); const fe = _filterEl(f); if (fe) fe.value = g(f); });
+      _setAppliedFilter('domain', g('site'), '');
+      _appliedEl('channel').value = g('channel');
+      _setDish(g('dish'), g('family'), true);
+      syncSourceTabs();
+      return true;
+    }
+    window.addEventListener('popstate', () => {
+      if (_hashOwnedElsewhere()) return;
+      if (!readSearchFromAddress()) {
+        // Back to an address with no search: everything off.
+        FILTER_FACETS.forEach(f => { _appliedEl(f).value = ''; });
+        _setAppliedFilter('domain', '', ''); _appliedEl('channel').value = ''; _setDish('', '', true);
+        const sb = document.getElementById('sidebar_search'); if (sb) sb.value = '';
+        _searchQuery = '';
+        syncSourceTabs();
+      }
+      _searchVia = 'back';
+      loadRecipes();
+    });
 
     // ---------- Source lane tabs ------------------------------------------
     // All · Web · Video · Social above the list. The tab IS the `source` facet:
@@ -5502,12 +5785,15 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       // alone. Aboutness still leads: the server orders by match tier first
       // while a query is present, and the chosen sort within each tier.
       const sort = document.getElementById('sidebar_sort')?.value || 'updated_desc';
+      // A first page is a search (the log's row); a page appended by scrolling is not.
+      const via = offset === 0 ? (_searchVia || 'refresh') : '';
       const p = new URLSearchParams({
         user_id: uid,
         sort,
         limit: String(LIST_PAGE),
         offset: String(offset),
       });
+      if (via) p.set('via', via);
       if (_searchQuery) p.set('q', _searchQuery);
       for (const f of FILTER_FACETS) {
         const v = document.getElementById('sidebar_' + f)?.value || '';
@@ -5547,6 +5833,10 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         _listSuggestions = Array.isArray(d.suggestions) ? d.suggestions : [];
         _listUnderstood = d.understood || null;
         _listPaid = d.paid || {};
+        _listRelax = Array.isArray(d.relax) ? d.relax : [];
+        _listSearchId = d.search_id || null;
+        writeSearchToAddress(_searchVia);
+        _searchVia = '';
         syncFilterButton();
         syncSourceTabs();
         renderRecipes();
@@ -5631,6 +5921,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           // browsing your own recipes; passing the browsed user_id looked a
           // master id up in the personal table and 404'd, and `if (r.ok)`
           // turned that into silence.
+          noteOpened(sg.recipe_id, null);   // a "you might mean" pick: no list position
           sidebar.classList.remove('open');
           document.body.classList.remove('sidebar-open');   // mirror syncBodyLock
           const uid = (sg.user_id != null
@@ -5781,9 +6072,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         listEl.innerHTML = '';
         const empty = document.createElement('li');
         empty.className = 'empty-state';
-        empty.innerHTML = _searchQuery
-          ? 'Nothing matches those words.<br>Try fewer, or loosen the filters.'
-          : 'No matches.<br>Loosen the filters.';
+        if (!renderEmptyRecovery(empty)) {
+          empty.innerHTML = 'Nothing matches those words.<br>Try fewer, or different ones.';
+        }
         listEl.appendChild(empty);
         renderSuggestions();
         return;
@@ -5970,6 +6261,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
 
 
         item.onclick = async () => {
+          noteOpened(r.recipe_id, _recipesCache.indexOf(r) + 1);
           sidebar.classList.remove('open');
           document.body.classList.remove('sidebar-open');  // mirror syncBodyLock
           // The sidebar list is now a SLIM projection (summary=1 — no ingredients/
@@ -6037,7 +6329,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         searchEl.addEventListener('input', armSearch);
       }
       const searchGoBtn = document.getElementById('sidebar_search_go');
-      if (searchGoBtn) searchGoBtn.addEventListener('click', runSearch);
+      if (searchGoBtn) searchGoBtn.addEventListener('click', () => runSearch('box'));
       const searchResetBtn = document.getElementById('sidebar_search_reset');
       if (searchResetBtn) searchResetBtn.addEventListener('click', resetSearch);
       ensureSearchDefaults();       // warm, so Clear is instant
@@ -7323,6 +7615,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       markFormClean();
     }
 
+    readSearchFromAddress();
+    _searchVia = 'open';
     loadRecipes();
     updateButtonStates();
 

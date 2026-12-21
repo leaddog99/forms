@@ -31,7 +31,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse, Response, FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from typing import Optional
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 import hashlib
 import sqlite3
 from input.pipeline.db import connect as db_connect
@@ -2438,23 +2438,59 @@ def search_recipes(
     limit: int = 200,
     offset: int = 0,
     facets: int = 1,
+    via: str = "",
 ):
     """Faceted recipe search: one page of rows PLUS the counts every dropdown
     needs, in a single round trip. See _recipes_search_impl for the why.
     `source` = web | video | social (the lane tab). `dish` = recipes FILED under
     that dish (assigned or confidently matched); `dish_family=1` adds the dishes
     under it (Minestrone Soup -> Sardinian Minestrone ...). `channel` = the
-    video channel id a recipe was captured from (the channels master's key)."""
+    video channel id a recipe was captured from (the channels master's key).
+    `via` = what started the search (box, dialog, chip, recovery, launch, ...),
+    written to the search log line only: it changes nothing in the answer."""
     if user_id != 0:                      # a member's store is theirs to search
         _require_owner(request, user_id)
     else:
         limit = _curated_allowance(request, limit)
-    return _recipes_search_impl(
+    started = time.perf_counter()
+    reply = _recipes_search_impl(
         user_id=user_id, q=q, cuisine=cuisine, ethnicity=ethnicity,
         chapter=chapter, domain=domain, channel=channel, source=source, sort=sort,
         limit=limit, offset=offset, facets=facets, dish=dish, dish_family=bool(dish_family),
-        smart=bool(smart),
+        smart=bool(smart), via=via,
     )
+    # The search log (input/pipeline/search_log.py): a first page is a search;
+    # a paging scroll is not, nor the Filters dialog's count-only call (limit=1).
+    if offset == 0 and limit > 1:
+        from input.pipeline import search_log
+        caller = _resolve_caller(request)
+        with _db() as conn:
+            reply["search_id"] = search_log.record_search(
+                conn, user_id=int(caller["user_id"]) if caller else None, collection=user_id,
+                q=reply.get("q") or "", filters=reply.get("filters") or {},
+                understood=reply.get("understood"), sort=reply.get("sort") or "",
+                matched=int(reply.get("matched") or 0), via=via,
+                ms=round((time.perf_counter() - started) * 1000))
+    return reply
+
+
+class SearchOpened(BaseModel):
+    search_id: int
+    recipe_id: str
+    position: Optional[int] = None
+
+
+@app.post("/recipes/search/opened")
+def recipes_search_opened(body: SearchOpened, request: Request):
+    """A result opened from a search (its 1-based position in the list): the
+    strongest signal in the search log of what the person was after."""
+    from input.pipeline import search_log
+    caller = _resolve_caller(request)
+    with _db() as conn:
+        ok = search_log.record_open(conn, search_id=body.search_id,
+                                    user_id=int(caller["user_id"]) if caller else None,
+                                    recipe_id=body.recipe_id, position=body.position)
+    return {"ok": ok}
 
 
 @app.get("/recipes/{recipe_id}")
@@ -16132,7 +16168,7 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                          source: str = "", sort: str,
                          limit: int, offset: int, facets: int, dish: str = "",
                          dish_family: bool = False, smart: bool = True,
-                         parts: Optional[dict] = None) -> dict:
+                         parts: Optional[dict] = None, via: str = "") -> dict:
     """One page of matching rows plus every dropdown's options, in one request.
 
     Returns an ENVELOPE, unlike GET /recipes which returns a bare array. The
@@ -16140,6 +16176,8 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     filters, and issuing four more requests to learn that would undo the saving.
     GET /recipes keeps its array shape for the full-record consumers.
     """
+    started = time.perf_counter()
+    relax: list = []          # filled only when nothing matched (see NOTHING FOUND)
     table = _recipes_table_for(user_id)
     filters = {"cuisine": cuisine, "ethnicity": ethnicity, "chapter": chapter,
                "domain": domain, "channel": (channel or "").strip(),
@@ -16361,6 +16399,33 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                         fp),
                     ).fetchall() if v
                 ]
+                # Channel counts, cascaded (skip='channel'), on the indexed column.
+                cw, cp = _search_where(user_id, filters, q, skip="channel")
+                cw += extra_where
+                facet_counts["channel"] = [
+                    {"value": v, "count": n}
+                    for v, n in conn.execute(*_w(
+                        f"SELECT capture_channel, COUNT(*) FROM {table} WHERE {cw} "
+                        f"AND capture_channel IS NOT NULL GROUP BY 1 ORDER BY 2 DESC", cp),
+                    ).fetchall() if v
+                ]
+
+            # NOTHING FOUND: which filter is in the way? For each filter in
+            # place, how many recipes the search finds with just that one left
+            # out, so the empty list can offer "Remove Site (14)" with a count
+            # that is true. Only on an empty first page: one COUNT per filter,
+            # at most seven, on a path that otherwise never runs them. The text
+            # is never relaxed - the words are what was asked.
+            if matched == 0 and offset == 0:
+                in_place = [k for k in (*FACET_COLUMNS, "domain", "channel") if filters.get(k)]
+                if filters.get("dish_names"):
+                    in_place.append("dish")
+                for key in in_place:
+                    rw, rp = _search_where(user_id, filters, q, skip=key)
+                    n = conn.execute(*_w(
+                        f"SELECT COUNT(*) FROM {table} WHERE {rw}{extra_where}", rp)).fetchone()[0]
+                    relax.append({"filter": key, "count": n})
+                relax.sort(key=lambda r: -r["count"])
     except Exception as e:
         print(f"[ERROR] recipe search failed: {e}")
         print(f"[ERROR] Traceback: {traceback.format_exc()}")
@@ -16405,7 +16470,7 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     # no master vectors to offer, so it gets no suggestions rather than
     # suggestions from outside its filters.
     filtered = bool(filters.get("dish_names")) or any(
-        (filters.get(k) or "").strip() for k in (*FACET_COLUMNS, "domain"))
+        (filters.get(k) or "").strip() for k in (*FACET_COLUMNS, "domain", "channel"))
     if (q and matched == 0 and offset == 0 and _fts_query(q) and smart and filtered
             and pg and table == "master_recipes" and _search_smart_on("search_meaning")):
         try:
@@ -16471,7 +16536,8 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     _SEARCH_SPEND.reset(_spend_tok)
     print(f"[SEARCH] user={user_id} q={q!r} {filters} sort={sort or DEFAULT_SORT} "
           f"-> {matched}/{total}, returning {len(out)} from offset {offset}"
-          + (f", {len(suggestions)} suggestion(s)" if suggestions else ""))
+          + (f", {len(suggestions)} suggestion(s)" if suggestions else "")
+          + f" via={via or '-'} ms={(time.perf_counter() - started) * 1000:.0f}")
     return {
         "suggestions": suggestions,
         "rows": out,
@@ -16484,6 +16550,9 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
         "filters": {k: v for k, v in filters.items() if v},
         "q": q,
         "facets": facet_counts,
+        # Only when nothing matched: per filter in place, the count with that
+        # filter left out, most first ([{filter, count}]; [] otherwise).
+        "relax": relax,
         # What the sentence reader understood (None for a plain search), so the
         # list can say "contains corn tortillas · spicy".
         "understood": understood,
