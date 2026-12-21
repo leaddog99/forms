@@ -267,9 +267,10 @@
         e.target.disabled = true; const orig = e.target.textContent; e.target.textContent = 'Rewriting…';
         try {
           const r = await fetch('/product-fact-voice', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fact: f }) });
-          const d = await r.json();
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok) throw new Error(d.detail || ('Rewrite failed (HTTP ' + r.status + ')'));
           if (d.text){ $('#imp_voice_' + i).textContent = d.text; const b = $('#f_blurb'); if (b && !b.value.trim()) b.value = d.text; }
-        } catch {} finally { e.target.textContent = orig; e.target.disabled = false; }
+        } catch (err) { LibraryShell.flash(err.message || 'Rewrite failed', true); } finally { e.target.textContent = orig; e.target.disabled = false; }
       }));
     }
 

@@ -39,6 +39,7 @@ cost during build-up. The identical logic is exposed over HTTP in `service.py`
 """
 from __future__ import annotations
 
+import llmkit
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -507,6 +508,14 @@ def run_enrichment_blocks(
                 results[b.name] = (fut.result(), None)
             except Exception as e:  # isolate per-block failure
                 results[b.name] = (None, e)
+
+    # The AI service itself is out (credit, key, busy): raise, so the caller says
+    # so instead of returning the recipe unchanged as a success (2026-12-21).
+    for _res, _err in results.values():
+        if _err is not None and llmkit.service_problem(_err):
+            for b in selected:
+                usage.extend(block_usage.get(b.name) or [])
+            raise _err
 
     for b in selected:  # registry order -> deterministic merge + usage order
         res, err = results.get(b.name, (None, None))

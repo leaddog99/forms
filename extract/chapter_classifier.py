@@ -439,7 +439,8 @@ def classify_chapter(
         (operation "chapter_classify")
 
     Never raises. Returns "Uncertain" on any error so the caller can
-    journal it and move on.
+    journal it and move on - except when the AI service itself is down
+    (llmkit.service_problem): then "" (no chapter yet), so it is asked again.
     """
     if not name or not name.strip():
         return "Uncertain"
@@ -481,6 +482,12 @@ def classify_chapter(
         )
     except Exception as e:
         print(f"[WARN] chapter_classifier LLM call failed: {e}")
+        # The AI service being down is NOT an "Uncertain" verdict: that would be
+        # stamped and kept (a non-empty chapter is never asked again). Return no
+        # chapter, so the next pass asks again (audit 2026-12-21).
+        import llmkit
+        if llmkit.service_problem(e):
+            return ""
         return "Uncertain"
 
     tool_input = next(

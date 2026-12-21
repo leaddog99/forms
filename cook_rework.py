@@ -18,6 +18,7 @@ optimization; this proves the loop end-to-end first.
 """
 from __future__ import annotations
 
+import llmkit
 import json
 import re
 from typing import Callable, Optional, Tuple
@@ -573,6 +574,10 @@ def rework_recipe(recipe: dict, log: Callable = print) -> Tuple[CookMetadata, ob
         try:
             augment_cook(cook, log, recipe_name=name, usages=usages)
         except Exception as e:  # noqa: BLE001 — augment is non-fatal
+            # ...unless the AI service itself is down: then the audit can't run either,
+            # and "done" would be a lie. Fail the job with the plain reason (2026-12-21).
+            if llmkit.service_problem(e):
+                raise
             log(f"[cook-rework] augment pass failed (non-fatal): {e}")
         # Redundancy check before persist — strips repeated guidance/technique_changes.
         # Runs even if augment raised (still de-dupes the rework's own output).
@@ -596,6 +601,8 @@ def rework_recipe(recipe: dict, log: Callable = print) -> Tuple[CookMetadata, ob
                 report.failures.extend(f"[audit] {f}" for f in aud.get("residual", []))
                 report.passed = False
         except Exception as e:  # noqa: BLE001 — an API failure must not sink a sound plan
+            if llmkit.service_problem(e):   # the service is down: not "done, unaudited"
+                raise
             log(f"[cook-rework] audit pass failed (non-fatal): {e}")
 
     # Cost summary — what this rework cost at the latest token prices, + volume projection.

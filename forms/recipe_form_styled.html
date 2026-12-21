@@ -6779,6 +6779,12 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ recipe: recipePayload, k: 6 }),
         });
+        if (!res.ok) {
+          // A failure is not "no matches" (audit 2026-12-21): say what happened.
+          const why = await responseErrorText(res, 'The search for similar recipes failed — please try again.');
+          out.innerHTML = '<div style="color:#a3382b;font-size:.88em;padding:6px 8px">' + esc(why) + '</div>';
+          return;
+        }
         const data = await res.json();
         const rows = (data && data.results) || [];
         if (!rows.length) {
@@ -6855,27 +6861,29 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ recipe: recipePayload }),
         });
-        const result = await res.json();
+        const result = await res.json().catch(() => ({}));
         if (res.ok && result.success) {
           const enriched = result.recipe || {};
-          // Update Origin & Story fields from the enriched response.
+          // Update Origin & Story / Editorial from the enriched response. A field
+          // changes ONLY when its block came back with a value: a block that failed
+          // returns the payload's old value (or nothing), and writing that would
+          // silently revert what is typed on screen (audit 2026-12-21).
+          const setIf = (id, v) => {
+            const el = document.getElementById(id);
+            if (el && v !== undefined && v !== null && String(v).trim() !== '') el.value = v;
+          };
           const prov = enriched.provenance || {};
-          document.getElementById('provenance_ethnicity').value = prov.ethnicity || '';
-          document.getElementById('provenance_region').value = prov.originRegion || '';
+          setIf('provenance_ethnicity', prov.ethnicity);
+          setIf('provenance_region', prov.originRegion);
           const cls = enriched.classification || {};
-          document.getElementById('classification_hierarchy').value = cls.hierarchyPath || '';
-          document.getElementById('classification_confidence').value =
-            (cls.confidence !== undefined && cls.confidence !== null) ? cls.confidence : '';
-          document.getElementById('classification_reasoning').value = cls.reasoning || '';
-          document.getElementById('classification_story').value = cls.story || '';
-          // Editorial (opinion + score commentary + sourcing notes). Same
-          // defensive setters in case the form was loaded from cached HTML
-          // without the editorial section yet.
+          setIf('classification_hierarchy', cls.hierarchyPath);
+          setIf('classification_confidence', cls.confidence);
+          setIf('classification_reasoning', cls.reasoning);
+          setIf('classification_story', cls.story);
           const ed = enriched.editorial || {};
-          const setEd = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
-          setEd('editorial_opinion', ed.opinion);
-          setEd('editorial_score_commentary', ed.scoreCommentary);
-          setEd('editorial_sourcing_notes', ed.sourcingNotes);
+          setIf('editorial_opinion', ed.opinion);
+          setIf('editorial_score_commentary', ed.scoreCommentary);
+          setIf('editorial_sourcing_notes', ed.sourcingNotes);
           // Re-run auto-grow on the freshly populated textareas so they
           // size to content (without this they stay at min-height even
           // when the LLM fills them with hundreds of words).
@@ -6886,9 +6894,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           // the new provenance / classification / editorial (and any
           // sub-fields the form doesn't expose).
           if (lastExtractedRecipe) {
-            lastExtractedRecipe.provenance = enriched.provenance || {};
-            lastExtractedRecipe.classification = enriched.classification || {};
-            lastExtractedRecipe.editorial = enriched.editorial || {};
+            for (const k of ['provenance', 'classification', 'editorial']) {
+              if (enriched[k] && Object.keys(enriched[k]).length) lastExtractedRecipe[k] = enriched[k];
+            }
           }
           // Render the trace so token cost + timing are visible.
           captureExtractionTrace(result);
@@ -7292,9 +7300,10 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           if (t) t.checked = true;           // show the result immediately
           applyUnitMode();
           const ai = c.llm ? `, ${c.llm} via AI` : '';
-          showFeedback(`Metric measurements ready (${converted} converted${ai}).`, 'success');
+          if (data.ai_unavailable) showFeedback(`Metric measurements: ${converted} converted; ${c.unconverted || 0} left unconverted. ${data.ai_unavailable}`, 'error');
+          else showFeedback(`Metric measurements ready (${converted} converted${ai}).`, 'success');
         } else {
-          showFeedback('No convertible ingredients found.', 'info');
+          showFeedback(data.ai_unavailable || 'No convertible ingredients found.', data.ai_unavailable ? 'error' : 'info');
         }
       } catch (e) {
         showFeedback('Couldn’t compute measurements: ' + (e.message || e), 'error');
@@ -7458,8 +7467,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           autoGrow(input);
         } catch (e) {
           input.value = q;   // restore the question so nothing is lost
-          input.placeholder = 'Chef is unavailable right now — try again in a moment.';
           console.warn('[notes-chat]', e);
+          showFeedback(e.message || 'Chef is unavailable right now — try again in a moment.', 'error');
         } finally {
           input.readOnly = false; li.style.opacity = '';
           askBtn.textContent = glyph; delete askBtn.dataset.busy;
@@ -7532,9 +7541,23 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question, user_id, recipe: askChefContext() })
       });
-      if (!r.ok) throw new Error('notes-ask ' + r.status);
+      if (!r.ok) throw new Error(await responseErrorText(r, 'Chef is unavailable right now — try again in a moment.'));
       const d = await r.json();
       return (d.answer || '').trim();
+    }
+
+    // The server's own sentence for a failed call (`detail`: a 503 when the AI
+    // service is out of credit / busy / unreachable), else `fallback`. Every AI
+    // button on this form shows it with showFeedback, never only in the console
+    // (2026-12-21: credit ran out and Enrich / Ask Chef said nothing).
+    async function responseErrorText(r, fallback) {
+      try {
+        const d = await r.clone().json();
+        if (d && typeof d.detail === 'string' && d.detail) return d.detail;
+        if (d && typeof d.error === 'string' && d.error) return d.error;
+      } catch (_) { /* not JSON */ }
+      if (r.status === 401 || r.status === 403) return 'Please sign in again, then try once more.';
+      return fallback;
     }
 
     // Dedicated Ask Chef card → append the Q/A as a new Chef's-Notes block.
@@ -7555,7 +7578,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } catch (e) {
         console.warn('[ask-chef]', e);
-        input.placeholder = 'Chef is unavailable right now — try again in a moment.';
+        showFeedback(e.message || 'Chef is unavailable right now — try again in a moment.', 'error');
       } finally {
         btn.textContent = label; delete btn.dataset.busy;
         btn.disabled = false; input.disabled = false; input.focus();

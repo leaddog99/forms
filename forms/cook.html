@@ -2109,7 +2109,12 @@
         }
         function pump(){
           return reader.read().then(function(res){
-            if(res.done){ if(player) player.markEnded(); return; }
+            if(res.done){
+              if(player){ player.markEnded(); return; }
+              // Ended with no answer and no error (audit 2026-12-21): stop the wait loop and say so.
+              if(!terminated){ terminated = true; stopThinking(); setAsking(false);
+                vlog('error', 'stream ended without an answer'); speak('Sorry, I could not reach the kitchen brain. Please ask again.'); }
+              return; }
             sbuf += dec.decode(res.value, { stream:true });
             var frames = sbuf.split('\n\n'); sbuf = frames.pop();
             frames.forEach(function(f){ var m = f.match(/^data: (.*)$/m); if(!m) return;

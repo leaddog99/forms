@@ -24,6 +24,7 @@ except Exception:
 from dotenv import load_dotenv  # noqa: E402
 load_dotenv()
 
+import llmkit
 from fastapi import FastAPI, HTTPException, Request, UploadFile, File, Form, Body
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -1675,10 +1676,39 @@ GENERIC_SERVER_ERROR = (
     "Something went wrong on our end. Your work wasn't lost — please try again.")
 
 
+def _service_problem_response(request: Request, exc: BaseException):
+    """The AI service itself failed (out of credit, bad key, busy, unreachable):
+    one plain sentence for everyone, staff included, as a 503 with `error_kind`
+    so a page can tell it apart from a bug. llmkit.service_problem walks the
+    exception's cause/context chain, so an endpoint that caught the SDK error and
+    raised HTTPException(500, f"...{e}") inside its except block is caught too.
+    (2026-12-21: the account ran out of credit and Enrich / Ask Chef said nothing.)"""
+    problem = llmkit.service_problem(exc)
+    if not problem:
+        return None
+    print(f"[AI-SERVICE {problem.kind}] {request.method} {request.url.path} :: {problem.detail}")
+    return JSONResponse(status_code=503,
+                        content={"detail": problem.message, "error_kind": problem.kind})
+
+
+@app.exception_handler(Exception)
+async def _unhandled_errors(request: Request, exc: Exception):
+    resp = _service_problem_response(request, exc)
+    if resp is not None:
+        return resp
+    import traceback
+    print(f"[HTTP 500] {request.method} {request.url.path} :: "
+          + "".join(traceback.format_exception(exc))[-2000:])
+    return JSONResponse(status_code=500, content={"detail": GENERIC_SERVER_ERROR})
+
+
 @app.exception_handler(HTTPException)
 async def _redact_server_errors(request: Request, exc: HTTPException):
     detail = exc.detail
     if exc.status_code >= 500:
+        resp = _service_problem_response(request, exc)
+        if resp is not None:
+            return resp
         print(f"[HTTP {exc.status_code}] {request.method} {request.url.path} :: {detail}")
         try:
             staff = auth_lib.is_staff(_resolve_caller(request) or {})
@@ -19310,6 +19340,7 @@ async def measure_recipe_endpoint(request: Request):
         "success": True,
         "_measurements": work.get("_measurements") or [],
         "counts": meta.get("counts") or {},
+        "ai_unavailable": meta.get("ai_unavailable"),
     }
 
 

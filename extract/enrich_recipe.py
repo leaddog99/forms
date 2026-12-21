@@ -16,6 +16,7 @@ Failure isolation: a single block raising leaves OTHER blocks' results
 in place. The old monolithic call had all-or-nothing semantics — a
 truncated story would void provenance and editorial too.
 """
+import llmkit
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -597,6 +598,17 @@ def enrich_recipe(
 
     if timings is not None:
         timings["enrich_llm_ms"] = int((time.perf_counter() - t_prep) * 1000)
+
+    # A block that failed because the AI SERVICE is out (no credit, bad key, busy,
+    # unreachable) is not "leave the defaults": the caller must say so, or Enrich
+    # reports success with nothing changed (2026-12-21, credit ran out). Raise it;
+    # the API's handler turns it into a 503 with one plain sentence.
+    for _resp, _parsed, _ms, _err in results.values():
+        if _err is not None and llmkit.service_problem(_err):
+            if usage_log is not None:
+                for b in ENRICHMENT_BLOCKS:
+                    usage_log.extend(block_usage.get(b.name) or [])
+            raise _err
 
     # Walk blocks in registry order — deterministic usage_log + merge order.
     for block in ENRICHMENT_BLOCKS:

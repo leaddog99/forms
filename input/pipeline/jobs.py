@@ -618,11 +618,15 @@ async def _run_one_job(job: dict, db_path: str, log_dir: Path) -> None:
         print(f"=== Job #{job['id']} CANCELLED ===")
     except Exception as e:
         traceback.print_exc()
+        # The AI service itself down (credit, key, busy): the job's error is the
+        # one plain sentence a page shows, not the provider's raw text (2026-12-21).
+        import llmkit
+        problem = llmkit.service_problem(e)
         with _connect(db_path) as conn:
             mark_finished(
                 conn, job["id"],
                 status="error",
-                error_detail=f"{type(e).__name__}: {e}",
+                error_detail=(problem.message if problem else f"{type(e).__name__}: {e}"),
             )
         print(f"=== Job #{job['id']} ERROR: {type(e).__name__}: {e} ===")
     finally:

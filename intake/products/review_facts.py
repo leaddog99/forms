@@ -280,5 +280,10 @@ def our_voice(fact: dict) -> str:
                           messages=[{"role": "user", "content": user}])
         txt = next((b.text for b in resp.content if getattr(b, "type", "") == "text"), "").strip()
         return txt or (f"{reviewer} named this {tier}." if tier else "")
-    except Exception:
+    except Exception as e:
+        # The AI service being down is not a rewrite: say so (the endpoint's 503),
+        # rather than hand back the plain fallback as if it were (audit 2026-12-21).
+        import llmkit
+        if llmkit.service_problem(e):
+            raise
         return f"{reviewer} named this {tier}." if tier else ""

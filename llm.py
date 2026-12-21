@@ -32,6 +32,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import os
+import time as _time
 from input.pipeline.db import connect as db_connect
 from typing import Any, Iterator, Optional
 
@@ -192,15 +193,76 @@ llmkit.configure(journal=_sink)
 
 
 # --------------------------------------------------------------------------- #
+# THE AI SERVICE ITSELF IS DOWN (2026-12-21: the account ran out of credit and
+# Enrich / Ask Chef just stopped, with no message anywhere). Every call passes
+# here, so this is where it is noticed once for the whole system: a staff alert
+# (the red pill on every page, input.pipeline.alerts) is raised while it lasts,
+# the curator is emailed when it starts, and the first good call clears it.
+# Per-screen messages are the API's 503 handler (save_recipe_api).
+# --------------------------------------------------------------------------- #
+
+ALERT_KEY = "ai_service"
+_RECHECK_S = 300          # a good call clears an alert another process raised, at most this often
+_status = {"problem": None, "raised_at": 0.0, "cleared_at": 0.0}
+
+
+def _saw_failure(exc: BaseException) -> None:
+    problem = llmkit.service_problem(exc)
+    if not problem:
+        return
+    now = _time.time()
+    if _status["problem"] == problem.kind and now - _status["raised_at"] < 60:
+        return                                   # already said, a moment ago
+    try:
+        from input.pipeline import alerts
+        was_open = any(a.get("key") == ALERT_KEY for a in alerts.open_alerts(include_dismissed=True))
+        title = {"out_of_credit": "The AI service is out of credit",
+                 "auth": "The AI service refused our access key",
+                 "rate_limited": "The AI service is rate-limiting us",
+                 "overloaded": "The AI service is busy or down",
+                 "unreachable": "The AI service cannot be reached"}.get(problem.kind, "The AI service failed")
+        body = (f"{title}. AI features (Enrich, Ask Chef, extraction, translation, "
+                f"dish refreshes) fail until it is fixed.\n\nProvider said: {problem.detail}")
+        alerts.raise_alert(ALERT_KEY, title + ": AI features are failing", body)
+        if not was_open and problem.needs_a_person:
+            alerts.alert_curator(title, body)
+    except Exception as e:  # noqa: BLE001 - alerting never breaks the call
+        print(f"[llm] could not raise the AI-service alert: {e}")
+    _status.update(problem=problem.kind, raised_at=now)
+
+
+def _saw_success() -> None:
+    now = _time.time()
+    if _status["problem"] is None and now - _status["cleared_at"] < _RECHECK_S:
+        return
+    try:
+        from input.pipeline import alerts
+        alerts.clear_alert(ALERT_KEY)
+    except Exception as e:  # noqa: BLE001
+        print(f"[llm] could not clear the AI-service alert: {e}")
+    _status.update(problem=None, cleared_at=now)
+
+
+def _watched(call):
+    try:
+        out = call()
+    except Exception as exc:
+        _saw_failure(exc)
+        raise
+    _saw_success()
+    return out
+
+
+# --------------------------------------------------------------------------- #
 # The calls - SDK kwargs pass through verbatim; the SDK's own objects return.
 # --------------------------------------------------------------------------- #
 def create(*, operation: str, model: str, api_key: Optional[str] = None,
            usage_log: Optional[list] = None, **kwargs) -> Any:
     """Anthropic `messages.create`, counted. `operation` is the journal label;
     system/messages/max_tokens/tools/tool_choice/temperature/... pass through."""
-    return llmkit.anthropic_create(operation=operation, model=model,
-                                   api_key=_resolve_key(api_key),
-                                   journal=_journal_into(usage_log), **kwargs)
+    return _watched(lambda: llmkit.anthropic_create(
+        operation=operation, model=model, api_key=_resolve_key(api_key),
+        journal=_journal_into(usage_log), **kwargs))
 
 
 @contextlib.contextmanager
@@ -209,10 +271,15 @@ def stream(*, operation: str, model: str, api_key: Optional[str] = None,
     """Anthropic `messages.stream`, counted: yields the SDK stream (iterate it,
     .text_stream, .get_final_message()); the final message's usage is
     recorded on exit, an aborted stream as a failure."""
-    with llmkit.anthropic_stream(operation=operation, model=model,
-                                 api_key=_resolve_key(api_key),
-                                 journal=_journal_into(usage_log), **kwargs) as s:
-        yield s
+    try:
+        with llmkit.anthropic_stream(operation=operation, model=model,
+                                     api_key=_resolve_key(api_key),
+                                     journal=_journal_into(usage_log), **kwargs) as s:
+            yield s
+    except Exception as exc:
+        _saw_failure(exc)
+        raise
+    _saw_success()
 
 
 def embed(*, operation: str, model: str, api_key: Optional[str] = None,
@@ -220,13 +287,15 @@ def embed(*, operation: str, model: str, api_key: Optional[str] = None,
     """OpenAI `embeddings.create`, counted (input tokens, and how many texts).
     The context's api_key is an Anthropic key, so only an explicit `api_key`
     is passed; otherwise the SDK reads OPENAI_API_KEY."""
-    return llmkit.openai_embed(operation=operation, model=model, api_key=api_key,
-                               journal=_journal_into(usage_log), **kwargs)
+    return _watched(lambda: llmkit.openai_embed(
+        operation=operation, model=model, api_key=api_key,
+        journal=_journal_into(usage_log), **kwargs))
 
 
 def images(*, operation: str, model: str, api_key: Optional[str] = None,
            usage_log: Optional[list] = None, **kwargs) -> Any:
     """OpenAI `images.generate`, counted (images, size, quality, and the
     tokens the gpt-image family reports). Key as for embed()."""
-    return llmkit.openai_images(operation=operation, model=model, api_key=api_key,
-                                journal=_journal_into(usage_log), **kwargs)
+    return _watched(lambda: llmkit.openai_images(
+        operation=operation, model=model, api_key=api_key,
+        journal=_journal_into(usage_log), **kwargs))

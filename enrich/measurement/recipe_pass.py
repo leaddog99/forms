@@ -210,6 +210,7 @@ def convert_recipe_measurements(
 
     usage: list = []
     n_llm = 0
+    ai_unavailable = None
     if unresolved and use_llm_fallback:
         try:
             n_llm = _llm_resolve_misses(
@@ -217,6 +218,12 @@ def convert_recipe_measurements(
         except Exception as e:
             print(f"[measure] LLM fallback failed ({e}); leaving "
                   f"{len(unresolved)} line(s) unconverted")
+            # Say WHY lines are left unconverted when the AI service is down,
+            # so a page can show it instead of a normal-looking result (2026-12-21).
+            import llmkit
+            problem = llmkit.service_problem(e)
+            if problem:
+                ai_unavailable = problem.message
 
     recipe["_measurements"] = entries
     elapsed = int((time.perf_counter() - t0) * 1000)
@@ -230,6 +237,7 @@ def convert_recipe_measurements(
             "llm": n_llm,
             "unconverted": sum(1 for e in entries if not e.get("convertible")),
         },
+        "ai_unavailable": ai_unavailable,
     }
 
 

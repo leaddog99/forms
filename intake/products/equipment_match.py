@@ -155,10 +155,15 @@ def _resolve_terms(term_keys: list, conn: sqlite3.Connection, cats: list) -> dic
     for i in range(0, len(misses), _BATCH):
         chunk = misses[i:i + _BATCH]
         picks = {}
+        service_down = False
         try:
             picks = classify_terms_llm(chunk, [c[3] for c in cats])
         except Exception as e:
             print(f"[tool-classify] batch LLM failed ({type(e).__name__}: {e}); embedding fallback")
+            # AI service down (credit, key, busy): use the fallback for THIS answer
+            # but do not keep it - the map is permanent (audit 2026-12-21).
+            import llmkit
+            service_down = bool(llmkit.service_problem(e))
         for key in chunk:
             ans = (picks.get(key) or "").strip()
             if ans and ans != "NONE" and ans in by_path:
@@ -174,6 +179,8 @@ def _resolve_terms(term_keys: list, conn: sqlite3.Connection, cats: list) -> dic
                 else:
                     res = {"ws_category_id": None, "ws_path": None, "method": "none"}
             resolved[key] = res
+            if service_down:
+                continue
             conn.execute(
                 "INSERT INTO tool_term_map (term, ws_category_id, ws_path, method, updated_at) "
                 "VALUES (?,?,?,?,?) ON CONFLICT (term) DO UPDATE SET "
@@ -353,10 +360,15 @@ def _resolve_terms_classes(term_keys: list, conn: sqlite3.Connection, classes: l
     for i in range(0, len(misses), _BATCH):
         chunk = misses[i:i + _BATCH]
         picks = {}
+        service_down = False
         try:
             picks = classify_terms_llm_classes(chunk, [c[0] for c in classes])
         except Exception as e:
             print(f"[tool-classify-class] batch LLM failed ({type(e).__name__}: {e}); embedding fallback")
+            # AI service down (credit, key, busy): use the fallback for THIS answer
+            # but do not keep it - the map is permanent (audit 2026-12-21).
+            import llmkit
+            service_down = bool(llmkit.service_problem(e))
         for key in chunk:
             ans = (picks.get(key) or "").strip()
             if ans and ans != "NONE" and ans in by_name:
@@ -372,6 +384,8 @@ def _resolve_terms_classes(term_keys: list, conn: sqlite3.Connection, classes: l
                 else:
                     res = {"class_name": None, "method": "none"}
             resolved[key] = res
+            if service_down:
+                continue
             conn.execute(
                 "INSERT INTO tool_class_map (term, class_name, method, taxonomy_sig, "
                 "updated_at) VALUES (?,?,?,?,?) ON CONFLICT (term) DO UPDATE SET "
