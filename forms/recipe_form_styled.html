@@ -1209,30 +1209,43 @@
       border-color: var(--accent);
       box-shadow: 0 0 0 3px var(--accent-soft);
     }
-    /* Dish and domain beside the chapter: the chapter pill's look, read-only,
-       each followed by a launch that searches the sidebar for it. */
+    /* Dish, Domain and Channel beside the chapter: the chapter pill's look,
+       read-only. A field (label + pill) wraps as one unit; the launch sits
+       inside the pill, divided from the value by a hairline. */
+    .chapter-row { flex-wrap: wrap; }
+    .info-field { display: inline-flex; align-items: center; gap: 8px; }
+    .info-field[hidden] { display: none; }
     .info-pill {
-      padding: 6px 12px;
+      display: inline-flex;
+      align-items: center;
+      max-width: 22em;
       font-family: Georgia, serif;
       font-size: 0.95em;
       color: var(--ink);
       background: #fff;
       border: 1px solid var(--line);
       border-radius: 999px;
+      overflow: hidden;
     }
-    .info-pill.empty, .info-pill.guess { color: var(--muted); }
+    .info-val {
+      padding: 6px 12px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .info-val.empty, .info-val.guess { color: var(--muted); }
     .pill-launch {
-      margin-left: -6px;
-      padding: 2px 6px;
-      font-size: 1em;
+      align-self: stretch;
+      padding: 0 10px;
+      font-size: 0.95em;
       line-height: 1;
       color: var(--accent);
       background: none;
       border: none;
-      border-radius: 6px;
+      border-left: 1px solid var(--line);
       cursor: pointer;
     }
-    .pill-launch:hover { background: var(--accent-soft); }
+    .pill-launch:hover { color: #fff; background: var(--accent); }
     .pill-launch[hidden] { display: none; }
 
     /* Scoring strip: PA/DA/OU/Recipe-text score chips at the top of the
@@ -2077,6 +2090,12 @@
             <div id="domainSuggest" style="display:none;position:absolute;left:0;right:0;top:100%;z-index:60;max-height:260px;overflow-y:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 28px rgba(60,40,20,.16);margin-top:4px"></div>
           </span>
         </div>
+        <!-- The video counterpart of Site: options from the channels master,
+             filtering on the channel id. Hidden until that list loads. -->
+        <div class="filter-row" id="filterChannelRow" hidden>
+          <label for="filter_channel">Channel</label>
+          <select id="filter_channel"><option value="">Any channel</option></select>
+        </div>
         <div class="filter-count" id="filterCount"></div>
       </div>
     </div>
@@ -2170,6 +2189,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       <!-- Applied domain filter: holds the resolved HOST (seriouseats.com),
            while the dialog's visible input shows the friendly name. -->
       <input type="hidden" id="sidebar_domain" value="" />
+      <!-- Applied channel filter: the channel's stable id (UC...). -->
+      <input type="hidden" id="sidebar_channel" value="" />
       <input type="hidden" id="sidebar_dish" value="" />
       <input type="hidden" id="sidebar_dish_family" value="" />
       <button type="button" id="filterOpenBtn" class="filter-btn" title="Search criteria">
@@ -2356,20 +2377,32 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                 <option value=""></option>
                 <!-- Options populated from JS CHAPTERS at init -->
               </select>
-              <!-- Where this recipe sits, read-only, each with a launch (↗) that
-                   searches the sidebar for that alone and opens the first hit.
+              <!-- Where this recipe sits, read-only. Each field is a label and a
+                   pill; the ↗ inside the pill searches the sidebar for that one
+                   thing and opens the first recipe (launchSidebarSearch).
                    Dish: its own dish (a dish run), else the confident match, else
                    the nearest dish marked as a guess; matched at extract and again
                    at save, filled by populateScoringStrip with the Dish/Match chips.
-                   Domain: the host of the recipe's URL (the sidebar's Site filter). -->
-              <span class="chapter-label">Dish</span>
-              <span id="recipeDish" class="info-pill empty">—</span>
-              <button type="button" class="pill-launch" id="recipeDishLaunch" hidden
-                      title="Find the recipes filed under this dish">↗</button>
-              <span class="chapter-label">Domain</span>
-              <span id="recipeDomain" class="info-pill empty">—</span>
-              <button type="button" class="pill-launch" id="recipeDomainLaunch" hidden
-                      title="Find the recipes from this site">↗</button>
+                   Domain: the host of the recipe's URL (the sidebar's Site filter).
+                   Channel: the video channel it was captured from; hidden when none. -->
+              <span class="info-field">
+                <span class="chapter-label">Dish</span>
+                <span class="info-pill"><span id="recipeDish" class="info-val empty">—</span><button
+                  type="button" class="pill-launch" id="recipeDishLaunch" hidden
+                  title="Find the recipes filed under this dish">↗</button></span>
+              </span>
+              <span class="info-field">
+                <span class="chapter-label">Domain</span>
+                <span class="info-pill"><span id="recipeDomain" class="info-val empty">—</span><button
+                  type="button" class="pill-launch" id="recipeDomainLaunch" hidden
+                  title="Find the recipes from this site">↗</button></span>
+              </span>
+              <span class="info-field" id="recipeChannelField" hidden>
+                <span class="chapter-label">Channel</span>
+                <span class="info-pill"><span id="recipeChannel" class="info-val">—</span><button
+                  type="button" class="pill-launch" id="recipeChannelLaunch"
+                  title="Find the recipes from this channel">↗</button></span>
+              </span>
             </div>
             <div class="form-group">
               <label for="description">Description</label>
@@ -3924,6 +3957,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                nearest && nearest.dish, nearest ? _dist(nearest.distance) : '');
       setRecipeDish(masterDish, match, nearest);
       setRecipeDomain();
+      setRecipeChannel(recipe && recipe._source && recipe._source.capture);
 
       const hasVideo = fillVideoChips(recipe);
       const strip = document.getElementById('scoringStrip');
@@ -4128,14 +4162,30 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       document.getElementById('recipeDomainLaunch').hidden = !host;
     }
 
+    // The Channel field: the video channel the recipe was captured from (the
+    // capture block the YouTube ladder stamps), shown only when there is one.
+    // The launch filters on the channel's stable id, not its name.
+    function setRecipeChannel(capture) {
+      const field = document.getElementById('recipeChannelField');
+      if (!field) return;
+      const id = (capture && capture.channel_id) || '';
+      const name = (capture && (capture.channel || capture.handle)) || id;
+      field.hidden = !id;
+      const el = document.getElementById('recipeChannel');
+      el.textContent = name || '—';
+      el.title = capture && capture.handle ? '@' + capture.handle : '';
+      el.dataset.channel = id;
+    }
+
     // A pill's launch: the sidebar searches for that one thing alone (every
     // other filter and the search text cleared; sort and collection kept) and
     // the first recipe it finds opens. Opening replaces the form, so unsaved
     // work is asked about first.
-    async function launchSidebarSearch({ dish = '', domain = '' }) {
+    async function launchSidebarSearch({ dish = '', domain = '', channel = '' }) {
       if (isRecipeDirty() && !confirm('Open the first matching recipe? Your unsaved changes to this one will be lost.')) return;
       FILTER_FACETS.forEach(f => { const el = _appliedEl(f); if (el) el.value = ''; });
       _appliedEl('domain').value = domain;
+      _appliedEl('channel').value = channel;
       _setDish(dish, '', true);
       document.getElementById('sidebar_search').value = '';
       _searchQuery = '';
@@ -4149,6 +4199,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       ['score_pa','score_da','score_ou','score_text'].forEach(id => setScoreChip(id, null));
       setRecipeDish(null, null, null);
       setRecipeDomain('');
+      setRecipeChannel(null);
       ['score_dish_value','score_match_value','score_nearest_value'].forEach(id => {
         const el = document.getElementById(id);
         if (el) { el.textContent = '—'; el.classList.add('empty'); }
@@ -4650,7 +4701,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // The one exception is Clear, which resets every field to the user's
     // defaults (users.search_defaults, else system_config search_default_*)
     // and searches.
-    const SEARCH_FIELDS = ['q', 'sort', 'chapter', 'cuisine', 'ethnicity', 'source', 'domain', 'dish', 'dish_family'];
+    const SEARCH_FIELDS = ['q', 'sort', 'chapter', 'cuisine', 'ethnicity', 'source', 'domain', 'channel', 'dish', 'dish_family'];
     let _applied = null;              // what the list shows; null until the first load
     let _searchDefaults = null;       // { uid, fields } from GET /search-defaults
 
@@ -4659,6 +4710,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                   sort: document.getElementById('sidebar_sort')?.value || 'updated_desc' };
       FILTER_FACETS.forEach(f => { d[f] = _appliedEl(f)?.value || ''; });
       d.domain = _appliedEl('domain')?.value || '';
+      d.channel = _appliedEl('channel')?.value || '';
       d.dish = _appliedEl('dish')?.value || '';
       d.dish_family = _appliedEl('dish_family')?.value || '';
       return d;
@@ -4735,6 +4787,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       });
       { const el = _appliedEl('domain'); if (el) el.value = d.domain || '';
         const fe = _filterEl('domain'); if (fe) fe.value = _domainTextForHost(d.domain || ''); }
+      _appliedEl('channel').value = d.channel || '';
       _setDish(d.dish || '', d.dish_family || '', true);
       const fq = document.getElementById('filter_q'); if (fq) fq.value = d.q || '';
       syncFilterButton();
@@ -4942,6 +4995,30 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         _domainIndex = [];   // typed hosts still work; retry on next open is overkill
       }
     }
+    // Channel options, from the channels master, loaded on the first open.
+    // The applied id may name a channel not in the list (a launch from a
+    // recipe whose channel has no row yet): it is added so the select shows it.
+    let _channelsLoaded = false;
+    async function ensureChannelOptions() {
+      const sel = _filterEl('channel');
+      if (!_channelsLoaded) {
+        _channelsLoaded = true;
+        try {
+          const r = await fetch(`${API}/channels`);
+          const rows = r.ok ? await r.json() : [];
+          (Array.isArray(rows) ? rows : [])
+            .filter(c => c.channel_id)
+            .map(c => ({ id: c.channel_id, name: c.display_name || c.handle || c.channel_id }))
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .forEach(c => sel.add(new Option(c.name, c.id)));
+        } catch (e) { /* no list: the row stays hidden */ }
+      }
+      const applied = _appliedEl('channel')?.value || '';
+      if (applied && ![...sel.options].some(o => o.value === applied)) {
+        sel.add(new Option(document.getElementById('recipeChannel')?.textContent || applied, applied));
+      }
+      document.getElementById('filterChannelRow').hidden = sel.options.length < 2;
+    }
     let _domainCounts = null;   // host -> live cascaded count (facets.domain)
     function _renderDomainOptions() {
       const panel = document.getElementById('domainSuggest');
@@ -5044,6 +5121,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const d = { q: (document.getElementById('filter_q')?.value || '').trim() };
       FILTER_FACETS.forEach(f => { d[f] = _filterEl(f)?.value || ''; });
       d.domain = _resolveDomainHost(_filterEl('domain')?.value);
+      d.channel = _filterEl('channel')?.value || '';
       d.dish = _resolveDish(_filterEl('dish')?.value);
       d.dish_family = (_filterEl('dish_family')?.checked && d.dish) ? '1' : '';
       return d;
@@ -5111,6 +5189,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (draft.q) p.set('q', draft.q);
       FILTER_FACETS.forEach(f => { if (draft[f]) p.set(f, draft[f]); });
       if (draft.domain) p.set('domain', draft.domain);
+      if (draft.channel) p.set('channel', draft.channel);
       if (draft.dish) p.set('dish', draft.dish);
       if (draft.dish_family) p.set('dish_family', '1');
       const countEl = document.getElementById('filterCount');
@@ -5190,6 +5269,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           if (domIn.value) domIn.value = _domainTextForHost(_appliedEl('domain')?.value || '') || domIn.value;
         });
       }
+      ensureChannelOptions().then(() => {
+        _filterEl('channel').value = _appliedEl('channel')?.value || '';
+      });
       _setDish(_appliedEl('dish')?.value || '', _appliedEl('dish_family')?.value || '', false);
       refreshFilterFacets();
       if (typeof dlg.showModal === 'function') dlg.showModal(); else dlg.setAttribute('open', '');
@@ -5208,6 +5290,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         if (el) el.value = draft[f];
       });
       { const el = _appliedEl('domain'); if (el) el.value = draft.domain || ''; }
+      _appliedEl('channel').value = draft.channel || '';
       _setDish(draft.dish, draft.dish_family, true);
       const sb = document.getElementById('sidebar_search');
       if (sb) sb.value = draft.q || '';
@@ -5224,10 +5307,12 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (qEl) qEl.value = '';
       FILTER_FACETS.forEach(f => { const sel = _filterEl(f); if (sel) sel.value = ''; });
       { const el = _filterEl('domain'); if (el) el.value = ''; }
+      _filterEl('channel').value = '';
       const sb = document.getElementById('sidebar_search');
       if (sb) sb.value = '';
       FILTER_FACETS.forEach(f => { const el = _appliedEl(f); if (el) el.value = ''; });
       { const el = _appliedEl('domain'); if (el) el.value = ''; }
+      _appliedEl('channel').value = '';
       _setDish('', '', true);
       // The dialog stays open — you cleared in order to choose something else,
       // so leaving it up saves a click. The list and badge update behind it.
@@ -5243,6 +5328,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (!btn || !label) return;
       const n = FILTER_FACETS.filter(f => (_appliedEl(f)?.value || '')).length
         + ((_appliedEl('domain')?.value || '') ? 1 : 0)
+        + ((_appliedEl('channel')?.value || '') ? 1 : 0)
         + ((_appliedEl('dish')?.value || '') ? 1 : 0);
       btn.classList.toggle('active', n > 0);
       label.innerHTML = n
@@ -5338,6 +5424,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       }
       { const v = document.getElementById('sidebar_domain')?.value || '';
         if (v) p.set('domain', v); }
+      { const v = document.getElementById('sidebar_channel')?.value || '';
+        if (v) p.set('channel', v); }
       { const v = document.getElementById('sidebar_dish')?.value || '';
         if (v) { p.set('dish', v); if (document.getElementById('sidebar_dish_family')?.value) p.set('dish_family', '1'); } }
       return `${API}/recipes/search?${p.toString()}`;
@@ -5878,6 +5966,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         const sel = document.getElementById('filter_' + f);
         if (sel) sel.addEventListener('change', refreshFilterFacets);
       });
+      _filterEl('channel').addEventListener('change', refreshFilterFacets);
       const fDish = document.getElementById('filter_dish');
       if (fDish) {
         let _dishT = null;
@@ -6743,6 +6832,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       launchSidebarSearch({ dish: document.getElementById('recipeDish').dataset.dish || '' }));
     document.getElementById('recipeDomainLaunch').addEventListener('click', () =>
       launchSidebarSearch({ domain: document.getElementById('recipeDomain').dataset.domain || '' }));
+    document.getElementById('recipeChannelLaunch').addEventListener('click', () =>
+      launchSidebarSearch({ channel: document.getElementById('recipeChannel').dataset.channel || '' }));
     document.getElementById('originalUrl').addEventListener('input', () => setRecipeDomain());
 
     document.getElementById("claimBtn").onclick = async () => {

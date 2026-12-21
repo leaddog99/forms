@@ -2429,6 +2429,7 @@ def search_recipes(
     ethnicity: str = "",
     chapter: str = "",
     domain: str = "",
+    channel: str = "",
     source: str = "",
     dish: str = "",
     dish_family: int = 0,
@@ -2442,15 +2443,16 @@ def search_recipes(
     needs, in a single round trip. See _recipes_search_impl for the why.
     `source` = web | video | social (the lane tab). `dish` = recipes FILED under
     that dish (assigned or confidently matched); `dish_family=1` adds the dishes
-    under it (Minestrone Soup -> Sardinian Minestrone ...)."""
+    under it (Minestrone Soup -> Sardinian Minestrone ...). `channel` = the
+    video channel id a recipe was captured from (the channels master's key)."""
     if user_id != 0:                      # a member's store is theirs to search
         _require_owner(request, user_id)
     else:
         limit = _curated_allowance(request, limit)
     return _recipes_search_impl(
         user_id=user_id, q=q, cuisine=cuisine, ethnicity=ethnicity,
-        chapter=chapter, domain=domain, source=source, sort=sort, limit=limit,
-        offset=offset, facets=facets, dish=dish, dish_family=bool(dish_family),
+        chapter=chapter, domain=domain, channel=channel, source=source, sort=sort,
+        limit=limit, offset=offset, facets=facets, dish=dish, dish_family=bool(dish_family),
         smart=bool(smart),
     )
 
@@ -15651,6 +15653,12 @@ def _search_where(user_id: int, filters: dict, q: str, *, skip: str = ""):
                 "OR url_normalized LIKE 'http://%.' || ? || '/%' "
                 "OR url_normalized LIKE 'https://%.' || ? || '/%')")
             params.extend([host, host, host, host])
+    # CHANNEL: the video channel a recipe was captured from, by its stable id
+    # (UC...), on the generated, indexed capture_channel column - the video
+    # counterpart of the site filter above.
+    if skip != "channel" and filters.get("channel"):
+        clauses.append("capture_channel = ?")
+        params.append(filters["channel"])
     # DISH (2026-12-20): recipes FILED under the dish - assigned, or confidently
     # matched; a weak nearest guess is not a filing. `dish_names` is resolved by
     # _dish_filter_names (the dish, plus its descendants when asked).
@@ -16120,7 +16128,8 @@ def _materialise_text_match(conn, user_id: int, q: str) -> None:
 
 
 def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
-                         chapter: str, domain: str = "", source: str = "", sort: str,
+                         chapter: str, domain: str = "", channel: str = "",
+                         source: str = "", sort: str,
                          limit: int, offset: int, facets: int, dish: str = "",
                          dish_family: bool = False, smart: bool = True,
                          parts: Optional[dict] = None) -> dict:
@@ -16133,7 +16142,7 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     """
     table = _recipes_table_for(user_id)
     filters = {"cuisine": cuisine, "ethnicity": ethnicity, "chapter": chapter,
-               "domain": domain,
+               "domain": domain, "channel": (channel or "").strip(),
                # An unknown class is ignored, not an empty list: a stale client
                # must not make the recipes look gone.
                "source": source if source in SOURCE_CLASSES else ""}
