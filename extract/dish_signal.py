@@ -181,7 +181,9 @@ def generate_dish_signal_for_dish(name: str, queries: Optional[list] = None,
 # each runs (dish creation, the editor's Retry button, after a refresh); this
 # module only owns the prompts and the model calls.
 
-DESCRIBE_MODEL = "claude-opus-4-8"
+# System settings: which model writes a description, and which checks one.
+DESCRIBE_MODEL_SETTING = "dish_description_model"
+CHECK_MODEL_SETTING = "dish_description_check_model"
 DESCRIBE_METHOD_ID = "dish_description_evidence_v1"
 CHECK_METHOD_ID = "dish_description_check_v1"
 
@@ -294,7 +296,8 @@ def compose_dish_description(name: str, *, alternates: Optional[list] = None,
     = [{title, snippet, host}]. Returns {description, method, model,
     recipes_used, results_used}; description is '' when the call fails."""
     name = (name or "").strip()
-    out = {"description": "", "method": DESCRIBE_METHOD_ID, "model": DESCRIBE_MODEL,
+    model = llm.model_for(DESCRIBE_MODEL_SETTING)
+    out = {"description": "", "method": DESCRIBE_METHOD_ID, "model": model,
            "recipes_used": 0, "results_used": 0}
     if not name:
         return out
@@ -303,7 +306,7 @@ def compose_dish_description(name: str, *, alternates: Optional[list] = None,
         search_results=search_results, recipes=recipes)
     try:
         response = (create or llm.create)(
-            operation=operation, model=DESCRIBE_MODEL, max_tokens=300,
+            operation=operation, model=model, max_tokens=300,
             system=_SYSTEM_PROMPT + _EVIDENCE_RULES,
             messages=[{"role": "user", "content": message}])
         text = " ".join(b.text for b in response.content if getattr(b, "type", "") == "text")
@@ -320,12 +323,13 @@ def judge_dish_description(name: str, *, description: str, recipes: list,
     """Does the stored description fit the recipes now filed under the dish?
     Returns {agrees, why, description, recipes_used, method, model}, or None
     when the call fails (no verdict is not a verdict)."""
+    model = llm.model_for(CHECK_MODEL_SETTING)
     message, n_recipes, _ = _evidence_message(
         (name or "").strip(), alternates=alternates, notes=notes or "",
         stored=description or "", recipes=recipes)
     try:
         response = (create or llm.create)(
-            operation="dish_description_check", model=DESCRIBE_MODEL, max_tokens=400,
+            operation="dish_description_check", model=model, max_tokens=400,
             system=_SYSTEM_PROMPT + _EVIDENCE_RULES + _CHECK_RULES,
             tools=[_CHECK_TOOL], tool_choice={"type": "tool", "name": _CHECK_TOOL["name"]},
             messages=[{"role": "user", "content": message}])
@@ -338,4 +342,4 @@ def judge_dish_description(name: str, *, description: str, recipes: list,
         return None
     return {"agrees": bool(verdict["agrees"]), "why": _one_line(verdict.get("why")),
             "description": _one_line(verdict.get("description")),
-            "recipes_used": n_recipes, "method": CHECK_METHOD_ID, "model": DESCRIBE_MODEL}
+            "recipes_used": n_recipes, "method": CHECK_METHOD_ID, "model": model}

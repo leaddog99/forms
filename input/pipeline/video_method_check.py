@@ -41,7 +41,7 @@ from typing import Any, Callable, Optional
 
 METHOD_ID = "video_method_check_v2"
 SPOKEN_METHOD_ID = "video_method_check_v2_spoken"
-MODEL = "claude-opus-4-8"          # judgment, same tier as cook_audit.MODEL
+MODEL_SETTING = "video_check_model"   # System setting: which model judges the video
 CHECKS = ("recipe_lesson", "ingredients_used", "cues_present", "complete", "nothing_invented")
 _MAX_TRANSCRIPT_CHARS = 60_000
 
@@ -127,7 +127,9 @@ def check(recipe: dict, transcript: str, description: str, *, spoken_only: bool 
     'error' = the check could not be run (no captions, the call failed, an
     unreadable reply); the caller decides what that means for the seat.
     `create` is llm.create by default (injected in tests)."""
-    base = {"method": SPOKEN_METHOD_ID if spoken_only else METHOD_ID, "model": MODEL}
+    import llm
+    model = llm.model_for(MODEL_SETTING)
+    base = {"method": SPOKEN_METHOD_ID if spoken_only else METHOD_ID, "model": model}
     transcript = (transcript or "").strip()
     if not transcript:
         return {**base, "verdict": "error", "reason": "no captions to check the method against", "checks": {}}
@@ -142,11 +144,8 @@ def check(recipe: dict, transcript: str, description: str, *, spoken_only: bool 
         "EXTRACTED METHOD:\n" + "\n".join(f"{n}. {s}" for n, s in enumerate(steps, 1)) + "\n\n"
         "CAPTIONS (what was said in the video):\n" + transcript[:_MAX_TRANSCRIPT_CHARS]
     )
-    if create is None:
-        import llm
-        create = llm.create
     try:
-        resp = create(operation="video_method_check", model=MODEL, max_tokens=2500,
+        resp = (create or llm.create)(operation="video_method_check", model=model, max_tokens=2500,
                       system=_SPOKEN_SYSTEM if spoken_only else _SYSTEM,
                       tools=[_TOOL], tool_choice={"type": "tool", "name": _TOOL["name"]},
                       messages=[{"role": "user", "content": user}])

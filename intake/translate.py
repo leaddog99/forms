@@ -47,10 +47,10 @@ from typing import Callable, Optional
 
 import llm  # the model gateway: calls go through llmkit and are journalled
 
-# Haiku is the right tier here: recipe-aware translation needs context
-# (loanwords, quantity formats, technique verbs) which generic NMT
-# misses, but doesn't need Sonnet's reasoning depth. Cost ~$0.0005/page.
-_TRANSLATION_MODEL = "claude-haiku-4-5-20251001"
+# Page and title translation: the translation_model System setting. Recipe-aware
+# translation needs context (loanwords, quantity formats, technique verbs) that
+# generic machine translation misses, but not the largest model.
+_TRANSLATION_SETTING = "translation_model"
 # The one-line SEARCH QUERY translation is a different job: it has to know
 # whether a dish has its own name in the target language and must not swap in
 # a neighbour. Haiku answered 'Veal Parmigiana Recipe' AND 'Zucchini Parmigiana
@@ -454,7 +454,7 @@ def translate_markdown(markdown: str, src_lang: str) -> TranslationResult:
     original_title = _extract_first_h1(markdown)
 
     msg = llm.create(
-        operation="translate_markdown", model=_TRANSLATION_MODEL,
+        operation="translate_markdown", model=llm.model_for(_TRANSLATION_SETTING),
         max_tokens=_TRANSLATION_MAX_TOKENS,
         system=(_TRANSLATION_SYSTEM.format(src_lang_name=src_name)
                 + _non_latin_title_rule(src_lang) + _glossary_block(src_lang)),
@@ -499,7 +499,7 @@ def translate_title(title: str, src_lang: str) -> str:
         return ""
     src_name = _LANG_NAMES.get(src_lang, src_lang.upper())
     msg = llm.create(
-        operation="translate_title", model=_TRANSLATION_MODEL,
+        operation="translate_title", model=llm.model_for(_TRANSLATION_SETTING),
         max_tokens=200,
         system=(f"You are a translator. Translate the given web-page title from "
                 f"{src_name} to English. Output ONLY the translated title text — no "

@@ -271,7 +271,7 @@ IDENTITY_PROMPT_VERSION = hashlib.sha256(
 ).hexdigest()[:12]
 
 
-_MODEL = "claude-haiku-4-5"
+_MODEL_SETTING = "identity_card_model"   # System setting: which model writes the card
 _MAX_TOKENS = 1200
 _TEMPERATURE = 0.2
 
@@ -369,7 +369,7 @@ def _call_identity_tool(user_prompt: str, *,
     journals it."""
     try:
         response = llm.create(
-            operation=operation, model=_MODEL, usage_log=usage_log,
+            operation=operation, model=llm.model_for(_MODEL_SETTING), usage_log=usage_log,
             max_tokens=_MAX_TOKENS,
             temperature=_TEMPERATURE,
             system=_SYSTEM_PROMPT,

@@ -3,6 +3,7 @@
 import sqlite3
 from types import SimpleNamespace
 
+import llm
 from extract import dish_signal as ds
 from input.pipeline import dish_describe as dd
 
@@ -37,13 +38,14 @@ def test_the_description_is_written_from_notes_search_results_and_recipes():
         notes="Not a brown sauce.", previous="French brown sauce enriched with red wine.",
         create=_says('"Sauce Jean Vignard: French cream sauce."', seen))
     assert out == {"description": "Sauce Jean Vignard: French cream sauce.", "recipes_used": 1,
-                   "results_used": 1, "model": ds.DESCRIBE_MODEL, "method": ds.DESCRIBE_METHOD_ID}
+                   "results_used": 1, "model": llm.model_for(ds.DESCRIBE_MODEL_SETTING),
+                   "method": ds.DESCRIBE_METHOD_ID}
     prompt = seen["messages"][0]["content"]
     for must in ("Dijon mustard", "Not a brown sauce.", "brown sauce enriched",
                  "Sauce Jean Vignard (Pierre Gagnaire) (papillesetpupilles.fr) - white wine, cream",
                  "Other names and search phrases: Sauce Jean Vignard Recipe"):
         assert must in prompt
-    assert seen["model"] == ds.DESCRIBE_MODEL
+    assert seen["model"] == llm.model_for(ds.DESCRIBE_MODEL_SETTING)
 
 
 def test_missing_evidence_is_stated_and_a_failed_call_returns_no_text():

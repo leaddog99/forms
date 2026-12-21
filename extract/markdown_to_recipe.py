@@ -22,6 +22,8 @@ from input.pipeline.validators import is_recipe, stamp_validation_on_recipe
 from input.pipeline.url_utils import normalize_url, root_domain
 import llm  # the model gateway: calls go through llmkit and are journalled
 
+MODEL_SETTING = "recipe_reader_model"   # System setting: which model reads a page into a recipe
+
 
 _DATA_URL_IMG_RE = re.compile(r"!\[[^\]]*\]\(data:[^)]*\)")
 _BLANK_LINES_RE = re.compile(r"\n{3,}")
@@ -70,7 +72,7 @@ def markdown_to_recipe(
     source_name: str = "",
     source_url: str = "",
     title: str = "",
-    model: str = "claude-haiku-4-5",
+    model: Optional[str] = None,
     timings: Optional[dict] = None,
     prompts: Optional[dict] = None,
     usage_log: Optional[list] = None,
@@ -88,7 +90,7 @@ def markdown_to_recipe(
         source_name:    Filename or source identifier for traceability.
         source_url:     Original URL the markdown was derived from, if any.
         title:          Page/source title for `_scoring.rawTitle` fallback.
-        model:          OpenAI model id.
+        model:          Model id; default: the recipe_reader_model setting.
         timings:        Optional dict, populated in place with prep_ms,
                         extract_llm_ms, validate_ms.
         prompts:        Optional dict, populated in place with model,
@@ -162,6 +164,7 @@ def markdown_to_recipe(
     except Exception as e:
         print(f"     [EXTRACT] publisher hint skipped ({type(e).__name__}: {e})")
 
+    model = model or llm.model_for(MODEL_SETTING)
     if prompts is not None:
         prompts["model"] = model
         prompts["system_prompt"] = system_prompt
@@ -175,9 +178,8 @@ def markdown_to_recipe(
     # markdown can easily exceed 20k tokens). The SYSTEM_PROMPT already
     # instructs "Output a single valid JSON object" — no native JSON-mode
     # toggle on Anthropic, but the prompt + low temperature + json.loads
-    # below give the same envelope. temperature stays at 0.2 (Haiku 4.5
-    # still accepts sampling params; Opus 4.7 is the model that removed
-    # them).
+    # below give the same envelope. temperature 0.2 is sent; the gateway
+    # drops it for models that refuse sampling parameters (the 5.5 family).
     with llm.stream(
         operation="markdown_to_recipe", model=model,
         max_tokens=4096,

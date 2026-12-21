@@ -4,14 +4,23 @@ The calls are made by llmkit (sibling repo, `pip install -e ../llmkit[anthropic]
 which counts each one - from the provider's own reply, failures included - and
 hands the record to this module, which writes it to `bcc_token_journal`:
 
-    llm.create(operation=..., model=..., **messages_kwargs)    Anthropic messages
-    llm.stream(operation=..., model=..., **messages_kwargs)    the same, streamed
+    llm.create(operation=..., model=..., **messages_kwargs)    Anthropic messages (any provider)
+    llm.stream(operation=..., model=..., **messages_kwargs)    the same, streamed (Anthropic only)
     llm.embed(operation=..., model=..., input=[...])            OpenAI embeddings
     llm.images(operation=..., model=..., prompt=..., size=...)  OpenAI image generation
 
 Each passes the provider SDK's own keyword arguments through and returns the
-SDK's own response. Who a call was for comes from an AMBIENT context set once
-at a request or job boundary:
+SDK's own response. WHICH model a job uses is a System setting, read on every
+call, so a model is changed in the System form, not in code:
+
+    llm.create(operation="chapter_classify", model=llm.model_for("chapter_model"), ...)
+
+create() takes an OpenAI model id too (gpt-...): llmkit answers the same
+Anthropic-style request on OpenAI and returns an Anthropic-shaped reply, so
+call sites never change with the provider.
+
+Who a call was for comes from an AMBIENT context set once at a request or job
+boundary:
 
     with llm.context(recipe_id=rid, user_id=uid):
         resp = llm.create(operation="cook_rework", model=OPUS, max_tokens=16000,
@@ -254,15 +263,42 @@ def _watched(call):
 
 
 # --------------------------------------------------------------------------- #
-# The calls - SDK kwargs pass through verbatim; the SDK's own objects return.
+# Which model: a System setting per job (input/pipeline/system_config.py,
+# category "AI models").
+# --------------------------------------------------------------------------- #
+def model_for(setting: str) -> str:
+    """The model id the System setting `setting` names; its seed value when the
+    setting is blank. Read on every call, so a change in the System form needs
+    no restart."""
+    from input.pipeline import system_config
+    value = str(system_config.get_setting(setting) or "").strip()
+    return value or str(system_config.seed_value(setting) or "")
+
+
+# Haiku 5.5 thinks by default. Our calls are one-shot reads and labels, and
+# with thinking on it failed 6 of 20 recipe pages that it read correctly with
+# thinking off (test 2026-12-21). A caller that wants it passes `thinking=`.
+_THINKING_OFF_BY_DEFAULT = ("claude-haiku-5-5",)
+
+
+# --------------------------------------------------------------------------- #
+# The calls - SDK kwargs pass through; the SDK's own objects return.
 # --------------------------------------------------------------------------- #
 def create(*, operation: str, model: str, api_key: Optional[str] = None,
            usage_log: Optional[list] = None, **kwargs) -> Any:
     """Anthropic `messages.create`, counted. `operation` is the journal label;
-    system/messages/max_tokens/tools/tool_choice/temperature/... pass through."""
+    system/messages/max_tokens/tools/tool_choice/temperature/... pass through.
+    An OpenAI model id is answered by OpenAI in the same shape; the context's
+    api_key is an Anthropic key, so OpenAI reads OPENAI_API_KEY instead."""
+    journal = _journal_into(usage_log)
+    if llmkit.provider_of(model) == "openai":
+        return _watched(lambda: llmkit.openai_messages(
+            operation=operation, model=model, journal=journal, **kwargs))
+    if model.startswith(_THINKING_OFF_BY_DEFAULT):
+        kwargs.setdefault("thinking", {"type": "disabled"})
     return _watched(lambda: llmkit.anthropic_create(
         operation=operation, model=model, api_key=_resolve_key(api_key),
-        journal=_journal_into(usage_log), **kwargs))
+        journal=journal, **kwargs))
 
 
 @contextlib.contextmanager
@@ -270,7 +306,11 @@ def stream(*, operation: str, model: str, api_key: Optional[str] = None,
            usage_log: Optional[list] = None, **kwargs) -> Iterator[Any]:
     """Anthropic `messages.stream`, counted: yields the SDK stream (iterate it,
     .text_stream, .get_final_message()); the final message's usage is
-    recorded on exit, an aborted stream as a failure."""
+    recorded on exit, an aborted stream as a failure. Anthropic models only."""
+    if llmkit.provider_of(model) != "anthropic":
+        raise ValueError(f"llm.stream needs an Anthropic model, not {model!r}")
+    if model.startswith(_THINKING_OFF_BY_DEFAULT):
+        kwargs.setdefault("thinking", {"type": "disabled"})
     try:
         with llmkit.anthropic_stream(operation=operation, model=model,
                                      api_key=_resolve_key(api_key),

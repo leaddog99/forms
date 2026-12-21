@@ -32,18 +32,11 @@ from typing import Optional
 from input.pipeline import cuisines as C
 
 OPERATION = "cuisine_details"
-DEFAULT_MODEL = "claude-sonnet-5"
 API = "https://en.wikipedia.org/w/api.php"
 UA = "BCC-cuisine-details/1.0 (cookbook research)"
 ARTICLE_CAP = 40000           # characters of article text sent to the model
 
 
-def _model() -> str:
-    try:
-        from input.pipeline import system_config as cfg
-        return str(cfg.get_setting("cuisine_writer_model", DEFAULT_MODEL) or DEFAULT_MODEL)
-    except Exception:
-        return DEFAULT_MODEL
 
 
 def fetch_article(title: str) -> Optional[dict]:
@@ -173,7 +166,7 @@ def draft(conn: sqlite3.Connection, key: str) -> dict:
     path = C.primary_path(conn, key)
     parent = C.get(conn, path[1]["key"]) if len(path) > 1 else None
     subs = [k["name"] for k in C.children(conn, key)]
-    model = _model()
+    model = llm.model_for("cuisine_writer_model")
     llm.enter(recipe_id=f"cuisine:{key}", user_id=0)
     msg = llm.create(operation=OPERATION, model=model, max_tokens=4000,
                      messages=[{"role": "user", "content": build_prompt(c, article, parent, subs)}],

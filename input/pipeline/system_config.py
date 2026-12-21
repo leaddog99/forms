@@ -231,7 +231,7 @@ SYSTEM_DEFAULTS: list[dict] = [
         "key": "interlude_writer_model",
         "value": "claude-sonnet-5",
         "type": "string",
-        "category": "General",
+        "category": "AI models",
         "label": "Interlude drafting model",
         "description": "The Anthropic model id that drafts a cookbook interlude (title, introduction, "
                        "sidebar, chosen dishes) from its cuisine, place or occasion, in the Interludes "
@@ -241,13 +241,98 @@ SYSTEM_DEFAULTS: list[dict] = [
         "key": "cuisine_writer_model",
         "value": "claude-sonnet-5",
         "type": "string",
-        "category": "General",
+        "category": "AI models",
         "label": "Cuisine details model",
         "description": "The Anthropic model id that drafts a cuisine's details (summary, "
                        "introduction, history, ingredients...) from its Wikipedia article, in "
                        "the Cuisines editor and the cuisine_details batch "
                        "(input/pipeline/cuisine_details.py reads this on every call). Change it "
                        "here when the vendor retires an id.",
+    },
+    {
+        "key": "recipe_reader_model",
+        "value": "claude-haiku-5-5",
+        "type": "string",
+        "category": "AI models",
+        "label": "Recipe page reader",
+        "description": ("Reads a fetched page into a recipe (extract/markdown_to_recipe.py). Haiku 5.5, thinking off, "
+                       "matched Haiku 4.5 on 19 of 20 pages at a ninth of the cost (test 2026-12-21). "
+                       "Read on every call (llm.model_for), so a change here needs no restart. "),
+    },
+    {
+        "key": "identity_card_model",
+        "value": "claude-haiku-5-5",
+        "type": "string",
+        "category": "AI models",
+        "label": "Identity card",
+        "description": ("Writes a recipe's identity card: dish, cuisine, region (extract/identity_card.py). "
+                       "Read on every call (llm.model_for), so a change here needs no restart. "),
+    },
+    {
+        "key": "equipment_model",
+        "value": "claude-haiku-5-5",
+        "type": "string",
+        "category": "AI models",
+        "label": "Equipment list",
+        "description": ("Lists a recipe's equipment and matches each tool to a product class (enrich/equipment.py). "
+                       "Read on every call (llm.model_for), so a change here needs no restart. "),
+    },
+    {
+        "key": "dish_title_screen_model",
+        "value": "claude-haiku-5-5",
+        "type": "string",
+        "category": "AI models",
+        "label": "Dish title screen",
+        "description": ("Decides whether a search result's title is the dish being refreshed (intake/dish_title_screen.py). "
+                       "Read on every call (llm.model_for), so a change here needs no restart. "),
+    },
+    {
+        "key": "chapter_model",
+        "value": "gpt-6-luna",
+        "type": "string",
+        "category": "AI models",
+        "label": "Cookbook chapter",
+        "description": ("Files a recipe under a cookbook chapter when the keyword rules cannot "
+                       "(extract/chapter_classifier.py). An OpenAI id (gpt-...) is answered by OpenAI. "
+                       "Read on every call (llm.model_for), so a change here needs no restart. "),
+    },
+    {
+        "key": "translation_model",
+        "value": "gpt-6.1-terra",
+        "type": "string",
+        "category": "AI models",
+        "label": "Translation",
+        "description": ("Translates foreign-language pages and their titles into English (intake/translate.py). "
+                       "gpt-6.1-terra translated dish names better than Haiku 4.5 and kept the original "
+                       "title (test 2026-12-21). " "Read on every call (llm.model_for), so a change here needs no restart. "),
+    },
+    {
+        "key": "dish_description_model",
+        "value": "claude-opus-4-8",
+        "type": "string",
+        "category": "AI models",
+        "label": "Dish description writer",
+        "description": ("Writes a dish's description from its saved recipes (extract/dish_signal.py). "
+                       "Read on every call (llm.model_for), so a change here needs no restart. "),
+    },
+    {
+        "key": "dish_description_check_model",
+        "value": "claude-sonnet-5-5",
+        "type": "string",
+        "category": "AI models",
+        "label": "Dish description check",
+        "description": ("Checks that a dish's description still fits its saved recipes (extract/dish_signal.py). "
+                       "Sonnet 5.5 gave Opus 4.8's verdict on 15 of 15 dishes (test 2026-12-21). "
+                       "Read on every call (llm.model_for), so a change here needs no restart. "),
+    },
+    {
+        "key": "video_check_model",
+        "value": "claude-opus-4-8",
+        "type": "string",
+        "category": "AI models",
+        "label": "Video recipe check",
+        "description": ("Checks a recipe taken from a video against what the video says "
+                       "(input/pipeline/video_method_check.py). " "Read on every call (llm.model_for), so a change here needs no restart. "),
     },
     # --- Limits: hard caps that protect against fat-finger / runaway cost ---
     {
@@ -1420,6 +1505,11 @@ def get_setting(key: str, default: Any = None, *, db_path: Optional[str] = None)
     if key in _SEED_BY_KEY:
         return _SEED_BY_KEY[key]["value"]
     return default
+
+
+def seed_value(key: str) -> Any:
+    """The value SYSTEM_DEFAULTS seeds `key` with (None for an unknown key)."""
+    return _SEED_BY_KEY.get(key, {}).get("value")
 
 
 def public_base_url() -> str:

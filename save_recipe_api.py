@@ -89,7 +89,8 @@ try:
                                                MAX_PAGES as _PHOTO_MAX_PAGES)
     from to_markdown.markdown_passthrough import markdown_passthrough
     from to_markdown.pdf_to_markdown import pdf_url_to_markdown, PDF_TO_MARKDOWN_PROMPT
-    from extract.markdown_to_recipe import markdown_to_recipe, SYSTEM_PROMPT as _MD_PROMPT
+    from extract.markdown_to_recipe import (markdown_to_recipe, SYSTEM_PROMPT as _MD_PROMPT,
+                                            MODEL_SETTING as _RECIPE_READER_SETTING)
     from extract.jsonld_to_recipe import jsonld_to_recipe, best_recipe_jsonld
     from extract.enrich_recipe import enrich_recipe, SYSTEM_PROMPT as _ENRICH_PROMPT
     from extract.chapter_classifier import classify_chapter, CHAPTERS
@@ -456,7 +457,14 @@ def _find_recipe_owner(recipe_id: str) -> int | None:
 # (jsonld_to_recipe + enrich_recipe) and the markdown-LLM path
 # (markdown_to_recipe). When any of the three load-bearing prompts change,
 # the combined version flips and every cache row naturally invalidates.
-EXTRACT_MODEL = "claude-haiku-4-5"  # the model markdown_to_recipe defaults to
+# Which model reads a page (the System setting markdown_to_recipe reads), for
+# the cache row's record and the cache-hit journal entry. A model change alone
+# does not make a cached reading stale: see input/pipeline/extract_cache.py.
+def _extract_model() -> str:
+    import llm
+    return llm.model_for(_RECIPE_READER_SETTING)
+
+
 EXTRACT_PROMPT_VERSION = prompt_version_for(
     _MD_PROMPT + "\n---ENRICH---\n" + _ENRICH_PROMPT
     + "\n---IMAGE---\n" + IMAGE_TO_MARKDOWN_PROMPT
@@ -655,7 +663,6 @@ def _extract_cache_lookup(url_normalized, *, usage_log=None):
     result = get_cached_extract(
         DB_PATH,
         url_normalized=url_normalized,
-        model=EXTRACT_MODEL,
         prompt_version=EXTRACT_PROMPT_VERSION,
     )
     if result is None:
@@ -667,7 +674,7 @@ def _extract_cache_lookup(url_normalized, *, usage_log=None):
     if usage_log is not None:
         usage_log.append({
             "operation": "cache_hit_markdown_to_recipe",
-            "model": EXTRACT_MODEL,
+            "model": _extract_model(),
             "input_tokens": 0,
             "output_tokens": 0,
             "meta": {"cached_at": result["cached_at"]},
@@ -713,7 +720,7 @@ def _extract_cache_write(url_normalized, recipe, *, prior_fingerprint="", source
         set_cached_extract(
             DB_PATH,
             url_normalized=url_normalized,
-            model=EXTRACT_MODEL,
+            model=_extract_model(),
             prompt_version=EXTRACT_PROMPT_VERSION,
             llm_output=cacheable,
             semantic_fingerprint=new_fp,

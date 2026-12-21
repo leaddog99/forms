@@ -44,7 +44,7 @@ import json
 import re
 from typing import Optional
 
-MODEL = "claude-sonnet-4-6"
+MODEL_SETTING = "dish_title_screen_model"   # System setting: which model screens titles
 SETTING = "dish_title_screen"
 MODES = ("off", "report", "drop")
 DEFAULT_MODE = "drop"
@@ -119,10 +119,8 @@ def judge(dish_name: str, rows: list[tuple[str, str]], *, about: Optional[str] =
     lines = [f"{i}. {(t or '(no title)').strip()[:160]} | {u}" for i, (t, u) in enumerate(rows, 1)]
     user = (f"DISH: {dish_name}\n" + (f"WHAT IT IS: {about}\n" if about else "")
             + "\nRESULTS:\n" + "\n".join(lines))
-    if _create is None:
-        import llm
-        _create = llm.create
-    msg = _create(operation="dish_title_screen", model=MODEL,
+    import llm
+    msg = (_create or llm.create)(operation="dish_title_screen", model=llm.model_for(MODEL_SETTING),
                   max_tokens=min(16000, 400 + 45 * len(rows)),
                   system=SYSTEM, messages=[{"role": "user", "content": user}])
     txt = "".join(b.text for b in msg.content if getattr(b, "type", None) == "text")

@@ -4,30 +4,33 @@ Stage B (markdown -> recipe via LLM) is expensive (~25 s, ~$/call) and stable
 for the same source URL. We cache the extraction keyed solely by the
 normalized URL and decide whether to *reuse* it from columns on the row.
 
-KEY DESIGN (2026-06-01): the primary key is `url_normalized` ALONE. `model`
-and `prompt_version` are stored as COLUMNS, not part of the key, and used only
-in the freshness decision:
+KEY DESIGN (2026-06-01): the primary key is `url_normalized` ALONE.
+`prompt_version` and `model` are stored as COLUMNS, not part of the key:
 
-    HIT  iff  row.model == current  AND  row.prompt_version == current
-             AND  created_at within TTL
+    HIT  iff  row.prompt_version == current  AND  created_at within TTL
     else re-extract and OVERWRITE the row (one row per URL, always latest).
 
-Why not put model/prompt_version in the key (the old design)? Because a prompt
+A MODEL change does not make a row stale (2026-12-21). The reader model is a
+System setting, and when it moved from Haiku 4.5 to Haiku 5.5 the two read
+pages alike in a side-by-side test; re-reading all ~29,000 cached pages at
+once for that would have cost far more than it gained. Old readings give way
+to the new model as their TTL runs out. `model` still records which model
+read the page. A prompt change does force a re-read.
+
+Why not put prompt_version in the key (the old design)? Because a prompt
 edit then created a *parallel* row instead of replacing the old one — the cache
 fragmented into N orphaned versions per URL and went cold after every prompt
-change. As a freshness *column* instead, a prompt/model change still forces a
-fresh extraction (the comparison fails) but the re-extract OVERWRITES, so there
-is exactly one live row per URL and improvements propagate on next touch. Same
-correctness, no fragmentation, and the table doubles as a clean "latest
-extraction per URL" library.
+change. As a freshness *column* instead, a prompt change still forces a fresh
+extraction (the comparison fails) but the re-extract OVERWRITES, so there is
+exactly one live row per URL and improvements propagate on next touch.
 
 Each row also stores:
     semantic_fingerprint   sha256 of {name, ingredients[], instruction-texts[]}.
                            On a SAME-pipeline TTL-expired refresh we compare the
                            new fingerprint with this one; a difference means the
                            source page meaningfully changed and callers stamp
-                           `recipes.source_changed_at`. A model/prompt change is
-                           NOT source drift, so the fingerprint is suppressed in
+                           `recipes.source_changed_at`. A prompt change is NOT
+                           source drift, so the fingerprint is suppressed in
                            that case to avoid a false "source changed" flag.
 
 Cache hits journal as 'cache_hit_markdown_to_recipe' with zero tokens so future
@@ -143,7 +146,6 @@ def get_cached_extract(
     db_path: str,
     *,
     url_normalized: str,
-    model: str,
     prompt_version: str,
     ttl_days: int = EXTRACT_CACHE_TTL_DAYS,
 ) -> Optional[dict]:
@@ -153,10 +155,10 @@ def get_cached_extract(
         llm_output            cached recipe JSON (only on a fresh HIT; None when stale)
         cached_at             created_at timestamp
         semantic_fingerprint  fingerprint to compare for drift — populated only
-                              when the row is SAME-pipeline (so a model/prompt
+                              when the row has the current prompt (so a prompt
                               change doesn't masquerade as source drift); '' otherwise
         is_stale              True when the row exists but can't be reused
-                              (model/prompt changed, or past TTL) — caller
+                              (prompt changed, or past TTL) — caller
                               re-extracts and overwrites.
 
     Returns None when no row exists for the URL. Never raises — returns None on
@@ -168,7 +170,7 @@ def get_cached_extract(
         with _connect(db_path) as conn:
             ensure_llm_extract_cache_table(conn)
             row = conn.execute(
-                """SELECT model, prompt_version, recipe_json,
+                """SELECT prompt_version, recipe_json,
                           semantic_fingerprint, created_at, source_fingerprint
                    FROM llm_extract_cache
                    WHERE url_normalized = ?""",
@@ -176,8 +178,8 @@ def get_cached_extract(
             ).fetchone()
             if not row:
                 return None
-            row_model, row_pv, recipe_json, fingerprint, created_at, source_fp = row
-            same_pipeline = (row_model == model and row_pv == prompt_version)
+            row_pv, recipe_json, fingerprint, created_at, source_fp = row
+            same_pipeline = row_pv == prompt_version
             fresh = same_pipeline and _is_within_ttl(created_at, ttl_days)
             if fresh:
                 # Fresh hit. (last_used_at/hit_count intentionally not bumped —
@@ -192,7 +194,7 @@ def get_cached_extract(
                 }
             # Stale: re-extract + overwrite. Carry the prior fingerprint for
             # drift detection ONLY when the pipeline matched (true TTL expiry);
-            # a model/prompt change is not source drift.
+            # a prompt change is not source drift.
             return {
                 "llm_output": None,
                 "cached_at": created_at,

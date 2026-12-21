@@ -1,21 +1,31 @@
-"""Token-cost estimation for a cook-rework run.
+"""Token prices, and cost estimation for a cook-rework run.
 
-Accumulates per-call usage (each `_emit_cook` opus pass + the augment sonnet pass) and
-prices it at the LATEST per-model rates. Anthropic bills three input buckets separately:
-plain input (1×), cache-read (0.1×), cache-write (1.25×); output at the model's output
-rate. Used to log a cost summary after each rework + project to assumed volumes.
+PRICES is the app's one price table: the cost page prices bcc_token_journal
+with it, and a cook rework logs its own cost summary from it. Input is billed
+in three buckets: plain input (1x), cache read (0.1x; 0.05x on Sonnet/Opus
+5.5) and cache write (1.25x); output at the model's output rate. OpenAI has
+no cache-write charge and reports none, so the same rule prices it.
 """
 from __future__ import annotations
 
-# $ per 1,000,000 tokens — (input, output). Keep current with the model lineup.
+# $ per 1,000,000 tokens — (input, output), matched by prefix. Keep current with
+# the models the System settings name. OpenAI prices from third-party price
+# pages (2026-12-21): check them against the OpenAI bill.
 PRICES = {
+    "claude-opus-5-5":   (4.00, 20.00),
     "claude-opus-4-8":   (5.00, 25.00),
     "claude-opus-4-7":   (5.00, 25.00),
+    "claude-sonnet-5-5": (2.00, 10.00),
     "claude-sonnet-4-6": (3.00, 15.00),
+    "claude-haiku-5-5":  (0.10, 0.50),   # prompts up to 100k tokens
     "claude-haiku-4-5":  (1.00, 5.00),
     "claude-fable-5":    (10.00, 50.00),
+    "gpt-6-luna":        (0.10, 0.50),
+    "gpt-6.1-terra":     (1.00, 5.00),
+    "gpt-6.2-sol":       (2.00, 10.00),
 }
 _CACHE_READ_MULT = 0.10    # cached input billed at 1/10 the input rate
+_CACHE_READ_MULT_BY_MODEL = {"claude-sonnet-5-5": 0.05, "claude-opus-5-5": 0.05}
 _CACHE_WRITE_MULT = 1.25   # writing the cache costs 1.25× the input rate
 
 
@@ -24,6 +34,10 @@ def _rate(model: str):
         if model.startswith(k):
             return v
     return (5.00, 25.00)   # unknown → assume opus-tier (don't under-state)
+
+
+def _cache_read_mult(model: str) -> float:
+    return next((m for k, m in _CACHE_READ_MULT_BY_MODEL.items() if model.startswith(k)), _CACHE_READ_MULT)
 
 
 def record(usages: list, model: str, usage_obj) -> None:
@@ -41,10 +55,11 @@ def _cost_of(rec: dict, warm: bool = False) -> float:
     """Cost of one call. `warm` reprices cache-WRITE tokens at the cache-READ rate — the
     steady state in a batch, where the cached prefix is written once and read thereafter."""
     pin, pout = _rate(rec["model"])
-    cw_mult = _CACHE_READ_MULT if warm else _CACHE_WRITE_MULT
+    cr_mult = _cache_read_mult(rec["model"])
+    cw_mult = cr_mult if warm else _CACHE_WRITE_MULT
     return (rec["in"] * pin
             + rec["out"] * pout
-            + rec["cache_read"] * pin * _CACHE_READ_MULT
+            + rec["cache_read"] * pin * cr_mult
             + rec["cache_write"] * pin * cw_mult) / 1_000_000.0
 
 

@@ -27,16 +27,9 @@ from typing import Optional
 from input.pipeline import interludes as I
 
 OPERATION = "interlude_draft"
-DEFAULT_MODEL = "claude-sonnet-5"
 MAX_CANDIDATES = 150
 
 
-def _model() -> str:
-    try:
-        from input.pipeline import system_config as cfg
-        return str(cfg.get_setting("interlude_writer_model", DEFAULT_MODEL) or DEFAULT_MODEL)
-    except Exception:
-        return DEFAULT_MODEL
 
 
 _TOOL = {
@@ -177,7 +170,7 @@ def draft(conn: sqlite3.Connection, key: Optional[str] = None, *, subject: Optio
     material, cands = _material(conn, d)
     if d["subject_kind"] == "cuisine" and "Overview:" not in material and "Summary:" not in material:
         raise LookupError(f"{d.get('subject_name')} has no details yet: draft them in Cuisines first")
-    model = _model()
+    model = llm.model_for("interlude_writer_model")
     llm.enter(recipe_id=f"interlude:{d.get('key') or d.get('subject_name')}", user_id=0)
     msg = llm.create(operation=OPERATION, model=model, max_tokens=3000,
                      messages=[{"role": "user", "content": build_prompt(d, material, cands)}],

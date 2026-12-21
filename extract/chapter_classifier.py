@@ -3,9 +3,9 @@
 Tier-1 keyword shortcut layer in front of a Claude enum LLM call.
 Most recipes (specific dish nouns like "Risotto", "Pho", "Carbonara")
 hit the shortcut layer and never make an API call. Ambiguous titles
-fall through to claude-haiku-4-5 with tool_use + input_schema enum
-that guarantees the output is one of the 24 canonical chapters —
-byte for byte.
+fall through to the model named by the chapter_model System setting,
+with tool_use + input_schema enum that guarantees the output is one of
+the 24 canonical chapters — byte for byte.
 
 CHAPTERS is the schema, kept in code so the enum constraint and the
 form UI can't drift from each other. Shortcuts live in
@@ -17,9 +17,9 @@ sentinel in the shortcuts file. Their presence forces the LLM path
 regardless of any other shortcut match in the same title — the
 ambiguity is itself the signal.
 
-Per-call cost when the shortcut layer misses: ~150 input + ~10 output
-tokens at claude-haiku-4-5. Shortcut hits cost zero. Most titles
-hit a shortcut.
+Per-call cost when the shortcut layer misses: ~2,400 input (the chapter
+rules) + ~25 output tokens. Shortcut hits cost zero. Most titles hit a
+shortcut.
 """
 import json
 import re
@@ -28,6 +28,8 @@ from pathlib import Path
 from typing import Optional
 
 import llm  # the model gateway: calls go through llmkit and are journalled
+
+MODEL_SETTING = "chapter_model"   # System setting: which model files a recipe under a chapter
 
 
 # 24 canonical chapters + an "Uncertain" escape hatch. Order roughly
@@ -415,7 +417,7 @@ def classify_chapter(
     name: str,
     ingredients: Optional[list] = None,
     *,
-    model: str = "claude-haiku-4-5",
+    model: Optional[str] = None,
     usage_log: Optional[list] = None,
     shortcut: bool = True,
 ) -> str:
@@ -472,7 +474,7 @@ def classify_chapter(
 
     try:
         response = llm.create(
-            operation="chapter_classify", model=model,
+            operation="chapter_classify", model=model or llm.model_for(MODEL_SETTING),
             max_tokens=200,
             temperature=0,
             system=_SYSTEM_PROMPT,

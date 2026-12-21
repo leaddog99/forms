@@ -165,8 +165,8 @@ def image_model() -> str:
     model"), read on every call so an admin can swap a retired id without a
     restart. The id was hard-coded until 2026-11-09: OpenAI shut gpt-image-1 down
     on 2026-10-23 and every Generate failed for two weeks with nothing but a 500."""
-    from input.pipeline.system_config import get_setting
-    return str(get_setting("image_gen_model", "gpt-image-2.5-flare") or "gpt-image-2.5-flare").strip()
+    import llm
+    return llm.model_for("image_gen_model")
 
 
 def _get(obj, key, default=""):

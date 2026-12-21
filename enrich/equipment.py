@@ -19,7 +19,7 @@ import re
 
 import llm  # central gateway — auto-journals usage
 
-MODEL = "claude-sonnet-4-6"
+MODEL_SETTING = "equipment_model"   # System setting: which model lists the equipment
 _MAX_TOKENS = 1200
 DERIVE_PROMPT_VERSION = "equip-derive-v1-2026-07-10"
 
@@ -117,7 +117,7 @@ def derive_equipment(recipe: dict, *, operation: str = "enrich_equipment") -> li
     except Exception as e:
         print(f"[enrich] tool classes skipped ({type(e).__name__}: {e})")
     resp = llm.create(
-        operation=operation, model=MODEL, max_tokens=_MAX_TOKENS,
+        operation=operation, model=llm.model_for(MODEL_SETTING), max_tokens=_MAX_TOKENS,
         system=system, tools=[_TOOL],
         tool_choice={"type": "tool", "name": "equipment_list"},
         messages=[{"role": "user", "content": user}],
