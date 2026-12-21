@@ -43,3 +43,29 @@ def test_a_recipe_with_no_steps_fails_without_a_call():
     called = []
     r = vmc.check({"name": "x", "recipeIngredient": ["a"]}, "words", "", create=lambda **k: called.append(1))
     assert r["verdict"] == "fail" and not called
+
+
+def test_a_small_difference_passes_and_is_set_to_the_source():
+    recipe = {"name": "Kalamari", "recipeIngredient": ["1 kg squid"],
+              "recipeInstructions": [{"@type": "HowToStep", "text": "Grill 4-6 minutes a side."}]}
+    r = vmc.check(recipe, "grill it three to five minutes", "",
+                  create=_reply(differences=[{"ours": "4-6 minutes", "source": "3-5 minutes"}]))
+    assert r["verdict"] == "pass"
+    assert vmc.apply_differences(recipe, r) == [{"ours": "4-6 minutes", "source": "3-5 minutes"}]
+    assert recipe["recipeInstructions"][0]["text"] == "Grill 3-5 minutes a side."
+    assert r["corrected"] == r["differences"]
+
+
+def test_a_figure_not_found_once_is_left_alone():
+    recipe = {"name": "x", "recipeIngredient": ["2 minutes"],
+              "recipeInstructions": ["Rest 2 minutes."]}
+    r = vmc.check(recipe, "words", "", create=_reply(differences=[{"ours": "2 minutes", "source": "3 minutes"}]))
+    assert vmc.apply_differences(recipe, r) == [] and "corrected" not in r
+    assert recipe["recipeInstructions"] == ["Rest 2 minutes."]
+
+
+def test_a_fail_is_never_corrected():
+    recipe = dict(RECIPE, recipeInstructions=["Boil 20 minutes."])
+    r = vmc.check(recipe, "words", "", create=_reply(complete={"ok": False, "note": "stops early"},
+                                                       differences=[{"ours": "20 minutes", "source": "25 minutes"}]))
+    assert r["verdict"] == "fail" and vmc.apply_differences(recipe, r) == []

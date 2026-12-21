@@ -7907,7 +7907,7 @@ def list_dish_videos(name: str):
                 "class": v.get("class"), "views_per_day": v.get("views_per_day"),
                 "bar": v.get("bar"), "score": v.get("score"),
                 "method_from": v.get("method_from"), "recipe_from": v.get("recipe_from"),
-                "method_check": ({k: (v.get("method_check") or {}).get(k) for k in ("verdict", "reason", "method")}
+                "method_check": ({k: (v.get("method_check") or {}).get(k) for k in ("verdict", "reason", "method", "corrected")}
                                  if v.get("method_check") else None),
             })
         out.sort(key=lambda r: (r["rank"] is None, int(r["rank"] or 0)))
@@ -11023,6 +11023,7 @@ def _video_caution_message(capture: dict, recipe_dict: dict) -> str:
             _info = _cys.fetch_watch(_vid, log=_q) if _vid else None
             verdict = _cvmc.check(recipe_dict, _tr.text if _tr else "",
                                   (_info.description if _info else "") or "")
+            _cvmc.apply_differences(recipe_dict, verdict)
         except Exception as _e:
             verdict = {"verdict": "error", "checks": {},
                        "reason": f"the method check could not be run ({type(_e).__name__})"}
@@ -11620,6 +11621,10 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
             except Exception as _ce:
                 _mcheck = {"verdict": "error", "checks": {},
                            "reason": f"the method check could not be run ({type(_ce).__name__})"}
+            if _mcheck.get("verdict") == "pass":
+                # a figure close to the video's is set to the video's and recorded
+                for _d in _vmc.apply_differences(recipe_dict, _mcheck):
+                    trail.append((7, True, f"set {_d['ours']!r} to the video's {_d['source']!r}"))
             _mreason = str(_mcheck.get("reason") or "").strip()
             if _mcheck.get("verdict") != "pass" and check_mode == "drop":
                 _why = ("Video not seated: its method is spoken, and our reading of it did not pass the "

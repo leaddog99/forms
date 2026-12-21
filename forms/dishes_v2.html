@@ -1364,7 +1364,8 @@
           const scored = typeof sc.value === 'number';
           const mc = v.method_check;
           const sub = [v.channel || 'channel not stated', how[v.class] || v.class || '',
-                       mc ? `method check ${mc.verdict === 'pass' ? 'passed' : escapeHtml(mc.verdict || '')}` : '',
+                       mc ? `method check ${mc.verdict === 'pass' ? 'passed' : (mc.verdict || '')}`
+                         + ((mc.corrected || []).length ? `, ${mc.corrected.map(d => `${d.ours} set to ${d.source}`).join(', ')}` : '') : '',
                        scored ? `channel's typical ${n0(sc.channel_typical)} a day` + (sc.channel_typical_n ? ` over ${sc.channel_typical_n} uploads` : '')
                               : (sc.short ? `a Short (${sc.length_s}s): no comparable channel figure` : v.score ? 'its channel could not be measured' : 'kept before videos were scored')]
                       .filter(Boolean).map(escapeHtml).join(' · ');

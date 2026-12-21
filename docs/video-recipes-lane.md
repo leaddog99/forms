@@ -313,6 +313,11 @@ contradiction in ReciMe's framing, see the dossier §5); frame OCR of video.
    1 unreadable reply (token limit, since raised); two deliberately damaged
    copies (half the method removed; an invented step) both failed for the
    right reason.
+   v4 (2026-12-21, curator): a figure CLOSE to a source's ("4-6 minutes" for
+   the cook's 3-5) no longer fails the video. The judge lists it under
+   `differences`; on a pass `apply_differences` sets the recipe's figure to the
+   source's and records each change on the verdict as `corrected` (shown on
+   the recipe form and the dish page). A figure no source states is still a fail.
    NO TRANSCRIPT-ONLY CLASS (curator decision 2026-11-24). `transcript` and
    `none` videos over the floor are named on the dish's reject list: "Video not
    considered: the recipe is only spoken...". Failed method checks go there too.

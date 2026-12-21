@@ -3957,7 +3957,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                     transcript: 'spoken only' }[v.class] || (v.class || '—');
       put('score_video_how', how, !v.class);
       const mc = v.method_check;
+      const fixed = (mc && mc.corrected || []).length;
       put('score_video_how_basis', mc ? `method check: ${mc.verdict === 'pass' ? 'passed' : mc.verdict}`
+        + (fixed ? ` · ${fixed === 1 ? '1 figure' : fixed + ' figures'} set to the video's` : '')
         : (v.method_from === 'captions' ? 'read from the captions' : 'nothing spoken to check'), false);
       return true;
     }

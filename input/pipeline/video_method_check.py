@@ -32,6 +32,15 @@ on 12 videos Opus 4.8 passed amounts nobody said, while others failed fair
 recipes whose method was written in the description. v3 checks everything
 against both sources and spells out that an unsaid number is invented.
 
+SMALL DIFFERENCES (v4, 2026-12-21, curator). A figure close to the one a
+source states - "4-6 minutes" where the cook said 3-5, 180°C for 175°C - is
+not invented, and failing the whole video for it threw away good lessons
+(Kalamari Psito lost all three). The judge lists each such figure under
+`differences` instead of failing nothing_invented; `apply_differences` then
+sets the recipe's figure to the source's, and every change is recorded on the
+verdict (`corrected`), so the row says exactly what was altered. A figure no
+source states, or one far from it, is still a fail.
+
 LIMIT (known, curator decision 2026-11-24): the judge reads the CAPTIONS, not
 the video. A number the captions misheard passes the extraction and this check
 alike. The verdicts have not yet been compared with a person watching the
@@ -42,7 +51,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Optional
 
-METHOD_ID = "video_method_check_v3"
+METHOD_ID = "video_method_check_v4"
 MODEL_SETTING = "video_check_model"   # System setting: which model judges the video
 CHECKS = ("recipe_lesson", "ingredients_used", "cues_present", "complete", "nothing_invented")
 _MAX_TRANSCRIPT_CHARS = 60_000
@@ -59,6 +68,15 @@ _TOOL = {
                                            "description": "One short sentence. When ok is false, name the "
                                                           "specific ingredient, step or addition."}},
                    "required": ["ok", "note"]} for k in CHECKS},
+            "differences": {
+                "type": "array",
+                "description": "Each figure in the recipe that is close to, but not the same as, one a source states.",
+                "items": {"type": "object",
+                          "properties": {"ours": {"type": "string",
+                                                  "description": "The figure exactly as the recipe writes it, e.g. '4-6 minutes'."},
+                                         "source": {"type": "string",
+                                                    "description": "The figure as the source states it, written the same way, e.g. '3-5 minutes'."}},
+                          "required": ["ours", "source"]}},
             "reason": {"type": "string",
                        "description": "One plain sentence a curator can read: why this method passes or fails."},
         },
@@ -105,6 +123,12 @@ _SYSTEM = (
     "fine. Anything neither source states counts as invented EVEN WHEN IT IS PLAUSIBLE or what a cook "
     "would usually do: '1 tsp' of a spice the cook added without measuring, 'until tender', 'medium "
     "heat', '5-10 minutes'. Fail if the recipe states any such thing.\n\n"
+    "SMALL DIFFERENCES. A figure that is close to one a source states, close enough that a cook would "
+    "get the same result (an overlapping time range, a minute or two either way, a nearby temperature, "
+    "a slightly different amount of a seasoning), is not invented: list it under differences, with our "
+    "figure exactly as the recipe writes it and the source's figure written the same way, and do not "
+    "fail any question for it. A figure no source states, or one far enough from the source to change "
+    "the dish, is not a small difference: fail.\n\n"
     "WHAT IS A DEFECT. Judge invented content strictly (question 4): a stated number nobody said is "
     "always a defect. Judge omissions and order by their effect: fail one that would leave a cook "
     "unable to make the dish or would change the result; do not fail a sound method for brevity, for a "
@@ -155,8 +179,54 @@ def check(recipe: dict, transcript: str, description: str, *,
     reason = str(data.get("reason") or "").strip()[:400]
     if failed and not reason:
         reason = checks[failed[0]]["note"]
+    diffs = [{"ours": str(d.get("ours") or "").strip()[:80], "source": str(d.get("source") or "").strip()[:80]}
+             for d in (data.get("differences") or []) if isinstance(d, dict)]
+    diffs = [d for d in diffs if d["ours"] and d["source"] and d["ours"] != d["source"]]
     return {**base, "verdict": "fail" if failed else "pass", "reason": reason, "checks": checks,
-            "failed": failed}
+            "failed": failed, "differences": diffs}
+
+
+def apply_differences(recipe: dict, verdict: dict) -> list[dict]:
+    """On a pass, set each small difference in `recipe` to the source's figure,
+    in place, and record what changed on `verdict["corrected"]`. A figure that
+    cannot be found exactly once in the recipe is left alone and stays listed
+    only under differences. -> the corrections made."""
+    if verdict.get("verdict") != "pass":
+        return []
+    holders = _text_holders(recipe)
+    done = []
+    for d in verdict.get("differences") or []:
+        hits = [(h, k) for h, k in holders if d["ours"] in str(h[k])]
+        if len(hits) == 1 and str(hits[0][0][hits[0][1]]).count(d["ours"]) == 1:
+            h, k = hits[0]
+            h[k] = str(h[k]).replace(d["ours"], d["source"])
+            done.append(d)
+    if done:
+        verdict["corrected"] = done
+    return done
+
+
+def _text_holders(recipe: dict) -> list[tuple]:
+    """(container, key) for every ingredient and step text, so a figure can be
+    replaced where it is written."""
+    out = []
+    ings = recipe.get("recipeIngredient") or []
+    for n, i in enumerate(ings):
+        if isinstance(i, dict):
+            out += [(i, k) for k in ("text",) if isinstance(i.get(k), str)]
+        elif isinstance(i, str):
+            out.append((ings, n))
+    steps = recipe.get("recipeInstructions") or []
+    for n, s in enumerate(steps):
+        if isinstance(s, dict) and s.get("itemListElement"):
+            items = s["itemListElement"]
+            for m, x in enumerate(items):
+                out.append((x, "text") if isinstance(x, dict) and isinstance(x.get("text"), str) else (items, m))
+        elif isinstance(s, dict) and isinstance(s.get("text"), str):
+            out.append((s, "text"))
+        elif isinstance(s, str):
+            out.append((steps, n))
+    return out
 
 
 def _ingredients(recipe: dict) -> list[str]:
