@@ -4144,6 +4144,9 @@ def auth_me(request: Request):
     {user: null, role: 'anonymous', permissions: []} when no valid
     self-user-id is supplied — the caller is treated as anonymous."""
     user = _resolve_caller(request)
+    # True on the customer host (bestcooksclub.com), which blocks admin pages
+    # and admin unlock; the menu then leaves out every admin item.
+    public_host = _host_gate.is_public_host(request.headers.get("host", ""))
     if user is None:
         return {
             "user": None,
@@ -4155,6 +4158,7 @@ def auth_me(request: Request):
             # endpoint now exists to prevent.
             "enrich_available": False,
             "signup_open": _signup_open(),
+            "public_host": public_host,
         }
     role = user.get("role") or "member"
     return {
@@ -4176,12 +4180,7 @@ def auth_me(request: Request):
         # was never staff.
         "staff_locked": bool(user.get("staff_locked")),
         "actual_role": user.get("actual_role") or role,
-        # Admin unlock does not exist on the public host (the gate 404s
-        # /auth/master), so a staff member there is pointed at the staff site.
-        # Only staff get the address: the public host never advertises it.
-        "staff_site": (f"https://{_host_gate.staff_site()}"
-                       if _host_gate.is_public_host(request.headers.get("host", ""))
-                       and auth_lib.is_staff({"role": user.get("actual_role") or role}) else None),
+        "public_host": public_host,
     }
 
 

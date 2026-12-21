@@ -566,8 +566,6 @@
   // the whole point is to re-render the page as a curator.
   // Two-factor since 2026-12-19: `opts.code` is the 6-digit code from the
   // signed-in staff member's authenticator app (or a recovery code).
-  const NO_UNLOCK_HERE = 'Admin unlock does not work on this site. Open the staff site and unlock there.';
-
   function unlockAdmin(password, onError, opts) {
     const doReload = !(opts && opts.reload === false);
     return window.fetch('/auth/master', {
@@ -580,10 +578,6 @@
         const d = await r.json().catch(function () { return {}; });
         onError(r.status === 429 ? (d.detail || 'Too many attempts. Try again in a few minutes.')
               : r.status === 503 ? 'No master password is configured on this instance.'
-              // 404: this host has no admin unlock at all (the customer site
-              // blocks it). Saying "incorrect password" here sent the curator
-              // round in circles on 2026-12-21.
-              : r.status === 404 ? NO_UNLOCK_HERE
               : (d.detail || 'Incorrect password or code.'));
         return null;
       }
@@ -875,10 +869,7 @@
       const trustBox = ov.querySelector('.ud-trust');
       let trusted = false;
       pwInput.focus();
-      window.fetch('/auth/unlock-options').then(function (r) {
-        if (r.status === 404) { noUnlockHere(); return {}; }
-        return r.ok ? r.json() : {};
-      }).then(function (o) {
+      window.fetch('/auth/unlock-options').then(function (r) { return r.ok ? r.json() : {}; }).then(function (o) {
         if (o.trusted_until) {
           trusted = true;
           const t = ov.querySelector('.ud-trusted');
@@ -910,23 +901,6 @@
         } catch (e) { msg.style.color = '#a3382b'; msg.textContent = e.message; }
         finally { pkBtn.disabled = false; }
       });
-
-      // On the customer site there is no admin unlock (the server 404s it).
-      // Say so before anyone types a password, and link to the same page on the
-      // staff site; /auth/me hands that address to staff only.
-      function noUnlockHere() {
-        msg.style.color = '#a3382b';
-        msg.textContent = NO_UNLOCK_HERE;
-        go.disabled = true;
-        window.fetch('/auth/me').then(function (r) { return r.ok ? r.json() : {}; }).then(function (me) {
-          if (!me || !me.staff_site) return;
-          const a = document.createElement('a');
-          a.href = me.staff_site + location.pathname + location.search + location.hash;
-          a.textContent = 'Open this page on the staff site';
-          a.style.cssText = 'display:block;margin-top:6px;color:var(--accent,#b8602a);font-weight:600';
-          msg.appendChild(a);
-        }).catch(function () { /* the message alone still explains it */ });
-      }
 
       function close(result) {
         document.removeEventListener('keydown', onKey);
@@ -1856,19 +1830,26 @@
     burger.menu.appendChild(sep);
     const u = auth.user || {};
     const uid = u.user_id;
+    // The customer site (bestcooksclub.com) blocks every admin page and admin
+    // unlock, so its menu offers none of them: the name is plain text, and
+    // there is no unlock, lock or two-factor item.
+    const adminSite = !auth.public_host;
     // WHO row: name + email in one place (was the header pill's job — the
-    // pill is now a single quiet name and everything else lives here).
-    const whoRow = document.createElement('a');
-    whoRow.className = 'nav-item';
-    whoRow.href = '/forms/users.html';
-    whoRow.title = 'user_id ' + uid + ' · role ' + escapeHtml(auth.role || 'member') + ' · switch user';
+    // pill is now a single quiet name and everything else lives here). On the
+    // admin site it links to the user editor (switch user).
+    const whoRow = document.createElement(adminSite ? 'a' : 'div');
+    whoRow.className = adminSite ? 'nav-item' : 'nav-item nav-item-static';
+    if (adminSite) {
+      whoRow.href = '/forms/users.html';
+      whoRow.title = 'user_id ' + uid + ' · role ' + escapeHtml(auth.role || 'member') + ' · switch user';
+    }
     whoRow.innerHTML = escapeHtml((u.name || ('user ' + uid)))
       + (u.email ? '<span style="font-size:.72em;color:var(--muted,#6b5b4f);' +
          'margin-left:8px">' + escapeHtml(u.email) + '</span>' : '');
     burger.menu.appendChild(whoRow);
     // Unlock / lock admin — moved from the header pill. Master (uid 0) IS the
     // token: no lock offered, same rule as before.
-    if (uid !== 0 && auth.staff_locked) {
+    if (adminSite && uid !== 0 && auth.staff_locked) {
       const un = document.createElement('button');
       un.type = 'button';
       un.className = 'nav-item nav-unlock';
@@ -1883,7 +1864,7 @@
           .then(function (r) { if (r && r.ok) window.location.reload(); });
       });
       burger.menu.appendChild(un);
-    } else if (uid !== 0 && auth.is_staff) {
+    } else if (adminSite && uid !== 0 && auth.is_staff) {
       const lk = document.createElement('button');
       lk.type = 'button';
       lk.className = 'nav-item nav-lock';
@@ -1892,7 +1873,7 @@
       lk.addEventListener('click', function () { clearMasterToken(); window.location.reload(); });
       burger.menu.appendChild(lk);
     }
-    if (uid && uid !== 0 && (auth.actual_role || auth.role || 'member') !== 'member') {
+    if (adminSite && uid && uid !== 0 && (auth.actual_role || auth.role || 'member') !== 'member') {
       const tf = document.createElement('button');
       tf.type = 'button';
       tf.className = 'nav-item nav-2fa';

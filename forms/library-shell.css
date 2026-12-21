@@ -201,6 +201,9 @@ body:not(.sidebar-open) .sidebar-opener { display: inline-flex; }
   cursor: pointer; box-sizing: border-box;
 }
 .nav-menu .nav-item:hover { background: var(--accent-soft); }
+/* A menu row that is only a label (the name on the customer site): same look, not clickable. */
+.nav-menu .nav-item-static { cursor: default; }
+.nav-menu .nav-item-static:hover { background: transparent; }
 .nav-menu .nav-item.active {
   background: var(--accent-soft); color: var(--accent);
   font-weight: 600;
