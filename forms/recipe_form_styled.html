@@ -1718,6 +1718,32 @@
     .source-tabs {
       display: flex; align-items: center; gap: 4px; margin-top: 6px;
     }
+    /* Active filters above the list: what narrowed it, each a click to undo. */
+    .filter-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; }
+    .filter-chips[hidden] { display: none; }
+    .filter-chip {
+      display: inline-flex; align-items: center; max-width: 100%;
+      font-size: 0.8em; line-height: 1.2; color: var(--ink);
+      background: var(--accent-soft, #faf3ee);
+      border: 1px solid var(--line); border-radius: 999px;
+    }
+    .filter-chip .fc-kind { padding-left: 10px; color: var(--muted); white-space: nowrap; }
+    .filter-chip .fc-val {
+      padding: 4px 2px 4px 4px; font-weight: 600;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .filter-chip button, .filter-chips .fc-clear {
+      font-family: inherit; background: none; border: none; cursor: pointer;
+    }
+    .filter-chip button {
+      padding: 4px 9px 4px 5px; font-size: 1em; line-height: 1; color: var(--muted);
+      border-radius: 0 999px 999px 0;
+    }
+    .filter-chip button:hover { color: var(--accent); }
+    .filter-chips .fc-clear {
+      padding: 4px 6px; font-size: 0.8em; color: var(--muted); text-decoration: underline;
+    }
+    .filter-chips .fc-clear:hover { color: var(--accent); }
     .source-tabs .src-tab {
       flex: 1 1 0; min-width: 0; padding: 5px 4px;
       font-family: inherit; font-size: 0.8em; line-height: 1.2;
@@ -2216,6 +2242,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                 title="Reset every field to your defaults and search">Clear</button>
       </div>
     </div>
+    <!-- The filters the list is under, one removable chip each (renderFilterChips).
+         Source is left out: the lane tabs above already show it. -->
+    <div class="filter-chips" id="filterChips" hidden></div>
     <ul class="recipe-list" id="recipeList">
       <li class="empty-state">Loading...</li>
     </ul>
@@ -5334,6 +5363,68 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       label.innerHTML = n
         ? `Filters <span class="badge">${n}</span>`
         : 'Filters';
+      renderFilterChips();
+    }
+
+    // The chips above the list: one per applied filter, named the way the
+    // dialog names it (the site's display name, the channel's name), each with
+    // a ✕ that removes just that filter and searches again. Two or more get a
+    // "Clear all", which clears the filters and keeps the search text.
+    const _CHIP_KINDS = { chapter: 'Chapter', cuisine: 'Cuisine', ethnicity: 'Ethnicity',
+                          dish: 'Dish', domain: 'Site', channel: 'Channel' };
+    function _chipValueText(kind, v) {
+      if (kind === 'domain') {
+        const hit = (_domainIndex || []).find(d => d.host === v);
+        return hit ? hit.display : v;
+      }
+      if (kind === 'channel') {
+        const opt = [..._filterEl('channel').options].find(o => o.value === v);
+        if (opt) return opt.textContent;
+        const field = document.getElementById('recipeChannel');
+        return field && field.dataset.channel === v ? field.textContent : v;
+      }
+      if (kind === 'dish' && _appliedEl('dish_family')?.value) return v + ' and under it';
+      return v;
+    }
+    function _clearAppliedFilter(kind) {
+      if (kind === 'dish') _setDish('', '', true);
+      else {
+        _appliedEl(kind).value = '';
+        const fe = _filterEl(kind); if (fe) fe.value = '';
+      }
+    }
+    function renderFilterChips() {
+      const box = document.getElementById('filterChips');
+      if (!box) return;
+      const active = Object.keys(_CHIP_KINDS)
+        .map(kind => ({ kind, v: _appliedEl(kind)?.value || '' }))
+        .filter(c => c.v);
+      box.replaceChildren();
+      box.hidden = !active.length;
+      active.forEach(({ kind, v }) => {
+        const chip = document.createElement('span');
+        chip.className = 'filter-chip';
+        const k = document.createElement('span');
+        k.className = 'fc-kind'; k.textContent = _CHIP_KINDS[kind];
+        const val = document.createElement('span');
+        val.className = 'fc-val'; val.textContent = _chipValueText(kind, v);
+        val.title = val.textContent;
+        const x = document.createElement('button');
+        x.type = 'button'; x.textContent = '\u2715';
+        x.title = 'Remove this filter';
+        x.addEventListener('click', () => { _clearAppliedFilter(kind); runSearch(); });
+        chip.append(k, val, x);
+        box.appendChild(chip);
+      });
+      if (active.length > 1) {
+        const all = document.createElement('button');
+        all.type = 'button'; all.className = 'fc-clear'; all.textContent = 'Clear all';
+        all.addEventListener('click', () => { active.forEach(c => _clearAppliedFilter(c.kind)); runSearch(); });
+        box.appendChild(all);
+      }
+      // Friendly names load on first use; draw again once they are in.
+      if (active.some(c => c.kind === 'domain') && !_domainIndex) ensureDomainOptions().then(renderFilterChips);
+      if (active.some(c => c.kind === 'channel') && !_channelsLoaded) ensureChannelOptions().then(renderFilterChips);
     }
 
     // ---------- Source lane tabs ------------------------------------------
