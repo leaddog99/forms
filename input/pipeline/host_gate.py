@@ -91,6 +91,13 @@ def host_served(host: Optional[str]) -> bool:
     return _bare(host) in served_hosts()
 
 
+def staff_site() -> str:
+    """The staff (admin) host, for sending staff who are on the public host to
+    the place where admin unlock works. Handed out only to signed-in staff
+    (/auth/me), never on a public page. Override with BCC_STAFF_HOST."""
+    return (os.environ.get("BCC_STAFF_HOST") or "recipes.tbotb.com").strip().lower()
+
+
 def is_public_host(host: Optional[str]) -> bool:
     if not host:
         return False

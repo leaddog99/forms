@@ -566,6 +566,8 @@
   // the whole point is to re-render the page as a curator.
   // Two-factor since 2026-12-19: `opts.code` is the 6-digit code from the
   // signed-in staff member's authenticator app (or a recovery code).
+  const NO_UNLOCK_HERE = 'Admin unlock does not work on this site. Open the staff site and unlock there.';
+
   function unlockAdmin(password, onError, opts) {
     const doReload = !(opts && opts.reload === false);
     return window.fetch('/auth/master', {
@@ -578,6 +580,10 @@
         const d = await r.json().catch(function () { return {}; });
         onError(r.status === 429 ? (d.detail || 'Too many attempts. Try again in a few minutes.')
               : r.status === 503 ? 'No master password is configured on this instance.'
+              // 404: this host has no admin unlock at all (the customer site
+              // blocks it). Saying "incorrect password" here sent the curator
+              // round in circles on 2026-12-21.
+              : r.status === 404 ? NO_UNLOCK_HERE
               : (d.detail || 'Incorrect password or code.'));
         return null;
       }
@@ -869,7 +875,10 @@
       const trustBox = ov.querySelector('.ud-trust');
       let trusted = false;
       pwInput.focus();
-      window.fetch('/auth/unlock-options').then(function (r) { return r.ok ? r.json() : {}; }).then(function (o) {
+      window.fetch('/auth/unlock-options').then(function (r) {
+        if (r.status === 404) { noUnlockHere(); return {}; }
+        return r.ok ? r.json() : {};
+      }).then(function (o) {
         if (o.trusted_until) {
           trusted = true;
           const t = ov.querySelector('.ud-trusted');
@@ -901,6 +910,23 @@
         } catch (e) { msg.style.color = '#a3382b'; msg.textContent = e.message; }
         finally { pkBtn.disabled = false; }
       });
+
+      // On the customer site there is no admin unlock (the server 404s it).
+      // Say so before anyone types a password, and link to the same page on the
+      // staff site; /auth/me hands that address to staff only.
+      function noUnlockHere() {
+        msg.style.color = '#a3382b';
+        msg.textContent = NO_UNLOCK_HERE;
+        go.disabled = true;
+        window.fetch('/auth/me').then(function (r) { return r.ok ? r.json() : {}; }).then(function (me) {
+          if (!me || !me.staff_site) return;
+          const a = document.createElement('a');
+          a.href = me.staff_site + location.pathname + location.search + location.hash;
+          a.textContent = 'Open this page on the staff site';
+          a.style.cssText = 'display:block;margin-top:6px;color:var(--accent,#b8602a);font-weight:600';
+          msg.appendChild(a);
+        }).catch(function () { /* the message alone still explains it */ });
+      }
 
       function close(result) {
         document.removeEventListener('keydown', onKey);
