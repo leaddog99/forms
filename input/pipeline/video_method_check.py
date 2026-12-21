@@ -1,8 +1,7 @@
-"""The METHOD CHECK for a video whose ingredient list is written and whose
-method is spoken (video lane class `ingredients`, ladder rung 1b).
+"""The METHOD CHECK for a recipe taken from a video: the method (and, for a
+spoken-only video, the ingredients too) composed from the captions.
 
-The extractor wrote the method from the captions. Before that recipe takes a
-video seat, a SEPARATE model call reads the captions, the written description
+Before that recipe takes a video seat, a SEPARATE model call reads the captions, the written description
 and the extracted recipe side by side and answers five specific questions -
 not "is this good", which passes almost everything:
 
@@ -11,23 +10,27 @@ not "is this good", which passes almost everything:
                      meme with a recipe attached. Views say nothing about this:
                      such videos are often the most watched and are useless as
                      a recipe source (curator, 2026-11-24).
-  ingredients_used   every written ingredient is used in a step, at the written quantity
-  cues_present       the cooking steps carry a time, temperature or doneness cue
-                     that was actually said
-  complete           the method runs from preparation to the finished dish, no gap
-  nothing_invented   nothing in the recipe is absent from both the captions and
-                     the written description
+  ingredients_used   every main ingredient has an amount from a source and is used
+                     in a step at that amount
+  cues_present       the heat and waiting steps carry a time, temperature or
+                     doneness cue from a source
+  complete           the method runs from preparation to the finished dish, in the
+                     cook's order, with nothing missing that changes the result
+  nothing_invented   no amount, time, temperature or cue that neither source states,
+                     however plausible
 
-Pass = all five, read STRICTLY: the library is meant to hold the highest
-quality recipes, and a doubtful video is left out rather than let in.
-The verdict, the five answers and the reason are stamped on
-the saved row (`_master.video.method_check`) with this method id.
+A SOURCE is the captions or the creator's written description: both count. The
+verdict, the five answers and the reason are stamped on the saved row
+(`_master.video.method_check`) with this method id.
 
-SPOKEN-ONLY (curator 2026-12-17, lane class `transcript`): nothing is written
-under the video, so the INGREDIENTS were composed from the captions too. Same
-five questions under SPOKEN_METHOD_ID; question 1 then asks that every
-ingredient and quantity in the extracted list was actually SAID, and that each
-is used in a step - the list has no creator's text behind it to lean on.
+ONE RULE SET for every video (v3, 2026-12-21). v2 had a second, spoken-only
+prompt for lane class `transcript` (every amount must be SAID) and told the
+judge the ingredient list was the creator's own. Both premises were often
+false - lane classes are sometimes wrong both ways, and the extracted list
+mixes the creator's lines with lines from the captions - so judges disagreed:
+on 12 videos Opus 4.8 passed amounts nobody said, while others failed fair
+recipes whose method was written in the description. v3 checks everything
+against both sources and spells out that an unsaid number is invented.
 
 LIMIT (known, curator decision 2026-11-24): the judge reads the CAPTIONS, not
 the video. A number the captions misheard passes the extraction and this check
@@ -39,8 +42,7 @@ from __future__ import annotations
 import json
 from typing import Any, Callable, Optional
 
-METHOD_ID = "video_method_check_v2"
-SPOKEN_METHOD_ID = "video_method_check_v2_spoken"
+METHOD_ID = "video_method_check_v3"
 MODEL_SETTING = "video_check_model"   # System setting: which model judges the video
 CHECKS = ("recipe_lesson", "ingredients_used", "cues_present", "complete", "nothing_invented")
 _MAX_TRANSCRIPT_CHARS = 60_000
@@ -65,63 +67,53 @@ _TOOL = {
 }
 
 _SYSTEM = (
-    "You are checking a recipe that was written from a cooking video. The ingredient list was written "
-    "under the video by its creator. The METHOD was not written: it was composed by another model from "
-    "the video's captions (often auto-generated, sometimes in another language; the recipe is in English). "
-    "A cook will follow this method without watching the video, so it must stand on its own.\n\n"
+    "You are checking a recipe that was written from a cooking video. Another model composed the "
+    "ingredient list and the method from two sources: the video's CAPTIONS (what was said, often "
+    "auto-generated, sometimes in another language; the recipe is in English) and the creator's WRITTEN "
+    "DESCRIPTION under the video, which may hold a full recipe, a partial list, or nothing at all. Do not "
+    "assume which parts came from which source: check each one. A cook will follow this recipe without "
+    "watching the video, so it must stand on its own.\n\n"
     "THE STANDARD. This library holds only the highest-quality recipes, and you are its gatekeeper for "
     "video. Popularity is not evidence of quality: many of the most-watched food videos are "
     "entertainment - jokes and banter, a travelogue through street-food stalls, a challenge, a stunt, a "
     "reaction, a restaurant visit, a meme - and are worthless as a recipe source however many people "
-    "watch them. Admitting one damages the integrity of the whole collection. Be strict. When you are "
-    "in real doubt about any question, answer no: leaving out a decent video costs little, letting in "
-    "a poor one costs a great deal.\n\n"
+    "watch them. Admitting one damages the integrity of the whole collection.\n\n"
+    "THE SOURCES. Both count equally: an ingredient, amount, step, time, temperature or doneness cue is "
+    "supported when it is in the captions OR the written description.\n\n"
     "Answer five questions, strictly from the material given:\n"
-    "0. recipe_lesson - Judging from the captions, is this video a cook deliberately TEACHING this "
-    "recipe, start to finish, as its main purpose? Pass only when the instruction is the substance of "
-    "the video: the cook explains what to do, how much, and how to tell it is right. A light, friendly "
-    "or humorous manner is fine when the teaching is sound. Fail when the cooking is incidental or "
-    "played for entertainment: comedy or banter that crowds out the instruction, a food-travel or "
-    "street-food piece, eating and reacting, a challenge or stunt, a review, a short that shows a dish "
-    "being made without really explaining it, or a method that had to be pieced together from "
-    "passing remarks.\n"
-    "1. ingredients_used - Is every ingredient in the WRITTEN list used in some step of the method, and "
-    "where a step states a quantity, does it agree with the written list? Optional garnishes may be "
-    "unused. Fail if a main ingredient never appears in a step or a quantity contradicts the list.\n"
+    "0. recipe_lesson - Is this video a cook deliberately TEACHING this recipe, start to finish, as its "
+    "main purpose? Pass when the instruction is the substance of the video: the cook (or the written "
+    "description) says what to do, how much, and how to tell it is right. A light, friendly or humorous "
+    "manner, a little banter or a tasting at the end is fine when the teaching is sound. Fail when the "
+    "cooking is incidental or played for entertainment: a food-travel or street-food piece, eating and "
+    "reacting, a challenge or stunt, a review, a short that shows a dish being made without explaining "
+    "it, or a method that had to be pieced together from passing remarks.\n"
+    "1. ingredients_used - Does every main ingredient in the extracted list have an amount found in a "
+    "source, and is each used in some step at that amount? Optional garnishes, and seasonings 'to "
+    "taste', may have no amount. Fail if a main ingredient has no amount in either source, never "
+    "appears in a step, or a step's amount contradicts the list.\n"
     "2. cues_present - Do the steps that involve heat or waiting (baking, simmering, frying, resting, "
-    "chilling) tell the cook how long, how hot, or what to look for, and do those cues appear in the "
-    "captions? Steps that need no cue (stir, combine, season) do not count against it. Fail if the main "
-    "cooking step has no cue at all, or a cue is not supported by the captions.\n"
-    "3. complete - Does the method run in order from preparation to the finished dish with no missing "
-    "stage (for example an ingredient that appears already cooked with no step cooking it, or a method "
-    "that stops before the dish is finished)?\n"
-    "4. nothing_invented - Is every ingredient, quantity, time and temperature in the recipe found in "
-    "either the captions or the written description? Ordinary wording changes and unit spelling are "
-    "fine. Fail if the recipe states a specific quantity, time, temperature or ingredient that neither "
-    "source contains.\n\n"
-    "Be exact and unsentimental. Do not fail a sound, carefully taught method merely for brevity or "
-    "for a cue the creator never gave on a step that does not need one - but do not excuse real "
-    "defects either. In the reason, say plainly what decided it."
+    "chilling) tell the cook how long, how hot, or what to look for, with the cue found in a source? "
+    "Steps that need no cue (stir, combine, season) do not count against it. Fail if the main cooking "
+    "step has no cue at all.\n"
+    "3. complete - Does the method run from preparation to the finished dish, in the order the cook did "
+    "it, with no missing stage? Fail if a stage is missing (an ingredient appears already cooked with no "
+    "step cooking it; the method stops before the dish is done), or a step is moved so that the result "
+    "would change (for example a topping added before the cook said the dish was ready for it).\n"
+    "4. nothing_invented - Is every ingredient, amount, time, temperature, heat level and doneness cue "
+    "in the recipe found in a source? Ordinary rewording, unit spelling and rounding a stated amount are "
+    "fine. Anything neither source states counts as invented EVEN WHEN IT IS PLAUSIBLE or what a cook "
+    "would usually do: '1 tsp' of a spice the cook added without measuring, 'until tender', 'medium "
+    "heat', '5-10 minutes'. Fail if the recipe states any such thing.\n\n"
+    "WHAT IS A DEFECT. Judge invented content strictly (question 4): a stated number nobody said is "
+    "always a defect. Judge omissions and order by their effect: fail one that would leave a cook "
+    "unable to make the dish or would change the result; do not fail a sound method for brevity, for a "
+    "detail the creator's own written steps also leave out, or for a small reordering that changes "
+    "nothing. In the reason, say plainly what decided it."
 )
 
-# Spoken-only videos (nothing written under the video): the ingredient list is
-# the extractor's reading of the captions too, so it is checked against them.
-_SPOKEN_SYSTEM = (_SYSTEM
-    .replace("The ingredient list was written "
-             "under the video by its creator. The METHOD was not written: it was composed by another model from "
-             "the video's captions",
-             "NOTHING was written under this video by its creator: the ingredient list AND the method were both "
-             "composed by another model from the video's captions")
-    .replace("1. ingredients_used - Is every ingredient in the WRITTEN list used in some step of the method, and "
-             "where a step states a quantity, does it agree with the written list? Optional garnishes may be "
-             "unused. Fail if a main ingredient never appears in a step or a quantity contradicts the list.",
-             "1. ingredients_used - Was every ingredient in the extracted list, with its quantity, actually SAID "
-             "in the captions, and is each used in some step of the method? Optional garnishes may be unused. "
-             "Fail if a main ingredient or a stated quantity is not in the captions, if the cook never says how "
-             "much of a main ingredient to use, or if a main ingredient never appears in a step."))
 
-
-def check(recipe: dict, transcript: str, description: str, *, spoken_only: bool = False,
+def check(recipe: dict, transcript: str, description: str, *,
           create: Optional[Callable[..., Any]] = None, log: Callable[[str], None] = print) -> dict:
     """-> {verdict: 'pass'|'fail'|'error', reason, checks: {name: {ok, note}}, method, model}.
     'error' = the check could not be run (no captions, the call failed, an
@@ -129,7 +121,7 @@ def check(recipe: dict, transcript: str, description: str, *, spoken_only: bool 
     `create` is llm.create by default (injected in tests)."""
     import llm
     model = llm.model_for(MODEL_SETTING)
-    base = {"method": SPOKEN_METHOD_ID if spoken_only else METHOD_ID, "model": model}
+    base = {"method": METHOD_ID, "model": model}
     transcript = (transcript or "").strip()
     if not transcript:
         return {**base, "verdict": "error", "reason": "no captions to check the method against", "checks": {}}
@@ -146,7 +138,7 @@ def check(recipe: dict, transcript: str, description: str, *, spoken_only: bool 
     )
     try:
         resp = (create or llm.create)(operation="video_method_check", model=model, max_tokens=2500,
-                      system=_SPOKEN_SYSTEM if spoken_only else _SYSTEM,
+                      system=_SYSTEM,
                       tools=[_TOOL], tool_choice={"type": "tool", "name": _TOOL["name"]},
                       messages=[{"role": "user", "content": user}])
         data = next((b.input for b in resp.content if getattr(b, "type", None) == "tool_use"), None)

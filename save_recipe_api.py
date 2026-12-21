@@ -11578,7 +11578,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                 _winfo = await asyncio.to_thread(_vys.fetch_watch, _vid_id, log=_quiet)
                 _mcheck = await asyncio.to_thread(
                     _vmc.check, recipe_dict, _tr.text if _tr else "",
-                    (_winfo.description if _winfo else "") or "", spoken_only=(_rung == "transcript"))
+                    (_winfo.description if _winfo else "") or "")
             except Exception as _ce:
                 _mcheck = {"verdict": "error", "checks": {},
                            "reason": f"the method check could not be run ({type(_ce).__name__})"}
@@ -14257,8 +14257,9 @@ def _ensure_equipment(recipe: dict, *, path_used: str = "") -> None:
 
 def _finalize_extract_recipe(recipe, *, url_norm=None, usage_log=None,
                              progress_token: str = "") -> None:
-    """The per-recipe enrichment triplet every extract endpoint runs AFTER the extract
-    cache write: cookbook chapter + Moz PA/DA/OU scoring + dish identity card. Converges
+    """The per-recipe enrichment every extract endpoint runs AFTER the extract cache
+    write: cookbook chapter + Moz PA/DA/OU scoring + dish identity card, then the
+    dish match (which reads the identity card). Converges
     the identical block that was copy-pasted across extract-from-{image,pdf,markdown}
     (each step idempotent / best-effort). Equipment is deliberately NOT here — it runs
     BEFORE the cache write (see _ensure_equipment) so a fast-lane recipe's derived tools
@@ -14285,6 +14286,7 @@ def _finalize_extract_recipe(recipe, *, url_norm=None, usage_log=None,
                 f.result()
             except Exception as e:  # each step was already best-effort when serial
                 print(f"[FINALIZE] attach step failed (non-fatal): {e}")
+    _attach_dish_match(recipe)   # after the identity card: the match reads its likelyDish
     _ep.update(progress_token, "finalizing", 0.97)
 
 
@@ -16906,6 +16908,29 @@ def _stamp_dish_match(conn, recipe_dict: dict, rec_vec, *, label: str) -> bool:
     return True
 
 
+def _attach_dish_match(recipe: dict, timings: Optional[dict] = None) -> None:
+    """Match an EXTRACTED (not yet saved) recipe to a dish, so the form shows
+    its dish before save (curator 2026-12-21). One embedding (~0.3 s) plus a
+    local nearest-dish lookup; the save matches again from the saved text, so
+    edits made in the form still count. Never raises: no match is no chip."""
+    if (recipe.get("_master") or {}).get("dish"):
+        return                                   # it already knows its dish
+    t0 = time.perf_counter()
+    try:
+        from input.pipeline.embeddings import compose_recipe_text, embed_text
+        from input.pipeline import vector_store
+        txt = compose_recipe_text(recipe)
+        if txt.strip():
+            vec = embed_text(txt)
+            with db_connect(DB_PATH) as conn:
+                vector_store.enable_vec(conn)
+                _stamp_dish_match(conn, recipe, vec, label=f"extract {recipe.get('name')!r}")
+    except Exception as e:
+        print(f"[MATCH] extract-time dish match skipped: {type(e).__name__}: {e}")
+    if timings is not None:
+        timings["dish_match_ms"] = int((time.perf_counter() - t0) * 1000)
+
+
 def _save_recipe_core(payload: dict) -> dict:
     """Synchronous core of POST /recipes. Same behavior as the endpoint —
     same return shape, same HTTPException raises — but callable
@@ -19062,6 +19087,12 @@ def extract_recipe_from_url(
 
     timings["path"] = path_used
     _stamp_cache_timings(timings, status=cache_status, url_normalized=url_norm, drift=drift)
+
+    # The dish, for the form (interactive extracts only: a batch refresh knows
+    # its dish). After the cache write: a match moves with the dish catalog, so
+    # it is never cached with the page.
+    if not pre_scored:
+        _attach_dish_match(recipe, timings)
 
     # Batch pre_scored override — authoritative upstream numbers win, applied
     # AFTER the cache write so they don't pollute the shared cache row.

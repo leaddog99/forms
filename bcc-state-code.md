@@ -218,7 +218,7 @@ No behaviour change intended, except the Shorts rule now sits where the other ad
 
 **Spoken-only videos** (curator: "allow spoken-only videos"):
 - Setting `video_admit_spoken_only` (on): lane class `transcript` is admitted.
-- The seat requires rung `transcript` and runs the method check with a spoken-only prompt (`video_method_check_v2_spoken`: every ingredient AND quantity must have been SAID). The row gets `recipe_from: captions`.
+- The seat requires rung `transcript` and runs the method check (since 2026-12-21 one rule set for every video, `video_method_check_v3`: every amount, time and cue must be in the captions or the description). The row gets `recipe_from: captions`.
 - Test: Pork Souvlaki refresh #4260 seated 2 spoken-only videos (Kefi and Kreas; Akis Petretzikis), both passing the check. The top-scored video (73.6×) had no readable captions and was rejected at question 5; the log now gives that reason.
 
 **No Shorts** (curator): setting `video_allow_shorts` (off). A video of 180 s or less is rejected at a new question 0. The 98 Short winners already saved were NOT deleted; each dish's next refresh replaces its videos (only when that run admits at least one).

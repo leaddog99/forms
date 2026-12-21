@@ -1209,6 +1209,31 @@
       border-color: var(--accent);
       box-shadow: 0 0 0 3px var(--accent-soft);
     }
+    /* Dish and domain beside the chapter: the chapter pill's look, read-only,
+       each followed by a launch that searches the sidebar for it. */
+    .info-pill {
+      padding: 6px 12px;
+      font-family: Georgia, serif;
+      font-size: 0.95em;
+      color: var(--ink);
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+    }
+    .info-pill.empty, .info-pill.guess { color: var(--muted); }
+    .pill-launch {
+      margin-left: -6px;
+      padding: 2px 6px;
+      font-size: 1em;
+      line-height: 1;
+      color: var(--accent);
+      background: none;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .pill-launch:hover { background: var(--accent-soft); }
+    .pill-launch[hidden] { display: none; }
 
     /* Scoring strip: PA/DA/OU/Recipe-text score chips at the top of the
        form. Visible up front so the user can decide whether the recipe
@@ -2331,6 +2356,20 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                 <option value=""></option>
                 <!-- Options populated from JS CHAPTERS at init -->
               </select>
+              <!-- Where this recipe sits, read-only, each with a launch (↗) that
+                   searches the sidebar for that alone and opens the first hit.
+                   Dish: its own dish (a dish run), else the confident match, else
+                   the nearest dish marked as a guess; matched at extract and again
+                   at save, filled by populateScoringStrip with the Dish/Match chips.
+                   Domain: the host of the recipe's URL (the sidebar's Site filter). -->
+              <span class="chapter-label">Dish</span>
+              <span id="recipeDish" class="info-pill empty">—</span>
+              <button type="button" class="pill-launch" id="recipeDishLaunch" hidden
+                      title="Find the recipes filed under this dish">↗</button>
+              <span class="chapter-label">Domain</span>
+              <span id="recipeDomain" class="info-pill empty">—</span>
+              <button type="button" class="pill-launch" id="recipeDomainLaunch" hidden
+                      title="Find the recipes from this site">↗</button>
             </div>
             <div class="form-group">
               <label for="description">Description</label>
@@ -3883,6 +3922,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                match && match.dish, match ? _dist(match.distance) : '');
       _setChip('score_nearest_value', 'score_nearest_basis',
                nearest && nearest.dish, nearest ? _dist(nearest.distance) : '');
+      setRecipeDish(masterDish, match, nearest);
+      setRecipeDomain();
 
       const hasVideo = fillVideoChips(recipe);
       const strip = document.getElementById('scoringStrip');
@@ -4055,8 +4096,59 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (panel) panel.style.display = 'none';
     }
 
+    // The Dish pill beside the chapter: its own dish, else the confident match,
+    // else the nearest dish as a guess (see the Dish / Match / Nearest chips).
+    function setRecipeDish(masterDish, match, nearest) {
+      const el = document.getElementById('recipeDish');
+      if (!el) return;
+      const dish = masterDish || (match && match.dish) || null;
+      const guess = !dish && nearest ? nearest.dish : null;
+      el.textContent = dish || (guess ? guess + '?' : '—');
+      el.title = dish ? '' : (guess ? 'Not a confident match: the nearest dish' : 'No dish yet');
+      el.classList.toggle('empty', !dish && !guess);
+      el.classList.toggle('guess', !!guess);
+      // Launch only for a dish the recipe is filed under: the sidebar's Dish
+      // filter finds filed recipes, and a nearest guess is not a filing.
+      el.dataset.dish = dish || '';
+      document.getElementById('recipeDishLaunch').hidden = !dish;
+    }
+
+    // The Domain pill: the host of the recipe's URL, www. dropped - the same
+    // value the sidebar's Site filter matches (_search_where on the server: a
+    // URL prefix, so a site with no domains-master record still searches).
+    function setRecipeDomain(url = document.getElementById('originalUrl').value) {
+      const el = document.getElementById('recipeDomain');
+      if (!el) return;
+      let host = '';
+      try { host = new URL(String(url || '').trim()).hostname.toLowerCase(); } catch (e) { /* no URL */ }
+      host = host.replace(/^www\./, '');
+      el.textContent = host || '—';
+      el.classList.toggle('empty', !host);
+      el.dataset.domain = host;
+      document.getElementById('recipeDomainLaunch').hidden = !host;
+    }
+
+    // A pill's launch: the sidebar searches for that one thing alone (every
+    // other filter and the search text cleared; sort and collection kept) and
+    // the first recipe it finds opens. Opening replaces the form, so unsaved
+    // work is asked about first.
+    async function launchSidebarSearch({ dish = '', domain = '' }) {
+      if (isRecipeDirty() && !confirm('Open the first matching recipe? Your unsaved changes to this one will be lost.')) return;
+      FILTER_FACETS.forEach(f => { const el = _appliedEl(f); if (el) el.value = ''; });
+      _appliedEl('domain').value = domain;
+      _setDish(dish, '', true);
+      document.getElementById('sidebar_search').value = '';
+      _searchQuery = '';
+      persistSidebarState();
+      await loadRecipes();
+      const first = listEl.querySelector('li.recipe-item');
+      if (first) first.click();
+    }
+
     function clearScoringStrip() {
       ['score_pa','score_da','score_ou','score_text'].forEach(id => setScoreChip(id, null));
+      setRecipeDish(null, null, null);
+      setRecipeDomain('');
       ['score_dish_value','score_match_value','score_nearest_value'].forEach(id => {
         const el = document.getElementById(id);
         if (el) { el.textContent = '—'; el.classList.add('empty'); }
@@ -6645,6 +6737,13 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     if (window.LibraryShell && LibraryShell.attachUrlControls) {
       LibraryShell.attachUrlControls(['originalUrl', 'bccPermalink', 'videoUrl']);
     }
+
+    // Dish / Domain launches beside the chapter (launchSidebarSearch).
+    document.getElementById('recipeDishLaunch').addEventListener('click', () =>
+      launchSidebarSearch({ dish: document.getElementById('recipeDish').dataset.dish || '' }));
+    document.getElementById('recipeDomainLaunch').addEventListener('click', () =>
+      launchSidebarSearch({ domain: document.getElementById('recipeDomain').dataset.domain || '' }));
+    document.getElementById('originalUrl').addEventListener('input', () => setRecipeDomain());
 
     document.getElementById("claimBtn").onclick = async () => {
       const id = document.getElementById("recipe_id").value;

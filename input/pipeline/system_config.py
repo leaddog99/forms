@@ -327,12 +327,14 @@ SYSTEM_DEFAULTS: list[dict] = [
     },
     {
         "key": "video_check_model",
-        "value": "claude-opus-4-8",
+        "value": "gpt-6.1-terra",
         "type": "string",
         "category": "AI models",
         "label": "Video recipe check",
         "description": ("Checks a recipe taken from a video against what the video says "
-                       "(input/pipeline/video_method_check.py). " "Read on every call (llm.model_for), so a change here needs no restart. "),
+                       "(input/pipeline/video_method_check.py). With the v3 rules gpt-6.1-terra "
+                       "matched hand-checked verdicts as well as Opus 4.8 on 12 videos, at a ninth "
+                       "of the cost (test 2026-12-21). " "Read on every call (llm.model_for), so a change here needs no restart. "),
     },
     # --- Limits: hard caps that protect against fat-finger / runaway cost ---
     {
