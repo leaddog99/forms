@@ -51,10 +51,14 @@ def min_age_days() -> int:
         return MIN_AGE_DAYS
 MIN_SAMPLE = 5
 CACHE_DAYS = 30
-# SHORTS (found in the 2026-12-17 backfill: a 17-second Chicken Gyro Short scored
-# 1,812x against Derek Wolf's long-form uploads). The Videos tab lists long-form
-# uploads only, and the Shorts tab states no upload dates, so a Short has no
-# comparable channel figure: it is left unscored, with the reason.
+# SHORTS. From 2026-12-17 a Short (three minutes or less) was left unscored,
+# after a 17-second Chicken Gyro Short scored 1,812x against Derek Wolf's
+# long-form uploads. Lifted 2026-12-22 (the curator: "a whole valid recipe in a
+# minute and a half" is no less a recipe than the same video at three minutes).
+# The data agreed: 40 Shorts with a channel figure sat on the all-videos line
+# (PA 13.9 + 0.46 x DA vs 12.5 + 0.55 x DA), median 0.25x their channel, so the
+# Gyro was one outlier. A Short is now scored, admitted and judged like any
+# video; `short` is kept on the score as a fact, nothing reads it as a rule.
 SHORT_MAX_S = 180
 
 _COUNT_RE = re.compile(r"^\s*([\d.,]+)\s*([KMB]?)\s*(?:views?)?\s*$", re.I)
@@ -289,12 +293,12 @@ def is_short(length_s) -> bool:
 
 def score(views_per_day: Optional[float], typical: Optional[dict], length_s=None) -> dict:
     """The video's score against its channel: value + method + inputs. `value` is
-    None (absent) when either input is missing, the channel's typical is 0, or
-    the video is a Short (no comparable channel figure; `short` says so)."""
+    None (absent) when either input is missing or the channel's typical is 0.
+    A Short is scored like any video (2026-12-22); `short` records that it is one."""
     tv = (typical or {}).get("value")
     value = None
     short = is_short(length_s)
-    if views_per_day is not None and tv and not short:
+    if views_per_day is not None and tv:
         value = round(float(views_per_day) / float(tv), 2)
     return {"value": value, "method": SCORE_METHOD, "length_s": length_s, "short": short,
             "views_per_day": views_per_day, "channel_typical": tv,
@@ -316,7 +320,8 @@ def backfill(conn, *, log=print) -> dict:
         "COALESCE(data #>> '{_master,video,length_s}', data #>> '{_source,capture,length_s}') "
         "FROM master_recipes WHERE user_id = 0 AND master_kind = 'video' "
         "AND (data #> '{_master,video,score}' IS NULL "
-        "     OR (data #>> '{_master,video,score,method}' = %s AND data #> '{_master,video,score,short}' IS NULL)) "
+        "     OR (data #>> '{_master,video,score,method}' = %s AND data #> '{_master,video,score,short}' IS NULL) "
+        "     OR (data #>> '{_master,video,score,short}' = 'true' AND data #> '{_master,video,score,value}' = 'null'::jsonb)) "
         "ORDER BY id"), (SCORE_METHOD,)).fetchall()
     out = {"rows": len(rows), "scored": 0, "unscored": 0, "channels": 0, "unreadable": 0}
     typ = channel_typicals(lambda: _nullctx(conn), [r[1] for r in rows])
@@ -325,11 +330,14 @@ def backfill(conn, *, log=print) -> dict:
     for rid, ch, vpd, length_s in rows:
         ch = (ch or "").strip()
         s = score(vpd, typ.get(ch) if ch else None, int(length_s) if (length_s or "").isdigit() else None)
-        # blank, or written by this method before Shorts were known (no `short` key)
+        # blank, written before Shorts were known (no `short` key), or a Short
+        # left unscored under the 2026-12-17 rule (lifted 2026-12-22)
         conn.execute(_db.sql("SELECT 1 WHERE 0",
             "UPDATE master_recipes SET data = jsonb_set(data, '{_master,video,score}', %s::jsonb) "
             "WHERE id = %s AND (data #> '{_master,video,score}' IS NULL "
-            "OR data #> '{_master,video,score,short}' IS NULL)"), (json.dumps(s), rid))
+            "OR data #> '{_master,video,score,short}' IS NULL "
+            "OR (data #>> '{_master,video,score,short}' = 'true' "
+            "    AND data #> '{_master,video,score,value}' = 'null'::jsonb))"), (json.dumps(s), rid))
         out["scored" if s["value"] is not None else "unscored"] += 1
         if (out["scored"] + out["unscored"]) % 50 == 0:
             conn.commit()

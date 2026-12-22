@@ -124,16 +124,17 @@ def fit(points_by_chapter: dict[str, list[tuple[float, float]]]) -> dict[str, di
 
 
 def compute(views_per_day, channel_typical, chapter: str, fits: dict[str, dict], *,
-            short=False, young=False) -> dict:
+            young=False) -> dict:
     """The video's PA, DA and OU: value + methods + inputs + the fit used.
-    `ou` is None (absent), with `why`, when the video is a Short (no comparable
-    channel figure), was read under video_min_age_days old (`young`), an input is
-    missing, its channel is under min_da(), or there is no fit yet."""
+    `ou` is None (absent), with `why`, when the video was read under
+    video_min_age_days old (`young`), an input is missing, its channel is under
+    min_da(), or there is no fit yet. A Short is judged like any video
+    (2026-12-22, video_score's SHORTS note)."""
     pa, da = scale(views_per_day), scale(channel_typical)
     line = fits.get(chapter or "") or fits.get("")
     ou = expected = None
     from input.pipeline.video_score import min_age_days
-    why = ("a Short" if short else f"read under {min_age_days()} days after upload" if young
+    why = (f"read under {min_age_days()} days after upload" if young
            else "views or channel not measured" if pa is None or da is None
            else f"channel too small to judge (DA under {min_da():g})" if da < min_da()
            else "no fit yet" if not line else None)
@@ -148,6 +149,19 @@ def compute(views_per_day, channel_typical, chapter: str, fits: dict[str, dict],
             "fit": None if not line else {"chapter": chapter if fits.get(chapter or "") else "",
                                           **{k: round(line[k], 4) for k in ("slope", "intercept", "sigma")},
                                           "n": line["n"], "weight": line.get("weight")}}
+
+
+def rate(figures: dict, typical: Optional[dict], chapter: str, fits: dict[str, dict], *,
+         read_at: str) -> dict:
+    """`figures` (LadderResult.figures) plus the video's score against its own
+    channel (video_score.score) and its PA / DA / OU against the chapter's line
+    (compute). The one step a dish refresh and an imported video both take.
+    `typical` is the channel's figure (video_score.channel_typicals) or None."""
+    from input.pipeline.video_score import score
+    sc = score(figures.get("views_per_day"), typical, figures.get("length_s"))
+    return dict(figures, score=sc,
+                ou=compute(sc["views_per_day"], sc["channel_typical"], chapter, fits,
+                           young=too_new(figures.get("published") or "", read_at)))
 
 
 # ------------------------------------------------------------------ database
@@ -197,12 +211,11 @@ def _population(conn) -> dict[str, list[tuple[float, float]]]:
          WHERE a.gate LIKE 'video:%' AND a.notes LIKE '{%'
            AND (a.notes::jsonb #>> '{views_per_day}') IS NOT NULL AND b.typical_vpd > 0
          ORDER BY a.url_normalized, a.id DESC""").fetchall()
-    from input.pipeline.video_score import is_short
     floor = min_da()
     out: dict[str, list] = {}
     from input.pipeline.video_score import min_age_days
     for ch, vpd, typ, length_s, read_at, published, age in rows:
-        if (is_short(length_s) or too_new(published, read_at) or scale(typ) < floor
+        if (too_new(published, read_at) or scale(typ) < floor
                 or (age is not None and age < min_age_days())):
             continue
         out.setdefault(ch or "", []).append((scale(typ), scale(vpd)))
@@ -241,14 +254,14 @@ def backfill(conn, *, log=print) -> dict:
     done = 0
     for rid, ch, sc, published, read_at in rows:
         sc = (json.loads(sc) if isinstance(sc, str) else sc) or {}
-        o = compute(sc.get("views_per_day"), sc.get("channel_typical"), ch, fits, short=bool(sc.get("short")),
+        o = compute(sc.get("views_per_day"), sc.get("channel_typical"), ch, fits,
                     young=too_new(published or "", read_at or ""))
         conn.execute("UPDATE master_recipes SET data = jsonb_set(data, '{_master,video,ou}', ?::jsonb) "
                      "WHERE id = ?", (json.dumps(o), rid))
         done += o["ou"] is not None
     conn.commit()
     log(f"[VIDEO-OU] {len(rows)} saved videos: {done} with an OU, {len(rows) - done} without "
-        "(a Short, read too new, a channel too small, or not measured)")
+        "(read too new, a channel too small, or not measured)")
     return {"rows": len(rows), "with_ou": done}
 
 

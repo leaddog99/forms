@@ -722,7 +722,7 @@ def totp_confirm(conn: sqlite3.Connection, user_id: int, code: str) -> Optional[
     pending = totp.unseal(secret, row[0]) if row else None
     if not pending:
         return None
-    step = totp.verify(pending, code)
+    step = totp.verified_step(pending, code)
     if step is None:
         return None
     codes, hashes = totp.new_recovery_codes(secret)
@@ -752,7 +752,7 @@ def totp_check(conn: sqlite3.Connection, user_id: int, code: str) -> Optional[st
         print(f"[AUTH] two-factor secret for user {user_id} cannot be opened "
               f"(token secret changed?) — reset it with reset_two_factor.py")
         return None
-    step = totp.verify(s, code, last_step=row[1])
+    step = totp.verified_step(s, code, last_step=row[1])
     if step is not None:
         # Conditional: a parallel request with the same code loses the race.
         cur = conn.execute("UPDATE users SET totp_last_step = ? WHERE user_id = ? "

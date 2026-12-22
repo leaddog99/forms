@@ -13,7 +13,7 @@ asks, from the live import's "Listen to the video" button, never in a batch:
        Whisper, no audio leaves BAILEY, no charge) and deleted. We keep the
        words, never the video;
     3. words the listener was unsure of are marked "(?)" and clipped
-       (voicekit.stt.mark_unsure, voicekit.audio.clips), so a misheard bean
+       (voicekit.stt.mark_unsure, voicekit.audio.word_clips), so a misheard bean
        ("tamarind beans": three models heard three different words) reaches
        the form as a question, not a fact; words the dish's recipes use are
        then confirmed (intake/spoken_vocab.py).
@@ -67,7 +67,7 @@ class Heard:
 # video is still on disk - the only time we have its audio - from a second
 # before the word to a second after, so the person hears it in its phrase. One
 # clip per distinct word (its first saying), ~12 KB each, only for marked words:
-# never the whole audio. Cut by voicekit.audio.clips; kept in the image store
+# never the whole audio. Cut by voicekit.audio.word_clips; kept in the image store
 # under audio/.
 def _store_clips(path: str, code: str, marked, log: Callable[[str], None]) -> dict[str, str]:
     """-> {word: image-store URL of its clip}."""
@@ -77,7 +77,7 @@ def _store_clips(path: str, code: str, marked, log: Callable[[str], None]) -> di
         from voicekit import audio
         from input.pipeline.image_store import get_image_store
         store = get_image_store()
-        for key, mp3 in audio.clips(path, marked).items():
+        for key, mp3 in audio.word_clips(path, marked).items():
             safe = re.sub(r"[^a-z0-9]+", "-", key).strip("-") or "word"
             out[key] = store.put(f"audio/listen/{code}/{safe}-{uuid.uuid4().hex[:8]}.mp3", mp3,
                                  content_type="audio/mpeg")
@@ -142,9 +142,11 @@ def _store(key: str, doc: dict, model: str) -> None:
 def correct(url: str, word: str, replacement: str, *, by: Optional[int] = None) -> bool:
     """Replace "word (?)" with `replacement` in the post's stored transcript
     and drop that word's clip. -> True when the store changed."""
-    key = ids.video_key(url)
     word, replacement = (word or "").strip(), (replacement or "").strip()
-    if not key or not word or not replacement or len(replacement) > 80:
+    if not word or not replacement or len(replacement) > 80:
+        return False
+    key = ids.video_key(media.resolve_link(url))
+    if not key:
         return False
     doc = _stored(key)
     if not doc:
@@ -199,6 +201,9 @@ def listen(url: str, *, caption: str = "", log: Callable[[str], None] = print) -
     helps name the dish whose recipes confirm unsure words
     (intake/spoken_vocab.py)."""
     t0 = time.time()
+    # A short link (vm.tiktok.com, fb.watch) becomes the full link first, so a
+    # video imported both ways is heard and stored once.
+    url = media.resolve_link(url, log=log)
     key = ids.video_key(url)
     doc = _stored(key) if key else None
     stored = doc is not None

@@ -267,11 +267,11 @@ def _hero_max_px():
 
 
 def _probe(raw: bytes):
-    """imagekit.inspect with THIS app's limits (the 10 MB download guard kept;
+    """imagekit.validate with THIS app's limits (the 10 MB download guard kept;
     the pixel cap and format allow-list are new, deliberately). Raises
     imagekit.ImageRejected (a ValueError) with a message written for a person."""
-    from imagekit import inspect as ik_inspect
-    return ik_inspect(raw, max_bytes=MAX_DOWNLOAD_BYTES)
+    from imagekit import validate
+    return validate(raw, max_bytes=MAX_DOWNLOAD_BYTES)
 
 
 def process_thumbnail(raw: bytes, *, quality=None, landscape=None, portrait=None) -> Optional[bytes]:

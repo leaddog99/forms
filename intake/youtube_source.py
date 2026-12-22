@@ -524,7 +524,26 @@ class LadderResult:
                 "caption_language": self.caption_language or None,
                 "links": self.links or None, "reject": self.reject,
                 "written_steps": self.written_steps,
-                "fallback_rung": self.fallback_rung, **(self.heard or {})}
+                "fallback_rung": self.fallback_rung,
+                "video": self.figures() if self.readable else None, **(self.heard or {})}
+
+    def figures(self) -> dict:
+        """The video's figures as its watch page gave them: its class, channel,
+        views a day (with the method and both inputs) and the reactions the video
+        score reads (docs/universal-score.md). The block the form's video chips
+        show, on a row a dish refresh kept (`_master.video`) and on an imported
+        video (`_source.capture.video`); video_ou.rate adds the score and OU.
+        Absent stays absent: a figure the page did not state is left out."""
+        vpd = views_per_day(self.views, self.published)
+        out = {"class": self.watch_class, "channel": self.channel or None,
+               "channel_id": self.channel_id or None, "views": self.views,
+               "published": self.published or None, "views_per_day": vpd,
+               "method": VIEWS_PER_DAY_METHOD if vpd is not None else None,
+               "length_s": self.length_s or None, "age_days": age_days(self.published),
+               "likes": self.likes, "comments": self.comments,
+               "comments_per_day": views_per_day(self.comments, self.published),
+               "subscribers": self.subscribers}
+        return {k: v for k, v in out.items() if v is not None}
 
 
 VIEWS_PER_DAY_METHOD = "views_per_day_v1"

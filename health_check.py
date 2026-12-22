@@ -22,7 +22,7 @@ expects; anything else is a failure, by name.
                 lines that mean a broken database path
   6. features   search returns a known recipe; dish, recipe and product similarity
                 return the item itself first at distance ~0
-  7. mail       the mail server takes our sign-in for each stream (mailkit.probe, sends
+  7. mail       the mail server takes our sign-in for each stream (mailkit.check_login, sends
                 nothing); no email in 24h failed for a reason that would fail them all
                 (logs/mail/, every send recorded through mailkit's journal)
   8. jobs       no job failed in the last 24 hours on a database error
@@ -471,12 +471,12 @@ def check_mail(r) -> None:
         if stream == mailer.BULK and not (settings.user and settings.password):
             r.note("bulk mail has no credentials yet; nothing to test")
             continue
-        p = mailkit.probe(settings)
+        p = mailkit.check_login(settings)
         if p["ok"]:
             r.ok(f"the mail server accepts our {stream} sign-in ({p['elapsed_ms']} ms; nothing sent)")
         else:
             _problem(r, f"the mail server refused the {stream} stream: {p['kind']}: {p['error']}",
-                     expected=f"mailkit.probe signs in for the {stream} stream",
+                     expected=f"mailkit.check_login signs in for the {stream} stream",
                      evidence=[f"kind {p['kind']}: {p['error']}", f"host {settings.host}:{settings.port}"],
                      look_at=[".env SMTP_HOST / SMTP_PORT / SMTP_TX_* / SMTP_BULK_*",
                               "system_config mail_from_* (Mail settings)", "the mail provider's dashboard"])

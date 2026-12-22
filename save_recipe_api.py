@@ -3598,9 +3598,9 @@ def _attempt_record(request: Request, kind: str, account: str | None,
     ip = _client_ip(request)
     th = _signin_throttle()
     if ok:
-        th.succeeded(account)
+        th.record_success(account)
     else:
-        th.failed(ip, account)
+        th.record_failure(ip, account)
     try:
         with _db() as conn:
             auth_lib.log_auth_attempt(conn, kind=kind, account=account, user_id=user_id,
@@ -3961,7 +3961,7 @@ def _passkey_proves(conn, request: Request, uid: int, credential, purpose: str):
         return None
     rp_id, origin = _rp(request)
     challenge = _pk_challenges().take((purpose, uid))
-    row = _pk.get(conn, uid, rp_id, _pk.credential_id_of(credential)) if challenge else None
+    row = _pk.stored_key(conn, uid, rp_id, _pk.credential_id_of(credential)) if challenge else None
     if not row:
         return None
     try:
@@ -4046,7 +4046,7 @@ def passkeys_list(request: Request):
         auth_lib.ensure_passkey_tables(conn)
         keys = _pk.list_for(conn, uid)
         devs = _tr.list_for(conn, uid)
-        me = _tr.read(auth_lib._token_secret(), request.cookies.get(auth_lib.TRUST_COOKIE))
+        me = _tr.cookie_ids(auth_lib._token_secret(), request.cookies.get(auth_lib.TRUST_COOKIE))
     for k in keys:
         k["this_site"] = k["rp_id"] == rp_id
         k.pop("credential_id", None)
@@ -11245,15 +11245,14 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     # one that goes further gets its answers listed and a verdict line.
     # Only the wording of the log changed: the reasons stored on the dish's
     # reject list (out["dropped"], out["notes"]) are what they were.
-    _Q = {0: "Is it a full video, not a Short?",
-          1: "Is a recipe written under the video?",
+    _Q = {1: "Is a recipe written under the video?",
           2: "Is it watched enough?",
           3: "Does the title say it is this dish?",
           4: "Is it new to the library?",
           5: "Could the recipe be read?",
           6: "Does the recipe itself fit the dish?",
           7: "Does the spoken method check out?"}
-    _tally = {"a Short": 0, "nothing written under it": 0, "too few views": 0, "title is another dish": 0,
+    _tally = {"nothing written under it": 0, "too few views": 0, "title is another dish": 0,
               "already in the library": 0,
               "recipe could not be read": 0, "not this dish": 0, "spoken method failed its check": 0}
 
@@ -11378,12 +11377,6 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     # note goes on the dish's reject list for the ones that are watched enough.
     for nc in (lane.get("not_considered") or []):
         _nv = nc.get("views_per_day")
-        if nc.get("short"):
-            # Question 0 NO: a Short (curator 2026-12-17: "no shorts"); the lane
-            # reader kept it out (setting `video_allow_shorts`).
-            _early(0, f"it is a Short ({nc.get('length_s')} seconds); Shorts are not used", "a Short",
-                   nc.get("title"), nc.get("channel"), _nv, nc.get("url"))
-            continue
         _spoken_only = nc.get("class") == "transcript"
         _early(1, "the recipe is only spoken" if _spoken_only else "nothing is written and there are no captions",
                "nothing written under it", nc.get("title"), nc.get("channel"), _nv, nc.get("url"))
@@ -11462,12 +11455,8 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         for a in admitted:
             _av = a.get("_video") or {}
             _ch = (_av.get("channel_id") or "").strip()
-            _av["score"] = _vsc.score(_av.get("views_per_day"), _typ_by_ch.get(_ch) if _ch else None,
-                                      _av.get("length_s"))
-            _av["ou"] = _vou.compute(_av["score"]["views_per_day"], _av["score"]["channel_typical"],
-                                     _ou_chapter, _ou_fits, short=_av["score"]["short"],
-                                     young=_vou.too_new(_av.get("published") or "", now_iso))
-            a["_video"] = _av
+            a["_video"] = _vou.rate(_av, _typ_by_ch.get(_ch) if _ch else None,
+                                    _ou_chapter, _ou_fits, read_at=now_iso)
         if _rank_by_channel:
             # BY OU (curator 2026-12-21): views a day against what a channel this
             # size gets in this dish's chapter (video_ou_v1), the same PA/DA/OU
@@ -11493,7 +11482,6 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                    f"no OU ({_ou.get('why') or 'not worked out'}); {_sv['value']:.1f} x its channel's typical "
                    f"{_sv['channel_typical']:,.0f} a day"
                    if _sv["value"] is not None else
-                   f"a Short ({_sv.get('length_s')}s): no comparable channel figure" if _sv.get("short") else
                    "its channel could not be measured" if not _sv.get("channel_typical") else "no score")
             print(f"      {_i}. {_st}  {_who(a.get('title'), _av.get('channel'), _av.get('views_per_day'), a['url'])}")
     except Exception as _se:
@@ -18616,7 +18604,7 @@ async def extract_from_markdown_endpoint(
                                                    "selected", "chars", "comments", "links",
                                                    "verified", "rung", "channel", "channel_id", "handle",
                                                    "length_s", "transcript_words", "caption_language",
-                                                   "fallback_rung",
+                                                   "fallback_rung", "video",
                                                    # A listened-to video (intake/social_listen.py):
                                                    # the transcript lives ON the recipe ("(?)"
                                                    # marks the words to check), and `spoken`
@@ -18827,6 +18815,7 @@ async def extract_from_markdown_endpoint(
             if capture_meta.get("kind") == "youtube":
                 _attach_youtube_video(recipe, effective_url, title=effective_title or "",
                                       channel=capture_meta.get("channel") or "")
+                _rate_captured_video(recipe)
             else:
                 _attach_social_video(recipe, effective_url, capture_meta,
                                      title=effective_title or "")
@@ -19377,6 +19366,7 @@ def extract_recipe_from_url(
     # it is never cached with the page.
     if not pre_scored:
         _attach_dish_match(recipe, timings)
+        _rate_captured_video(recipe)
 
     # Batch pre_scored override — authoritative upstream numbers win, applied
     # AFTER the cache write so they don't pollute the shared cache row.
@@ -19772,6 +19762,36 @@ async def stage_markdown_endpoint(request: Request):
     return {"token": token}
 
 
+def _rate_captured_video(recipe: dict) -> None:
+    """An imported YouTube video gets the figures a video a dish refresh keeps
+    has: views a day, its score against its own channel, its PA / DA / OU against
+    its dish's chapter line (video_ou.rate), on `_source.capture.video` where the
+    form's video chips read it. The channel figure is cached 30 days, so this is
+    usually no read at all. Never raises: an unrated video shows its views."""
+    cap = (recipe.get("_source") or {}).get("capture") or {}
+    fig = cap.get("video")
+    if cap.get("kind") != "youtube" or not isinstance(fig, dict) or "ou" in fig:
+        return
+    try:
+        from input.pipeline import video_ou as _vou, video_score as _vsc
+        m = recipe.get("_match") or {}
+        dish = m.get("dish") if m.get("confident") else ""
+        ch = (fig.get("channel_id") or "").strip()
+        typical = _vsc.channel_typicals(_db, [ch]).get(ch) if ch else None
+        with _db() as conn:
+            fits = _vou.load_fits(conn)
+            chapter = _vou.dish_chapter(conn, dish) if dish else ""
+        fig = dict(fig, method_from=("heard" if cap.get("rung") == "listened"
+                                     else "captions" if "transcript" in (cap.get("rung") or "") else None))
+        cap["video"] = _vou.rate(fig, typical, chapter, fits,
+                                 read_at=datetime.now(timezone.utc).isoformat())
+        print(f"[VIDEO] rated {fig.get('channel')!r}: {fig.get('views_per_day')} a day, "
+              f"score {cap['video']['score']['value']}, OU {cap['video']['ou']['ou']}"
+              + (f" ({cap['video']['ou']['why']})" if cap['video']['ou']['why'] else ""))
+    except Exception as e:
+        print(f"[VIDEO] rating skipped: {type(e).__name__}: {e}")
+
+
 def _attach_youtube_video(recipe: dict, source_url: str, *, title: str = "", channel: str = "") -> None:
     """A recipe whose SOURCE is a YouTube video carries that video in the
     form's video field (VideoObject.embedUrl, see video_lookup) — the source IS
@@ -19780,7 +19800,10 @@ def _attach_youtube_video(recipe: dict, source_url: str, *, title: str = "", cha
     from videokit.ids import youtube_id
     yid = youtube_id(source_url or "")
     cur = recipe.get("video")
-    if not yid or (isinstance(cur, dict) and (cur.get("embedUrl") or cur.get("contentUrl"))):
+    cur_urls = [cur.get(k) or "" for k in ("embedUrl", "contentUrl")] if isinstance(cur, dict) else []
+    # A video already there stays, unless it is this same video by another
+    # address (the /shorts/ page the extractor copied cannot play in a page).
+    if not yid or any(u and youtube_id(u) != yid for u in cur_urls):
         return
     recipe["video"] = {"@type": "VideoObject", "name": title or recipe.get("name") or "",
                        "contentUrl": f"https://www.youtube.com/watch?v={yid}",

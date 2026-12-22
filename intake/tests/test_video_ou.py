@@ -15,10 +15,9 @@ def test_ou_is_pa_minus_the_chapter_line():
     assert 0 < fits["Cakes"]["weight"] < fits["Meat"]["weight"] < 1      # small chapters lean on the pool
 
 
-def test_missing_input_or_short_has_no_ou():
+def test_missing_input_has_no_ou():
     fits = vou.fit({"Meat": [(20.0, 30.0), (40.0, 40.0), (60.0, 50.0)]})
     assert vou.compute(None, 1000, "Meat", fits)["ou"] is None
-    assert vou.compute(500, 1000, "Meat", fits, short=True)["ou"] is None
     assert vou.compute(500, 1000, "Unknown chapter", fits)["fit"]["chapter"] == ""   # falls back to the pool
 
 
@@ -34,3 +33,13 @@ def test_too_new_counts_from_the_read():
     assert vou.too_new("2026-12-19", "2026-12-21T10:00:00+00:00")
     assert not vou.too_new("2026-11-01", "2026-12-21T10:00:00+00:00")
     assert not vou.too_new("", "2026-12-21T10:00:00+00:00")       # unknown date: judged
+
+
+def test_a_short_is_judged_like_any_video():
+    # The curator, 2026-12-22: a whole recipe in a minute and a half is still a recipe.
+    from input.pipeline.video_score import score
+    fits = vou.fit({"Meat": [(20.0, 30.0), (40.0, 40.0), (60.0, 50.0)]})
+    sc = score(80_520, {"value": 375.0, "n": 20}, 147)
+    assert sc["short"] is True and sc["value"] == round(80_520 / 375, 2)
+    o = vou.compute(sc["views_per_day"], sc["channel_typical"], "Meat", fits)
+    assert o["ou"] is not None and o["why"] is None

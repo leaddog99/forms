@@ -2833,10 +2833,29 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             <span class="score-value empty" id="score_video_score">—</span>
             <span class="exc-chip-basis" id="score_video_score_basis"></span>
           </div>
+          <!-- PA / DA / OU of a video (input/pipeline/video_ou.py): its own and its
+               channel's views a day on the 0-100 scale, and how far PA lands from
+               what its chapter's line predicts for a channel that size. Shown as
+               chips of their own, like a web page's (curator 2026-12-22). -->
+          <div class="score-chip hidden" id="score_video_pa_chip">
+            <span class="score-label">Video PA</span>
+            <span class="score-value empty" id="score_video_pa">—</span>
+            <span class="exc-chip-basis" id="score_video_pa_basis"></span>
+          </div>
+          <div class="score-chip hidden" id="score_video_da_chip">
+            <span class="score-label">Channel DA</span>
+            <span class="score-value empty" id="score_video_da">—</span>
+            <span class="exc-chip-basis" id="score_video_da_basis"></span>
+          </div>
           <div class="score-chip hidden" id="score_video_ou_chip">
             <span class="score-label">Video OU</span>
             <span class="score-value empty" id="score_video_ou">—</span>
             <span class="exc-chip-basis" id="score_video_ou_basis"></span>
+          </div>
+          <div class="score-chip hidden" id="score_video_age_chip">
+            <span class="score-label">Age</span>
+            <span class="score-value empty" id="score_video_age">—</span>
+            <span class="exc-chip-basis" id="score_video_age_basis"></span>
           </div>
           <div class="score-chip hidden" id="score_video_how_chip">
             <span class="score-label">Video recipe</span>
@@ -3914,13 +3933,22 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       } catch (e) { /* non-fatal — chips just stay hidden */ }
     }
 
-    // The video lane's figures for a row a dish refresh saved from a video.
+    // The video's figures: on a row a dish refresh kept (_master.video) or on a
+    // video imported by hand (_source.capture.video, 2026-12-22). A video is not a
+    // web page, so the page-authority and traffic chips step aside for it.
     // Absent stays absent: a video kept before the score existed (2026-12-17)
     // says so rather than showing a zero. -> true when the chips are shown.
+    const WEB_CHIP_VALUES = ['score_pa', 'score_da', 'score_ou', 'score_traffic', 'score_traffic_pct'];
     function fillVideoChips(recipe) {
-      const v = recipe && recipe._master && recipe._master.video;
-      const ids = ['score_video_vpd_chip', 'score_video_score_chip', 'score_video_ou_chip', 'score_video_how_chip'];
+      const v = (recipe && recipe._master && recipe._master.video)
+        || (recipe && recipe._source && recipe._source.capture && recipe._source.capture.video);
+      const ids = ['score_video_vpd_chip', 'score_video_score_chip', 'score_video_pa_chip', 'score_video_da_chip',
+                   'score_video_ou_chip', 'score_video_age_chip', 'score_video_how_chip'];
       ids.forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', !v); });
+      WEB_CHIP_VALUES.forEach(id => {
+        const chip = document.getElementById(id)?.closest('.score-chip');
+        if (chip) chip.classList.toggle('hidden', !!v);
+      });
       if (!v) return false;
       const put = (id, text, empty) => {
         const el = document.getElementById(id); if (!el) return;
@@ -3939,19 +3967,33 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           (sc.channel_typical_n ? ` · ${sc.channel_typical_n} uploads` : ''), false);
       } else {
         put('score_video_score', '—', true);
-        put('score_video_score_basis', sc.short ? `a Short (${sc.length_s}s): no comparable channel figure`
-          : v.score ? "its channel could not be measured" : 'kept before videos were scored', false);
+        put('score_video_score_basis', v.score ? "its channel could not be measured" : 'kept before videos were scored', false);
       }
       // PA / DA / OU against the dish's chapter line (input/pipeline/video_ou.py)
       const ou = v.ou || {};
-      if (typeof ou.ou === 'number') {
+      const isNum = x => typeof x === 'number';
+      put('score_video_pa', isNum(ou.pa) ? ou.pa.toFixed(0) : '—', !isNum(ou.pa));
+      put('score_video_pa_basis', isNum(ou.pa) ? `${n0(ou.views_per_day)} views a day`
+        : (v.ou ? (ou.why || 'not measured') : 'kept before videos were scored'), false);
+      put('score_video_da', isNum(ou.da) ? ou.da.toFixed(0) : '—', !isNum(ou.da));
+      put('score_video_da_basis', isNum(ou.da) ? `channel's typical ${n0(ou.channel_typical)} a day` : '', false);
+      if (isNum(ou.ou)) {
         put('score_video_ou', (ou.ou > 0 ? '+' : '') + ou.ou.toFixed(1), false);
-        put('score_video_ou_basis', `PA ${ou.pa.toFixed(0)} · DA ${ou.da.toFixed(0)} · `
+        put('score_video_ou_basis', `expected PA ${Number(ou.expected_pa).toFixed(0)} on the `
           + (ou.fit && ou.fit.chapter ? `${ou.fit.chapter} line` : 'all-chapters line'), false);
       } else {
         put('score_video_ou', '—', true);
-        put('score_video_ou_basis', ou.why || (sc.short ? 'a Short' : 'not measured'), false);
+        put('score_video_ou_basis', ou.why || 'not measured', false);
       }
+      // Age: days since upload, counted today from the video's own date (its
+      // watch page's), so it never goes stale on a row kept months ago.
+      const up = v.published ? new Date(v.published) : null;
+      const days = up && !isNaN(up) ? Math.max(0, Math.floor((Date.now() - up.getTime()) / 86400000)) : null;
+      const ageTxt = d => d >= 730 ? `${Math.floor(d / 365)} years` : d >= 60 ? `${Math.floor(d / 30.4)} months` : `${d} days`;
+      put('score_video_age', days === null ? '—' : ageTxt(days), days === null);
+      put('score_video_age_basis', days === null ? 'upload date not stated'
+        : `uploaded ${up.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })}`
+          + (isNum(v.views) ? ` · ${n0(v.views)} views` : ''), false);
       const how = { description: 'written under the video', ingredients: 'ingredients written, method spoken',
                     transcript: 'spoken only' }[v.class] || (v.class || '—');
       put('score_video_how', how, !v.class);
@@ -3959,7 +4001,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const fixed = (mc && mc.corrected || []).length;
       put('score_video_how_basis', mc ? `method check: ${mc.verdict === 'pass' ? 'passed' : mc.verdict}`
         + (fixed ? ` · ${fixed === 1 ? '1 detail' : fixed + ' details'} set to the video's` : '')
-        : (v.method_from === 'captions' ? 'read from the captions' : 'nothing spoken to check'), false);
+        : ({ captions: 'read from the captions', heard: "heard from the video's sound" }[v.method_from]
+           || 'nothing spoken to check'), false);
       return true;
     }
 
@@ -4055,7 +4098,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         const box = document.getElementById('scoringNoteBox');
         const txt = document.getElementById('scoringNoteText');
         if (!box || !txt) return;
-        const unscored = (sc.pageAuthority === null || sc.pageAuthority === undefined);
+        // A video has no page authority to explain (its own figures are shown).
+        const unscored = !hasVideo && (sc.pageAuthority === null || sc.pageAuthority === undefined);
         const note = (sc.scoringNote || '').trim();
         if (note && unscored) {
           txt.textContent = note;

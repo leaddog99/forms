@@ -58,7 +58,7 @@ os.chdir(ROOT)
 from dotenv import load_dotenv  # noqa: E402
 load_dotenv(ROOT / ".env")
 
-from imagekit import derive, inspect as probe  # noqa: E402
+from imagekit import derive, validate as probe  # noqa: E402
 from input.pipeline.db import connect as db_connect  # noqa: E402
 from input.pipeline.image_store import get_image_store  # noqa: E402
 

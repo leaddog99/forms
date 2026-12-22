@@ -313,10 +313,11 @@ def _video_search(dish: str, entries: list[dict], query_rows: list[dict], should
     Every refresh searches YouTube with the dish's lines (intake/youtube_search:
     its web lines without search operators, one per language, so the
     native-language line finds the home cooks an English search never shows).
-    The results page states each video's views, age and length, so three
-    things are set aside before any watch page is read, for free: Shorts (or no
-    length stated), uploads under `video_min_age_days`, and videos under the
-    views floor (`video_min_views_per_day`). Each of those goes to the
+    The results page states each video's views, age and length, so two
+    things are set aside before any watch page is read, for free: uploads under
+    `video_min_age_days` and videos under the views floor
+    (`video_min_views_per_day`). A Short is a video like any other (the curator,
+    2026-12-22, lifting the 2026-12-17 "no shorts" rule). Each of those goes to the
     acquisition ledger with its figures and why (gate 'video:search-skipped'):
     the video OU fit learns from them too. The rest join `entries` to be read.
 
@@ -352,8 +353,7 @@ def _video_search(dish: str, entries: list[dict], query_rows: list[dict], should
             if r.video_id in seen:
                 continue
             seen.add(r.video_id)
-            why = ("a Short" if r.length_s is None or r.length_s <= 180
-                   else f"under {min_age} days old" if r.age_days is not None and r.age_days < min_age
+            why = (f"under {min_age} days old" if r.age_days is not None and r.age_days < min_age
                    else "under the views floor" if r.views_per_day is None or r.views_per_day < floor
                    else None)
             url = watch_url(r.video_id)
@@ -396,12 +396,10 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
         # whole recipe is read from the captions at the seat and must pass the
         # method check there. Off = the 2026-11-24 rule (not considered).
         spoken_only = bool(_gs("video_admit_spoken_only", True))
-        # NO SHORTS (curator 2026-12-17): a video of three minutes or less takes
-        # no seat, whatever is written under it. Decided HERE, with the other
-        # admission rules, so a Short is never admitted, read or scored.
-        allow_shorts = bool(_gs("video_allow_shorts", False))
+        # Shorts are admitted like any video (the curator, 2026-12-22: the
+        # 2026-12-17 "no shorts" rule and its setting video_allow_shorts are gone).
     except Exception:
-        cap, spoken_only, allow_shorts = 40, True, False
+        cap, spoken_only = 40, True
     admit = _VIDEO_ADMITTED | ({"transcript"} if spoken_only else frozenset())
     videos = [e for e in entries if (e.get("domain") or "").lower() in _VIDEO_HOSTS]
     out = {"results": len(videos), "read": 0, "classes": {}, "links": [], "admitted": [],
@@ -411,7 +409,6 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
     import json as _json
     from intake import youtube_source as _ys
     from input.pipeline import acquisition as _acq
-    from input.pipeline.video_score import is_short as _is_short
     videos.sort(key=lambda e: (e.get("google_rank") is None, e.get("google_rank") or 0, e.get("_yt_rank") or 0))
     quiet = lambda *_a, **_k: None                                   # noqa: E731
     for e in videos[:cap]:
@@ -427,25 +424,13 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
         except ValueError:
             continue                                   # a channel or playlist page, not a video
         cls = res.watch_class
-        vpd = _ys.views_per_day(res.views, res.published)
-        # the video score's inputs (docs/universal-score.md): reactions, their
-        # daily rate, the age they are divided by, the channel's size
-        signals = {"age_days": _ys.age_days(res.published), "likes": res.likes, "comments": res.comments,
-                   "comments_per_day": _ys.views_per_day(res.comments, res.published),
-                   "subscribers": res.subscribers}
-        e["_video"] = {"class": cls, "channel": res.channel, "channel_id": res.channel_id,
-                       "views": res.views, "published": res.published, "views_per_day": vpd,
-                       "length_s": res.length_s or None,
-                       **{k: v for k, v in signals.items() if v is not None}}
+        e["_video"] = res.figures()
+        vpd = e["_video"].get("views_per_day")
         notes = {"rank": e.get("google_rank"), "lines": e.get("_lines") or [],
-                 "channel": res.channel or None, "channel_id": res.channel_id or None,
-                 "views": res.views, "published": res.published or None,
-                 "views_per_day": vpd,
-                 "views_per_day_method": _ys.VIEWS_PER_DAY_METHOD if vpd is not None else None,
-                 "length_s": res.length_s or None, **signals,
+                 **{k: v for k, v in e["_video"].items() if k not in ("class", "method")},
+                 "views_per_day_method": e["_video"].get("method"),
                  "link": res.links[0] if (cls == "link" and res.links) else None}
-        short = not allow_shorts and _is_short(res.length_s)
-        admitted = cls in admit and not short
+        admitted = cls in admit
         _acq.record_video(url, cls, admitted=admitted, ms=t.ms,
                           notes=_json.dumps({k: v for k, v in notes.items() if v not in (None, [], "")},
                                             ensure_ascii=False))
@@ -476,8 +461,8 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                 "title": res.title or e.get("title") or "",
                 "google_rank": e.get("google_rank"),
                 "_lines": e.get("_lines") or [], "_queries": e.get("_queries") or [],
-                "_video": dict(e["_video"], method=_ys.VIEWS_PER_DAY_METHOD if vpd is not None else None)})
-        if not admitted and (short or cls in ("transcript", "none")):
+                "_video": e["_video"]})
+        if not admitted and cls in ("transcript", "none"):
             # NOT CONSIDERED (curator decision 2026-11-24: no transcript-only
             # class). Nothing is written under the video, so there is no
             # ingredient list to anchor a recipe on. Carried back so the dish's
@@ -486,8 +471,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                 "url": _ys.watch_url(res.video_id) if getattr(res, "video_id", "") else url,
                 "title": res.title or e.get("title") or "", "class": cls,
                 "channel": res.channel or None, "views_per_day": vpd,
-                "google_rank": e.get("google_rank"),
-                **({"short": True, "length_s": res.length_s} if short else {})})
+                "google_rank": e.get("google_rank")})
         vtxt = (f"{vpd:,.0f} views/day" if vpd >= 10 else f"{vpd:.1f} views/day") if vpd is not None else "views not stated"
         # Plain words for what is written under the video (the stored class
         # name is unchanged; this is the log only).

@@ -429,3 +429,19 @@ def test_views_per_day_absent_is_none_not_zero():
     assert ys.views_per_day(1000, "2026-11-11", now) == 100.0
     assert ys.views_per_day(1000, "2026-11-11T08:00:00-07:00", now) == 111.11
     assert ys.views_per_day(500, "2026-11-21", now) == 500.0       # published today: one day
+
+
+def test_figures_carry_what_the_page_stated_and_leave_the_rest_out():
+    from dataclasses import replace
+    from intake.youtube_source import LadderResult
+    base = LadderResult(video_id="D0M8FsvnHos", url="", title="", channel="Steve", channel_id="UC1",
+                        handle="", thumbnail="", rung="transcript", markdown="x", links=[], reject=None,
+                        description_chars=0, comments_used=0, transcript_words=464,
+                        caption_language="en", length_s=0)
+    r = replace(base, length_s=147, views=4_990_000, published="2025-06-01", likes=120_000)
+    f = r.figures()
+    assert f["channel_id"] == "UC1" and f["views"] == 4_990_000 and f["likes"] == 120_000
+    assert f["views_per_day"] > 0 and f["method"] == "views_per_day_v1"
+    assert "comments" not in f and "subscribers" not in f          # absent, not zero
+    assert r.capture_extra()["video"] == f
+    assert replace(base, readable=False).capture_extra()["video"] is None

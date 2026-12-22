@@ -209,7 +209,7 @@ it is **still a public beta** (started 2026-04-16).
 
 Because it offers SMTP, **switching is a settings change, not code**: mailkit
 talks SMTP, and BCC's mailer only reads host, port and credentials from `.env`.
-The daily mail check (`mailkit.probe` for each stream) would confirm the switch
+The daily mail check (`mailkit.check_login` for each stream) would confirm the switch
 the next morning.
 
 **Recommendation:** keep sign-in and verification mail on SMTP2GO until Cloudflare

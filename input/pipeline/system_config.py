@@ -610,18 +610,6 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "one). 0 = always listen.",
     },
     {
-        "key": "video_allow_shorts",
-        "value": False,
-        "type": "bool",
-        "category": "Limits",
-        "label": "Shorts in the video lane",
-        "description": "Off (curator 2026-12-17: \"no shorts\"): a video of three minutes or less "
-                       "takes no video seat, whatever is written under it - a clip that short "
-                       "teaches too little to be a library recipe. On: Shorts are judged like any "
-                       "other video (they cannot be scored against their channel, so they rank "
-                       "after the scored ones).",
-    },
-    {
         "key": "video_rank_by_channel",
         "value": True,
         "type": "bool",
@@ -743,7 +731,7 @@ SYSTEM_DEFAULTS: list[dict] = [
         "label": "Search YouTube for each dish",
         "description": "Each dish refresh searches YouTube itself with the dish's lines (its web "
                        "lines without search operators, one per language), about 20 videos a "
-                       "line. Shorts, uploads younger than the minimum age and videos under the "
+                       "line. Uploads younger than the minimum age and videos under the "
                        "views floor are set aside from the results page without being read. "
                        "Replaced 2026-12-21 the Google search limited to YouTube (English only, "
                        "run only when the web results held few videos). Off = the lane sees only "

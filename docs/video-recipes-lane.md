@@ -226,7 +226,7 @@ side and belongs here because the social class only ever arrives through it:
   Same day the shared parts became kits: downloading, the watch page,
   captions and the unblocker connection are `videokit` (sibling repo; a
   fitness app will need them too), and unsure-word marking and clipping are
-  `voicekit.stt.mark_unsure` / `voicekit.audio.clips`. BCC keeps the store,
+  `voicekit.stt.mark_unsure` / `voicekit.audio.word_clips`. BCC keeps the store,
   the pacing, the paid ledger and the book check.
 
 ## 8. What is not in scope

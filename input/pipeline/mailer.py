@@ -114,7 +114,7 @@ def is_configured(stream: str = TRANSACTIONAL) -> bool:
 
 def valid_address(addr: Optional[str]) -> bool:
     """A syntax gate, not a deliverability oracle (mailkit's)."""
-    return mailkit.valid_address(addr)
+    return mailkit.is_valid_address(addr)
 
 
 def send_mail(

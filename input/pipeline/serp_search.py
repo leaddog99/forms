@@ -699,7 +699,7 @@ def _brave(query, pages, want, gl, hl, timeout, skip: set[str] = frozenset(),
         from input.pipeline.jobs import JobCancelled
         raise JobCancelled(str(e)) from None
     finally:
-        for loss in searchkit.pop_losses():
+        for loss in searchkit.pop_failed_requests():
             _page_losses.append({"label": "brave", "page": loss.get("request"),
                                  "query": loss.get("query"), "error": loss.get("error")})
 

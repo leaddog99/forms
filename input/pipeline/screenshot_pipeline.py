@@ -324,8 +324,8 @@ def crop_above_fold(raw_bytes: bytes) -> Optional[bytes]:
     try:
         # Through imagekit (curator: anything a kit covers goes through the kit).
         # max_bytes: a full-length element capture is ours and can be large.
-        from imagekit import Crop, derive, inspect
-        probe = inspect(raw_bytes, max_bytes=max(len(raw_bytes) + 1, 25 * 1024 * 1024))
+        from imagekit import Crop, derive, validate
+        probe = validate(raw_bytes, max_bytes=max(len(raw_bytes) + 1, 25 * 1024 * 1024))
         want_h = max(1, round(probe.width * (CAPTURE_HEIGHT / float(VIEWPORT_W))))
         if probe.height <= want_h:
             return raw_bytes
@@ -377,8 +377,8 @@ def _to_blob_jpeg(raw_bytes: bytes, *, max_w: int = 800, quality: int = 65) -> O
     try:
         # Measured and encoded through imagekit (curator: anything a kit
         # covers goes through the kit); the thresholds stay here, they are ours.
-        from imagekit import derive, inspect, tone_spread
-        im = inspect(raw_bytes, max_bytes=max(len(raw_bytes) + 1, 25 * 1024 * 1024))
+        from imagekit import derive, tone_spread, validate
+        im = validate(raw_bytes, max_bytes=max(len(raw_bytes) + 1, 25 * 1024 * 1024))
         if im.width < MIN_USABLE_W:
             print(f"[screenshot] REFUSED a {im.width}x{im.height} capture — under "
                   f"{MIN_USABLE_W}px wide it is not a page view. Nothing stored; the "

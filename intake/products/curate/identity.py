@@ -64,7 +64,7 @@ def google_candidates(pick: dict, *, retailer: str = "amazon.com", want: int = 1
     any failure — the caller leaves the ASIN blank, it never guesses."""
     store = searchkit.AMAZON if retailer == "amazon.com" else searchkit.AmazonStore(domain=retailer)
     try:
-        cands = searchkit.candidates(pick, store=store, want=want, search=_search)
+        cands = searchkit.find_candidates(pick, store=store, want=want, search=_search)
     except Exception as e:
         if type(e).__name__ == "JobCancelled":
             raise
