@@ -639,6 +639,17 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "fewer views a day than this gets no OU (10 = DA 20).",
     },
     {
+        "key": "health_on_demand_tables",
+        "value": ["dishes", "dish_keywords", "collection_members", "page_fetch_cache"],
+        "type": "list",
+        "category": "Scheduler",
+        "label": "Morning check: tables written only when you run something",
+        "description": "Tables written only when you add dishes or harvest a publisher, not by "
+                       "anything scheduled. The 06:00 check expects a table written on most "
+                       "days to be written every day; on a day with no new dishes or harvests "
+                       "these are quiet, so it notes them instead of reporting a problem.",
+    },
+    {
         "key": "video_min_age_days",
         "value": 14,
         "type": "int",

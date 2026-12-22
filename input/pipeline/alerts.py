@@ -155,7 +155,7 @@ def dismiss_alert(key: str, who: str = "") -> bool:
     return bool(n)
 
 
-def alert_curator(subject: str, body: str, html: str | None = None) -> None:
+def alert_curator(subject: str, body: str, html: str | None = None, *, tag: str = "[BCC alert]") -> None:
     banner = "!" * 74
     print(f"\n{banner}\n!! ALERT: {subject}\n" +
           "\n".join("!! " + ln for ln in body.splitlines()) +
@@ -170,7 +170,7 @@ def alert_curator(subject: str, body: str, html: str | None = None) -> None:
         if not mailer.is_configured():
             print("!! (mailer not configured — banner only)")
             return
-        sent = mailer.send_mail(to, f"[BCC alert] {subject}", body, html=html)
+        sent = mailer.send_mail(to, f"{tag} {subject}", body, html=html)
         if sent.get("ok"):
             print(f"!! alert emailed to {to}")
         else:

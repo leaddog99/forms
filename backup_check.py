@@ -52,6 +52,8 @@ import sys
 import urllib.request
 from pathlib import Path
 
+import health_check
+
 HERE = Path(__file__).resolve().parent
 ADAM = Path(r"\\Adam\tbotb\Backups\recipes-db")
 LOG = HERE / "backup.log"
@@ -76,22 +78,12 @@ STAGES = [  # (marker in backup.log, acceptable exit codes; None = robocopy 0-7)
 ]
 
 
-class Report:
+class Report(health_check.Report):
     def __init__(self):
-        self.lines, self.fails = [], []
+        super().__init__()
         self.damaged = None          # last night's copy, when it failed the structure check
         self.headline_good = None    # the newest copy known to be sound
         self.sync_skipped = False    # this host feeds no standby (the bat skipped the sync)
-
-    def ok(self, msg):
-        self.lines.append(f"  ok    {msg}")
-
-    def note(self, msg):
-        self.lines.append(f"  note  {msg}")
-
-    def fail(self, msg):
-        self.lines.append(f"  FAIL  {msg}")
-        self.fails.append(msg)
 
 
 _STAMP = re.compile(r"_(\d{4})-(\d\d)-(\d\d)_(\d\d)(\d\d)(\d\d)")
@@ -270,6 +262,8 @@ def check_task(r: Report) -> None:
             r.fail("Task Scheduler TERMINATED the backup task (0x41306) — it hit its time limit or was stopped")
         elif code == 267009:
             r.note("backup task is running right now")
+        elif code is None and not health_check.is_admin():
+            r.note("not checked: the backup task is visible only with admin rights (the 06:00 check has them)")
         else:
             r.fail(f"Task Scheduler last result {code} (0x{(code or 0) & 0xFFFFFFFF:X})")
     except Exception as e:
@@ -394,16 +388,11 @@ def main() -> int:
         pass
     r = Report()
     adam_check = check_adam_pg if _backend() == "postgres" else check_adam
-    for title, fn in (("A. ADAM backup files", lambda: adam_check(r)), ("B. last night's run", None),
-                      ("C. scheduled task", None), ("D. standby", None), ("E. offsite", None)):
-        r.lines.append(title)
-        if fn:
-            snap = fn()
-        elif title.startswith("B"):
-            check_log(r)
-        elif title.startswith("C"):
-            check_task(r)
-        elif title.startswith("D"):
+    snap = None
+    for letter, fn in (("A", lambda: adam_check(r)), ("B", lambda: check_log(r)),
+                       ("C", lambda: check_task(r)), ("D", None), ("E", lambda: check_cloud(r))):
+        r.section(letter)
+        if letter == "D":
             # 2026-11-30 flip: BAILEY is the live machine. It loads no snapshot, so its
             # count moves past last night's within the hour and the comparison would
             # alarm every morning. No sync from this host = no standby to judge.
@@ -411,38 +400,27 @@ def main() -> int:
                 r.note("no standby is fed from this host; nothing to compare")
             else:
                 check_bailey(r, snap)
+        elif letter == "A":
+            snap = fn()
         else:
-            check_cloud(r)
+            fn()
     # F. Is the app itself still writing and finding what it should? (health_check.py:
     # the token journal was emptied at every write for two weeks while every backup
     # passed, because a backup only proves the data was copied.)
-    r.lines.append("F. app health")
+    r.section("F")
     try:
-        import health_check
         health_check.run(r)
     except Exception as e:  # noqa: BLE001
         r.fail(f"the app health check could not run: {type(e).__name__}: {e}")
-    head = (f"BACKUP CHECK {dt.datetime.now():%Y-%m-%d %H:%M} on {__import__('socket').gethostname()}: "
-            + (f"{len(r.fails)} PROBLEM(S)" if r.fails else "all good"))
-    body = head + "\n\n" + "\n".join(r.lines)
-    if r.fails:
-        # The fix request is the email's point: paste it into Claude Code as it stands.
-        import health_check
-        host = __import__('socket').gethostname()
-        fix = health_check.fix_request(r, host=host, when=f"{dt.datetime.now():%Y-%m-%d %H:%M}")
-        body = (head + "\n\nWHAT FAILED\n" + "\n".join(f"  - {f}" for f in r.fails)
-                + "\n\nTO FIX: paste everything between the lines into Claude Code\n" + "-" * 72 + "\n"
-                + fix + "\n" + "-" * 72 + "\n\nFULL REPORT\n" + "\n".join(r.lines))
-    print(body)
-    # One plain sentence: what is wrong, and what you still have.
+    damaged = ""
     if r.damaged is not None:
         g = r.headline_good
-        subject = ("BACKUP FAILED: last night's copy of the database is damaged. "
+        damaged = ("BACKUP FAILED: last night's copy of the database is damaged. "
                    + (f"Newest good backup: {_when(g)}." if g else "NO good backup in the last week."))
-    elif r.fails:
-        subject = f"Backup check found {len(r.fails)} problem{'s' if len(r.fails) != 1 else ''}: {r.fails[0][:90]}"
-    else:
-        subject = "daily health: backups and app all good"
+    subject, body = health_check.compose(r, host=__import__("socket").gethostname(),
+                                         when=f"{dt.datetime.now():%a %d %b %Y, %H:%M}",
+                                         damaged_line=damaged)
+    print(body)
     sys.path.insert(0, str(HERE))
     try:
         from input.pipeline import alerts
@@ -457,7 +435,7 @@ def main() -> int:
     # Every morning, good or bad (curator 2026-12-19): a missing email is itself a signal.
     if not a.no_email:
         from input.pipeline.alerts import alert_curator
-        alert_curator(subject, body)
+        alert_curator(subject, body, tag="[BCC daily check]")
     return 1 if r.fails else 0
 
 

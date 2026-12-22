@@ -86,20 +86,88 @@ DB_ERROR_FAIL = re.compile(r"UnportedSQL|no such table|no such column|syntax err
 EXPECTED_DB_ERRORS: list[tuple[str, str, str]] = []
 
 
+# The report's sections, by letter: (heading, whether a problem there puts the backup
+# itself at risk). A problem in an at-risk section is urgent; any other is a fix to make
+# while the backup stays safe.
+SECTIONS = {
+    "A": ("Backup copy on ADAM", True),
+    "B": ("Last night's backup run", True),
+    "C": ("The backup's scheduled task", False),
+    "D": ("The standby server", False),
+    "E": ("Offsite copy on Google Drive", True),
+    "F": ("The app", False),
+    "G": ("Scheduled work", False),
+}
+
+
 class Report:
-    """The same three calls as backup_check.Report, so either can be passed in."""
+    """Checks report into this: ok (passed), note (for information) or fail (a problem).
+    backup_check.Report extends it; health_check.run fills sections F and G of either."""
     def __init__(self):
-        self.lines, self.fails = [], []
+        self.lines, self.fails, self.notes = [], [], []
+        self.urgent = set()          # the fails that put the backup itself at risk
+        self._letter = ""
+
+    def section(self, letter):
+        self._letter = letter
+        self.lines.append(f"{letter}. {SECTIONS[letter][0]}")
 
     def ok(self, msg):
-        self.lines.append(f"  ok    {msg}")
+        self.lines.append(f"  ✓  {msg}")
 
     def note(self, msg):
-        self.lines.append(f"  note  {msg}")
+        self.lines.append(f"  ·  {msg}")
+        self.notes.append(msg)
 
     def fail(self, msg):
-        self.lines.append(f"  FAIL  {msg}")
+        self.lines.append(f"  ✗  {msg}")
         self.fails.append(msg)
+        if SECTIONS.get(self._letter, ("", False))[1]:
+            self.urgent.add(msg)
+
+
+def compose(r, *, host: str, when: str, damaged_line: str = "") -> tuple[str, str]:
+    """The report as (subject, body): a one-line verdict first, then what is urgent,
+    what needs a fix, what is only for information, the fix request for Claude Code,
+    and every check at the end."""
+    urgent = [f for f in r.fails if f in r.urgent]
+    fixes = [f for f in r.fails if f not in r.urgent]
+    things = lambda n: f"{n} thing{'s' if n != 1 else ''}"  # noqa: E731
+    if damaged_line:
+        verdict = f"URGENT: {damaged_line}"
+        subject = damaged_line
+    elif urgent:
+        verdict = (f"URGENT: last night's backup needs attention ({things(len(urgent))})"
+                   + (f", and {things(len(fixes))} more to fix, not urgent." if fixes else "."))
+        subject = f"Backup needs attention: {urgent[0][:90]}"
+    elif fixes:
+        verdict = (f"Backup safe: the copies on ADAM and Google Drive are good. "
+                   f"{things(len(fixes))} to fix, nothing urgent.")
+        subject = f"Backup safe; {things(len(fixes))} to fix: {fixes[0][:80]}"
+    else:
+        verdict = "No worries. Last night's backup is safe and the app is healthy. Nothing to do."
+        subject = "No worries: backup safe, app healthy"
+    out = [verdict, f"{host}, {when}", ""]
+    n = 0
+
+    def block(title, items, mark):
+        nonlocal n
+        if items:
+            n += 1
+            out.append(f"{n}. {title}")
+            out.extend(f"   {mark} {x}" for x in items)
+            out.append("")
+
+    block("URGENT: the backup itself is at risk", urgent, "✗")
+    block("TO FIX: not urgent" + ("" if urgent or damaged_line else ", the backup is safe"), fixes, "✗")
+    block("FOR YOUR INFORMATION: nothing to do", r.notes, "·")
+    if r.fails:
+        n += 1
+        out += [f"{n}. TO HAVE IT FIXED: paste everything between the lines into Claude Code",
+                "-" * 72, fix_request(r, host=host, when=when), "-" * 72, ""]
+    n += 1
+    out += [f"{n}. EVERY CHECK  (✓ passed   · for information   ✗ problem)"] + r.lines
+    return subject, "\n".join(out)
 
 
 def _problem(r, msg, *, expected, evidence=(), look_at=()):
@@ -218,6 +286,14 @@ def check_journal(r, conn, prev: dict) -> int | None:
     return lo if lo is not None else was
 
 
+def _one_off(site: str) -> bool:
+    """A database error raised by a hand-typed query, not by the app: code read
+    from stdin or -c ("<stdin>", "<string>"), or a script outside the project
+    (an absolute path - app files are recorded relative to the project)."""
+    path = (site or "").split(" ")[0]
+    return path.startswith("<") or bool(re.match(r"^[A-Za-z]:[/\\]", path))
+
+
 def check_db_errors(r) -> None:
     since = dt.datetime.now() - dt.timedelta(hours=24)
     entries = []
@@ -238,10 +314,15 @@ def check_db_errors(r) -> None:
     sample = {}
     for e in entries:
         sample.setdefault((e["site"], e["kind"], re.sub(r"\d+", "N", e["error"])[:120]), e)
-    bad = normal = 0
+    bad = normal = adhoc = 0
     for (site, kind, msg), n in groups.most_common():
         why = next((w for s, m, w in EXPECTED_DB_ERRORS if site.startswith(s) and m in msg), None)
-        if why:
+        if _one_off(site):
+            # A query typed by hand (python -c, a heredoc, a scratch script in a
+            # temp folder) is not an app path: 9 of 12 "problems" on 2026-12-21
+            # were these. Counted on one line, never a failure.
+            adhoc += n
+        elif why:
             normal += n
         elif DB_ERROR_FAIL.search(kind) or DB_ERROR_FAIL.search(msg):
             bad += n
@@ -254,9 +335,12 @@ def check_db_errors(r) -> None:
                      look_at=[site.split(" ")[0], "input/pipeline/pg_compat.py (translation rules)"])
         else:
             r.note(f"database error x{n} at {site}: {kind}: {msg}")
+    if adhoc:
+        r.note(f"{adhoc} database error(s) from one-off queries typed outside the app (not app paths)")
     if not bad:
         r.ok(f"no database errors that mean a broken path ({len(entries)} recorded in 24h"
-             + (f", {normal} of them normal" if normal else "") + ")")
+             + (f", {normal} of them normal" if normal else "")
+             + (f", {adhoc} from one-off queries" if adhoc else "") + ")")
 
 
 def _recent_lines(path: Path, since: dt.datetime, tail_bytes: int = 40_000_000):
@@ -462,6 +546,16 @@ DAILY_DAYS = 10
 _TS_COLUMNS = ("created_at", "updated_at", "ts", "captured_at", "fetched_at", "at")
 
 
+def is_admin() -> bool:
+    """True when this process runs with admin rights. The backup task is registered
+    elevated, so a session without them cannot see it (the 06:00 check runs elevated)."""
+    try:
+        import ctypes
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:  # noqa: BLE001
+        return True
+
+
 def check_tasks(r) -> None:
     import subprocess
     for name, max_h in EXPECTED_TASKS.items():
@@ -469,9 +563,13 @@ def check_tasks(r) -> None:
                              capture_output=True, text=True, timeout=60).stdout
         res = re.search(r"Last Result:\s*(-?\d+)", out)
         when = re.search(r"Last Run Time:\s*(.+)", out)
+        if (not res or not when) and not is_admin():
+            r.note(f"scheduled task '{name}' not checked: it is visible only with admin rights "
+                   f"(the 06:00 check has them)")
+            continue
         if not res or not when:
             _problem(r, f"scheduled task '{name}' was not found (it should exist and run every {max_h}h "
-                        f"or less; a hand run without admin rights cannot see it)",
+                        f"or less)",
                      expected=f"Windows task '{name}' exists",
                      evidence=[f'schtasks /Query /TN "{name}" found nothing'],
                      look_at=["Task Scheduler (elevated)", "the .bat it runs (bcc_*.bat)"])
@@ -510,7 +608,11 @@ def check_dish_schedule(r) -> None:
     with open(SCHEDULE_LOG, "rb") as fh:
         fh.seek(max(0, SCHEDULE_LOG.stat().st_size - 400_000))
         tail = fh.read().decode("utf-8", errors="replace")
-    exits = re.findall(r"---- exit (-?\d+) \(\w+ (\d\d/\d\d/\d{4} [\d:]+)\.\d+\) ----", tail)
+    # Windows pads a one-digit hour with a SPACE ("12/21/2026  0:00:05.47"): with
+    # a single space here every run from midnight to 9 a.m. went unseen and the
+    # 06:00 check reported "last finished 7h ago" (2026-12-21) while every tick ran.
+    exits = [(c, f"{d} {t}") for c, d, t in re.findall(
+        r"---- exit (-?\d+) \(\w+ (\d\d/\d\d/\d{4})\s+([\d:]+)\.\d+\) ----", tail)]
     if not exits:
         _problem(r, "jobs_schedule.log has no finished hourly run in its last 400 KB",
                  expected="a '---- exit N (...) ----' line every hour",
@@ -718,14 +820,21 @@ def check_service(r) -> None:
 
 
 def check_daily_writers(r, conn) -> None:
-    """Tables something writes every day: did anything write them yesterday or today?"""
+    """Tables something writes every day: did anything write them yesterday or today?
+    Tables written only when the curator runs something (the setting
+    health_on_demand_tables) are noted when quiet, never reported as stopped."""
+    from input.pipeline.system_config import get_setting
+    try:
+        on_demand = set(get_setting("health_on_demand_tables", []) or [])
+    except Exception:  # noqa: BLE001
+        on_demand = set()
     cols = {}
     for t, c in conn.execute("SELECT table_name, column_name FROM information_schema.columns "
                              "WHERE table_schema = 'public'").fetchall():
         cols.setdefault(t, set()).add(c)
     today = dt.date.today()
     lo, hi = (today - dt.timedelta(days=16)).isoformat(), (today - dt.timedelta(days=1)).isoformat()
-    stopped, watched = [], 0
+    stopped, quiet, watched = [], [], 0
     for t in sorted(cols):
         c = next((x for x in _TS_COLUMNS if x in cols[t]), None)
         if not c:
@@ -738,7 +847,10 @@ def check_daily_writers(r, conn) -> None:
         if (before or 0) >= DAILY_DAYS:
             watched += 1
             if not recent:
-                stopped.append((t, c, before))
+                (quiet if t in on_demand else stopped).append((t, c, before))
+    if quiet:
+        r.note(f"not written yesterday or today, as expected on a day with no new dishes or "
+               f"harvests: {', '.join(t for t, _, _ in quiet)}")
     for t, c, n in stopped:
         _problem(r, f"table {t} was written on {n} of the 14 days before yesterday, and nothing since "
                     f"(by {c}): whatever writes it has stopped",
@@ -747,7 +859,7 @@ def check_daily_writers(r, conn) -> None:
                  look_at=[f'grep -rn "INSERT INTO {t}\\|UPDATE {t}" --include=*.py .  (its writers)',
                           "scheduled_jobs / jobs_schedule.log (did the writer run?)"])
     if not stopped:
-        r.ok(f"every table written daily ({watched} of them) was written yesterday or today")
+        r.ok(f"every table written daily ({watched - len(quiet)} of them) was written yesterday or today")
 
 
 def run_expected(r, conn) -> None:
@@ -794,7 +906,7 @@ def run(r) -> None:
         except Exception as e:  # noqa: BLE001
             _problem(r, f"the {name} check itself failed: {type(e).__name__}: {e}",
                      expected="every check runs to its verdict", look_at=["health_check.py"])
-    r.lines.append("G. what should have run")
+    r.section("G")
     run_expected(r, conn)
     if "counts" in state:            # keep yesterday's numbers if today's count failed
         STATE.parent.mkdir(exist_ok=True)
@@ -807,14 +919,10 @@ def main() -> int:
     except Exception:
         pass
     r = Report()
-    r.lines.append("F. app health")
+    r.section("F")
     run(r)
-    print(f"HEALTH CHECK {dt.datetime.now():%Y-%m-%d %H:%M}: "
-          + (f"{len(r.fails)} PROBLEM(S)" if r.fails else "all good"))
-    print("\n".join(r.lines))
-    if r.fails:
-        import socket
-        print("\n" + fix_request(r, host=socket.gethostname(), when=f"{dt.datetime.now():%Y-%m-%d %H:%M}"))
+    import socket
+    print(compose(r, host=socket.gethostname(), when=f"{dt.datetime.now():%Y-%m-%d %H:%M}")[1])
     return 1 if r.fails else 0
 
 
