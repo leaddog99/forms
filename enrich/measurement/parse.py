@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .convert import (
-    is_known_unit, resolve_unit, canonical_unit, Domain, COUNT_UNITS,
+    is_known_unit, resolve_unit, canonical_unit, Domain,
 )
 
 

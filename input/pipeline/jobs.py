@@ -29,11 +29,10 @@ import os
 import sqlite3
 from input.pipeline.db import connect as _connect  # WAL busy_timeout — input/pipeline/db.py
 import sys
-import time
 import traceback
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Awaitable, Callable, Optional
+from typing import Awaitable, Callable, Optional
 
 
 # ============================================================

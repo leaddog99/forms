@@ -8,6 +8,13 @@ import pytest
 from intake import book_reviews as br
 
 
+@pytest.fixture(autouse=True)
+def _sqlite_backend(monkeypatch):
+    """These tests build an in-memory SQLite database, so the code under test
+    must pick its SQLite statements (db.sql), whatever the app's .env says."""
+    monkeypatch.setenv("DB_BACKEND", "sqlite")
+
+
 @pytest.mark.parametrize("text", [
     "Uses 2 eggs in the sauce.",
     "The béchamel is set with two whole eggs.",
@@ -41,7 +48,9 @@ def test_leak_guard_leaves_ordinary_prose(text):
 def _conn():
     c = sqlite3.connect(":memory:")
     c.execute("CREATE TABLE dishes (name TEXT PRIMARY KEY, display_name TEXT, description TEXT, story TEXT, cook_notes TEXT, identity_card TEXT, origin_region TEXT)")
-    c.execute("CREATE TABLE master_recipes (id INTEGER PRIMARY KEY, url_normalized TEXT, data TEXT)")
+    # dish_key as the real table has it: generated from the document's _master.dish.
+    c.execute("CREATE TABLE master_recipes (id INTEGER PRIMARY KEY, url_normalized TEXT, data TEXT, "
+              "dish_key TEXT GENERATED ALWAYS AS (json_extract(data, '$._master.dish')) VIRTUAL)")
     c.execute("INSERT INTO dishes VALUES ('Fava', 'Greek Yellow Split Pea Dip (Fava)', 'Fava: a dip.', NULL, '{\"tips\": [\"Skim the foam.\"]}', '{\"technique\": \"Peas simmered and mashed.\"}', 'Santorini')")
     for i, (title, author) in enumerate([("Fava A", "Cook A"), ("Fava B", ""), ("Fava C", "Cook C")], 1):
         c.execute("INSERT INTO master_recipes (url_normalized, data) VALUES (?, ?)", (f"https://s{i}.com/fava", json.dumps({

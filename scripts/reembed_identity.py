@@ -194,7 +194,6 @@ def _process_products(conn: sqlite3.Connection, *, dry_run: bool,
                       limit: int, force: bool) -> Counter:
     from intake.products.catalog_store import compose_product_text
     counts: Counter = Counter()
-    cols = {r[1] for r in conn.execute("PRAGMA table_info(products)")}
     sel = "SELECT product_id, embedding FROM products ORDER BY rowid"
     rows = conn.execute(sel).fetchall()
     print(f"--- products: {len(rows)} rows ---")

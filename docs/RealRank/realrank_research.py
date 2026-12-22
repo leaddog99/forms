@@ -483,12 +483,12 @@ def build_user_prompt(product, sources, docs=None, owner=None):
             f"or complain about) from the review bodies above, in your own words.")
     else:
         parts.append(
-            f"\nAlso cover owner reviews (Amazon / Best Buy / Walmart / the retailer's own "
-            f"page) via search — especially the 5/4/3/2/1 star histogram, needed for scoring.")
+            "\nAlso cover owner reviews (Amazon / Best Buy / Walmart / the retailer's own "
+            "page) via search — especially the 5/4/3/2/1 star histogram, needed for scoring.")
 
     parts.append(
-        f"\nOther reputable sources you find are welcome as ADDITIONS.\n"
-        f"\nNow output the single JSON record per the schema.")
+        "\nOther reputable sources you find are welcome as ADDITIONS.\n"
+        "\nNow output the single JSON record per the schema.")
     return "\n".join(parts)
 
 
@@ -529,8 +529,8 @@ def run_research(product, sources=DEFAULT_SOURCES, max_searches=8, docs=None, ow
     # Say it out loud at the moment it happens, rather than leaving a JSONDecodeError to be
     # reverse-engineered from the raw file later.
     if getattr(resp, "stop_reason", None) == "max_tokens":
-        print(f"[realrank] WARNING: hit max_tokens — the record is truncated and will not "
-              f"parse. Raise max_tokens (currently 32000) or send fewer/shorter documents.")
+        print("[realrank] WARNING: hit max_tokens — the record is truncated and will not "
+              "parse. Raise max_tokens (currently 32000) or send fewer/shorter documents.")
     return "".join(b.text for b in resp.content if getattr(b, "type", None) == "text")
 
 

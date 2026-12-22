@@ -17,7 +17,6 @@ Usage:
 import argparse
 import json
 import sqlite3
-import sys
 from collections import Counter
 
 from input.pipeline.site_names import friendly_site_name, host_from_url

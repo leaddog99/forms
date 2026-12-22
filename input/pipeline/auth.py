@@ -36,7 +36,7 @@ import os
 import secrets
 import sqlite3
 import time
-from typing import Optional, Iterable
+from typing import Optional
 
 
 def _utc_stamp() -> str:

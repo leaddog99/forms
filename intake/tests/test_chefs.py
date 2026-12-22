@@ -9,6 +9,13 @@ from input.pipeline import chefs
 from intake import chef_bios as cb
 
 
+@pytest.fixture(autouse=True)
+def _sqlite_backend(monkeypatch):
+    """These tests build an in-memory SQLite database, so the code under test
+    must pick its SQLite statements (db.sql), whatever the app's .env says."""
+    monkeypatch.setenv("DB_BACKEND", "sqlite")
+
+
 def _conn():
     c = sqlite3.connect(":memory:")
     chefs.ensure_chefs_table(c)

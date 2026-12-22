@@ -99,7 +99,7 @@ def main() -> int:
         "SELECT COUNT(*) FROM recipes_master_vec "
         "WHERE id NOT IN (SELECT id FROM master_recipes)"
     ).fetchone()[0]
-    print(f"\nFINAL:")
+    print("\nFINAL:")
     print(f"  recipes_master_vec rows : {vec_after}  (was {vec_before})")
     print(f"  orphaned vectors        : {orphans_after}  (was {orphans})")
     print(f"  master rows w/ embedding: {have_blob_after}  (was {have_blob_before})")

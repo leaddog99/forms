@@ -68,17 +68,15 @@ from input.pipeline.config import (  # noqa: E402
     DISALLOWED_DOMAINS,
     DISALLOWED_URL_PATH_FRAGMENTS,
     IS_RECIPE_THRESHOLD,
-    MIN_DA_SCORE,
     MIN_OU_SCORE,
     POWER_BLEND_WEIGHT,
     SERPAPI_MAX_PAGES as _CFG_SERPAPI_MAX_PAGES,
 )
 from input.pipeline.blend import rank_by_blend                              # noqa: E402
-from input.pipeline.url_scoring import score_url_via_moz                    # noqa: E402
 from input.pipeline.url_utils import normalize_url, root_domain             # noqa: E402
-from input.pipeline.validators import (is_recipe, score_recipe_text,          # noqa: E402
-                                       score_recipe_text_lang, recipe_phrase_lang_available,
-                                       lang_recipe_threshold, score_recipe_bilingual,
+from input.pipeline.validators import (score_recipe_text,          # noqa: E402
+                                       recipe_phrase_lang_available,
+                                       score_recipe_bilingual,
                                        normalize_lang, instance_base_language,
                                        has_recipe_structure, dead_recipe_card)
 
@@ -95,7 +93,7 @@ from to_markdown.fetch import fetch_with_full_fallback, unblocker_available, blo
 from to_markdown.html_to_markdown import page_declares_recipe
 from intake.translate import (
     detect_language, translate_markdown, translate_title, is_translation_plausible,
-    is_non_english, language_name,
+    is_non_english,
 )
 
 # Defaults now come from bcc_config.json via input.pipeline.config.
@@ -197,7 +195,7 @@ def _serpapi_lookup(query: str, target_n: int,
     # line's budget: `target_n` means target_n USABLE results, and the provider
     # pages on until it has them. Blocked rows still come back (flagged) so the
     # downstream filter records them in the ledger as before.
-    from input.pipeline.serp_search import serp_search, active_provider
+    from input.pipeline.serp_search import serp_search
     _blocked, _aggr = _blocked_root_domains()
     results = serp_search(full_query, pages=_SERPAPI_MAX_PAGES, want=target_n, gl=gl, hl=hl,
                           skip_hosts=_blocked | _aggr, should_cancel=should_cancel)
@@ -255,7 +253,6 @@ def _multi_query_lookup(query_rows: list[dict], top_n_per_query: int,
         want = row.get("n") or top_n_per_query
         gl = row.get("gl") or "us"
         hl = row.get("hl") or "en"
-        locale_note = "" if (gl, hl) == ("us", "en") else f" [gl={gl} hl={hl}]"
         size_note = "" if not row.get("n") else f"  (asks for {want} results)"
         _where = "" if (gl, hl) == ("us", "en") else f"  (searched in country {gl}, language {hl})"
         print(f"  search line {q_index+1} of {len(query_rows)}: {query!r}{size_note}{_where}")
@@ -1993,7 +1990,6 @@ def dish_source_language(dish: Optional[str]) -> str:
     if not dish:
         return ""
     try:
-        import sqlite3
         from input.pipeline.db import connect as db_connect
         with db_connect("file:recipes.db?mode=ro", uri=True, timeout=5) as conn:
             row = conn.execute(
@@ -2341,8 +2337,8 @@ def build_batch(
         # Say so. A silent lane read as "the lane did not run" (review 2026-11-27).
         print("      [video] SUMMARY: the searches returned no videos for this dish.")
 
-    print(f"\nSTEP 2 of 7 - SITES WE NEVER USE. Pages from blocked sites or blocked address patterns are "
-          f"removed (videos are judged separately, under VIDEOS).")
+    print("\nSTEP 2 of 7 - SITES WE NEVER USE. Pages from blocked sites or blocked address patterns are "
+          "removed (videos are judged separately, under VIDEOS).")
     entries, dropped_disallowed = _filter_disallowed(entries)
     print(f"      => of {len(entries) + len(dropped_disallowed)} results (the pages found, plus any videos), "
           f"{len(entries)} pages go on and {len(dropped_disallowed)} are removed.")
@@ -2440,8 +2436,8 @@ def build_batch(
     print(f"      => {len(entries)} pages go on, {len(dropped_not_recipe)} removed.")
     dropped_not_recipe = dropped_off_dish + dropped_not_recipe
 
-    print(f"\nSTEP 4 of 7 - HOW STRONG IS THE PAGE AND ITS SITE? Looking up each page's authority (PA) "
-          f"and its site's authority (DA), both 1-100, from the links pointing at them.")
+    print("\nSTEP 4 of 7 - HOW STRONG IS THE PAGE AND ITS SITE? Looking up each page's authority (PA) "
+          "and its site's authority (DA), both 1-100, from the links pointing at them.")
     _cc("Moz scoring")
     entries, dropped_moz = _moz_score(entries)
     print(f"      => {len(entries)} pages go on, {len(dropped_moz)} removed.")

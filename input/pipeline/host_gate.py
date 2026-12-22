@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import os
 import re
-from typing import Iterable, Optional
+from typing import Optional
 
 # Hosts treated as the customer-facing surface. Port and case are stripped before
 # matching. Override with BCC_PUBLIC_HOSTS (comma-separated) — a self-hoster

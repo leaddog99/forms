@@ -64,7 +64,7 @@ def main() -> None:
     print(f"\nstatus      : {status}")
     print(f"title       : {title!r}")
     print(f"html length : {len(html):,} chars")
-    print(f"\n--- timings (ms) ---")
+    print("\n--- timings (ms) ---")
     print(f"sync_playwright   : {int((t_pw - t0) * 1000)}")
     print(f"launch chromium   : {int((t_browser - t_pw) * 1000)}")
     print(f"new context+page  : {int((t_page - t_browser) * 1000)}")

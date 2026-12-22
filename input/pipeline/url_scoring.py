@@ -948,7 +948,6 @@ def _corpus_da_values(db_path: str = "recipes.db") -> list:
     every enrich would be a silly cost for a distribution that moves slowly.
     A restart picks up drift, which is often enough for calibration bands.
     """
-    import sqlite3
     key = str(db_path)
     if key not in _CORPUS_DA_CACHE:
         try:
@@ -999,7 +998,6 @@ def _paywall_adjustments(db_path: str = "recipes.db") -> dict:
     key = str(db_path)
     if key not in _PAYWALL_ADJ_CACHE:
         try:
-            import sqlite3
             from input.pipeline import domains_lib
             with db_connect(key, timeout=5) as conn:
                 _PAYWALL_ADJ_CACHE[key] = domains_lib.get_paywall_da_adjustments(conn)

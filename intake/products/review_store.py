@@ -514,7 +514,7 @@ def add_review_product(conn: sqlite3.Connection, review_id: str, item: dict) -> 
     ensure_reviews_table(conn)
     if not conn.execute("SELECT 1 FROM reviews WHERE review_id=?", (review_id,)).fetchone():
         return None
-    rpid = _insert_review_product(conn, review_id, item)
+    _insert_review_product(conn, review_id, item)
     conn.commit()
     resolve_links(conn, review_id)   # links the new row + reprojects
     return get_review(conn, review_id)

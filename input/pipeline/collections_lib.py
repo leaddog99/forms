@@ -26,9 +26,7 @@ import sqlite3
 from datetime import datetime, timezone
 from urllib.parse import urlparse, urlsplit
 
-import requests
 
-from input.pipeline.url_scoring import score_url_via_moz  # loads .env on import
 from input.pipeline.url_utils import normalize_url, root_domain
 
 
@@ -689,7 +687,7 @@ def _auto_detect_export(domain, extra_dir=None):
     if hits and not live:
         skipped = ", ".join(sorted(os.path.basename(h) for h in hits))
         print(f"  [harvest] ignoring legacy backlinks-shape export(s) for {domain}: {skipped}")
-        print(f"  [harvest] a Top-Pages (organic.PagesV3) export is needed instead")
+        print("  [harvest] a Top-Pages (organic.PagesV3) export is needed instead")
     return max(live, key=os.path.getmtime) if live else None
 
 
@@ -1245,16 +1243,16 @@ def harvest_publisher_top(domain, keep=10, discover_n=80, recipe_path=None,
         if _human_only:
             print(f"  [harvest] {domain} is HUMAN-CAPTURE-ONLY (curator-set) — "
                   f"discovering and scoring, but paying for no page fetches.")
-            print(f"  [harvest] Ingest these from the cohort with the manual queue "
-                  f"(open each page, click the bookmarklet), where YOUR browser is "
-                  f"signed in and ours is not.")
+            print("  [harvest] Ingest these from the cohort with the manual queue "
+                  "(open each page, click the bookmarklet), where YOUR browser is "
+                  "signed in and ours is not.")
             check_recipe = False
             score_only = True
         elif _obt == "never":
             print(f"  [harvest] {domain} is content_obtainable=NEVER — skipping all "
                   f"page fetches (measured: repeated runs extracted nothing).")
-            print(f"  [harvest] Its recipes are captured by BOOKMARKLET, where your "
-                  f"browser is authenticated and ours is not. Scoring only.")
+            print("  [harvest] Its recipes are captured by BOOKMARKLET, where your "
+                  "browser is authenticated and ours is not. Scoring only.")
             check_recipe = False
             score_only = True
 

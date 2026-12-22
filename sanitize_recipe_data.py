@@ -2,7 +2,7 @@ from recipe_model import RecipeModel
 import html
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict
+from typing import Any
 
 
 _ISO_DUR_RE = None  # compiled lazily below

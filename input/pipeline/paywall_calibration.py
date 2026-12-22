@@ -54,7 +54,6 @@ from __future__ import annotations
 
 import json
 import statistics as st
-from typing import Optional
 
 from input.pipeline import domains_lib
 from input.pipeline.url_scoring import ou_bar, ou_bar_inverse

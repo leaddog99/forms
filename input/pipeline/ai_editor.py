@@ -46,7 +46,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Optional
 
 import llm
 import cook_costs

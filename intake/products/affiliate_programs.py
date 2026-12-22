@@ -37,7 +37,6 @@ module is imported by the buy-link layer, never by curate/pipeline.
 """
 from __future__ import annotations
 
-import json
 import os
 import sqlite3
 from input.pipeline.db import connect as db_connect

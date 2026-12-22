@@ -21,7 +21,6 @@ Output shape is the DECODER dict (singular `verdict` per product), NOT the pydan
 `Product` (which carries plural homogenized `verdicts`).
 """
 import json
-import os
 import re
 import time
 from typing import List, Optional

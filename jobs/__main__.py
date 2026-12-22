@@ -38,7 +38,6 @@ import os
 # server's max_connections is shared by the server, up to 6 parallel jobs and three
 # other apps (budget in scripts/pg_server_settings.sql). Set before anything opens a pool.
 os.environ.setdefault("BCC_PG_POOL_MAX", "4")
-import sqlite3
 from input.pipeline.db import connect as _connect  # WAL busy_timeout — input/pipeline/db.py
 import sys
 from pathlib import Path

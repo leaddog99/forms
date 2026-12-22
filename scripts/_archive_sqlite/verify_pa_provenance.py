@@ -45,7 +45,6 @@ Usage:
 from __future__ import annotations
 
 import argparse
-import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -127,7 +126,7 @@ def main() -> int:
     print(f"  no answer  {unknown:>6}  (left NULL, safe to re-run)")
     if fabricated:
         print(f"\n  find them:  SELECT * FROM {a.table} WHERE moz_http_code = 0")
-        print(f"  exclude:    ... WHERE moz_http_code IS NULL OR moz_http_code > 0")
+        print("  exclude:    ... WHERE moz_http_code IS NULL OR moz_http_code > 0")
     return 0
 
 

@@ -83,7 +83,8 @@ class Sim:
     def run(self, steps) -> list:
         from input.pipeline import acquisition, domains_lib, system_config
         saved = (requests.get, acquisition.record, system_config.get_setting,
-                 domains_lib.fetch_policy, F.time.sleep, F.random.uniform, dict(os.environ))
+                 domains_lib.fetch_policy, F.time.sleep, F.random.uniform, F.time.time,
+                 F._pause_with_countdown, dict(os.environ))
         requests.get = self.get
         acquisition.record = lambda url, technique, **kw: self.ledger.append(
             f"{kw.get('rung')}:{technique}:{'ok' if kw.get('ok') else 'lost'}"
@@ -91,7 +92,17 @@ class Sim:
         system_config.get_setting = lambda key, default=None, **kw: default
         domains_lib.fetch_policy = lambda host, **kw: domains_lib.FetchPolicy(
             paid_first=host in self.paid_first)
-        F.time.sleep = lambda s: self.sleeps.append(round(s))
+        # A simulated clock that a sleep moves on, as a real one would: the
+        # ladder compares pause deadlines with time.time(). A rate-limit pause
+        # is recorded as one wait (its 30 s countdown steps are only for the log).
+        clock = [1_000_000.0]
+
+        def _sleep(seconds):
+            self.sleeps.append(round(seconds))
+            clock[0] += seconds
+        F.time.time = lambda: clock[0]
+        F.time.sleep = _sleep
+        F._pause_with_countdown = lambda host, wait: _sleep(wait)
         F.random.uniform = lambda a, b: 0
         for k in ("UNBLOCKER_PROXY_USER", "UNBLOCKER_PROXY_PASS", "UNBLOCKER_API_KEY"):
             os.environ.pop(k, None)
@@ -114,9 +125,10 @@ class Sim:
                             "ledger": self.ledger, "slept": self.sleeps})
         finally:
             (requests.get, acquisition.record, system_config.get_setting,
-             domains_lib.fetch_policy, F.time.sleep, F.random.uniform) = saved[:6]
+             domains_lib.fetch_policy, F.time.sleep, F.random.uniform, F.time.time,
+             F._pause_with_countdown) = saved[:8]
             os.environ.clear()
-            os.environ.update(saved[6])
+            os.environ.update(saved[8])
             F.reset_run_state()
         return out
 

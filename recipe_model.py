@@ -9,7 +9,6 @@ import re
 import html as _html
 from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Union, Literal
-from datetime import datetime
 
 # Step-anchored cook rework block (recipe._cook). cook_model imports only
 # pydantic, so no import cycle.

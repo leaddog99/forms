@@ -2,7 +2,7 @@
 defect per gate provably fires it. Run: python test_cook_validators.py
 """
 from cook_model import (
-    CookMetadata, CookIngredient, CookAmount, FormVariant, Bundle, BundleMember,
+    CookMetadata, CookIngredient, CookAmount, Bundle, BundleMember,
     CookEquipment, CookStep, StepIngredient, StepEquipment, ReservedItem, CookSubStep,
 )
 from cook_validators import run_all

@@ -95,11 +95,11 @@ def main() -> int:
         for rid, reason in missing_name_rows[:10]:
             print(f"[MIGRATE]   {rid}: {reason}")
         if not args.force:
-            print(f"[MIGRATE] Refusing to migrate rows without _batch.name. "
-                  f"Re-run with --force to override, or fix those rows first.")
+            print("[MIGRATE] Refusing to migrate rows without _batch.name. "
+                  "Re-run with --force to override, or fix those rows first.")
             return 3
         else:
-            print(f"[MIGRATE] --force set; including those rows anyway.")
+            print("[MIGRATE] --force set; including those rows anyway.")
 
     if not candidates:
         print("[MIGRATE] Nothing to do.")
@@ -195,7 +195,7 @@ def main() -> int:
         print(f"[ERROR] {e}")
         return 1
 
-    print(f"[MIGRATE] COMMIT done.")
+    print("[MIGRATE] COMMIT done.")
     print(f"[MIGRATE]   inserted into master_recipes: {inserted}")
     print(f"[MIGRATE]   skipped (already in master):  {skipped_existing}")
     print(f"[MIGRATE]   deleted from recipes:         {deleted}")
@@ -207,7 +207,7 @@ def main() -> int:
 
     # GUARD C: post-commit spot-check so the operator visually confirms
     # the right rows landed (recipe_id + name + batch.name on a small sample).
-    print(f"[MIGRATE] Spot-check (first 5 master_recipes rows):")
+    print("[MIGRATE] Spot-check (first 5 master_recipes rows):")
     spot = con.execute("""
         SELECT recipe_id,
                json_extract(data, '$.name')          AS name,

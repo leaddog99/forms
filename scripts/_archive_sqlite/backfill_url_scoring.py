@@ -220,13 +220,13 @@ def main() -> int:
         print(f"[BACKFILL]   URLs scored:     {len(rows)}")
         print(f"[BACKFILL]   Moz skipped:     {skipped_moz}")
         print(f"[BACKFILL]   recipe rows updated: {updated}")
-        print(f"[BACKFILL]   PA distribution:")
-        print(f"[BACKFILL]     gained PA:  {len(gained)}  (mean +{sum(gained)/len(gained):.1f})" if gained else f"[BACKFILL]     gained PA:  0")
+        print("[BACKFILL]   PA distribution:")
+        print(f"[BACKFILL]     gained PA:  {len(gained)}  (mean +{sum(gained)/len(gained):.1f})" if gained else "[BACKFILL]     gained PA:  0")
         print(f"[BACKFILL]     unchanged:  {len(same)}")
-        print(f"[BACKFILL]     lost PA:    {len(lost)}  (mean {sum(lost)/len(lost):.1f})" if lost else f"[BACKFILL]     lost PA:    0")
+        print(f"[BACKFILL]     lost PA:    {len(lost)}  (mean {sum(lost)/len(lost):.1f})" if lost else "[BACKFILL]     lost PA:    0")
         if gained:
             top = sorted([(d, u) for u, _, _, d in rows if d and d > 0], reverse=True)[:10]
-            print(f"[BACKFILL]   Biggest gainers:")
+            print("[BACKFILL]   Biggest gainers:")
             for d, u in top:
                 print(f"[BACKFILL]     +{d:5.1f}  {u[:80]}")
     return 0

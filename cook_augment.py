@@ -357,7 +357,6 @@ def augment_cook(cook: CookMetadata, log: Callable = print,
     + additive — the caller treats a raise as non-fatal. Every attachment is validated:
     kb_id ∈ injected published set (provenance/anti-invention) AND step_index in range."""
     # Project the published KB (lazy imports avoid an import cycle with save_recipe_api).
-    import sqlite3
     from input.pipeline.db import connect as db_connect
     from save_recipe_api import DB_PATH
     from input.pipeline import cook_kb

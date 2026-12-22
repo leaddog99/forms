@@ -20,7 +20,6 @@ ledger (docs/affiliate-programs-and-clicks.md).
 """
 from __future__ import annotations
 
-import json
 import sqlite3
 from datetime import datetime, timezone
 from urllib.parse import urlparse

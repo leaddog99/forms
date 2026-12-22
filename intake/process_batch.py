@@ -343,7 +343,7 @@ def save_one(result: dict) -> bool:
         print(f"  [SAVE-FAIL]    transport: {type(e).__name__}: {e}")
         return False
     if r.status_code == 200:
-        print(f"  [SAVE-OK]      HTTP 200")
+        print("  [SAVE-OK]      HTTP 200")
         return True
     print(f"  [SAVE-FAIL]    HTTP {r.status_code}: {r.text[:300]}")
     return False
@@ -409,7 +409,7 @@ def main() -> int:
 
         if args.dry_run:
             counts["save_skipped"] += 1
-            print(f"  [SAVE-SKIP]    dry-run")
+            print("  [SAVE-SKIP]    dry-run")
         else:
             if save_one(result):
                 counts["save_ok"] += 1

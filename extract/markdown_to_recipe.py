@@ -14,7 +14,7 @@ import json
 import os
 import re
 import time
-from typing import Any, Optional
+from typing import Optional
 
 from sanitize_recipe_data import sanitize_recipe_data
 from recipe_model import RecipeModel
@@ -151,7 +151,7 @@ def markdown_to_recipe(
             print(f"     [EXTRACT] capture note skipped ({type(e).__name__}: {e})")
         if _shape:
             _hint = (_shape + ("\n\n" + _hint if _hint else ""))
-            print(f"     [EXTRACT] capture-source note applied")
+            print("     [EXTRACT] capture-source note applied")
         if _hint:
             system_prompt = system_prompt + (
                 "\n\nPUBLISHER NOTES — written by our curator about THIS site "

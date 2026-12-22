@@ -81,7 +81,7 @@ def verification(name: str, token: str) -> tuple[str, str, str]:
         "in your name, and the address will not be used again.\n"
     )
     html = _wrap(
-        f"Confirm your email",
+        "Confirm your email",
         f"<p>Hi {escape(first)},</p>"
         f"<p>Confirm this address to finish setting up your {escape(brand)} account.</p>"
         "<p style='font-size:.9em;color:#6b5b4f'>The link works for 24 hours. "

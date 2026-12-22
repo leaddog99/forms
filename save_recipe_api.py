@@ -93,7 +93,7 @@ try:
                                             MODEL_SETTING as _RECIPE_READER_SETTING)
     from extract.jsonld_to_recipe import jsonld_to_recipe, best_recipe_jsonld
     from extract.enrich_recipe import enrich_recipe, SYSTEM_PROMPT as _ENRICH_PROMPT
-    from extract.chapter_classifier import classify_chapter, CHAPTERS
+    from extract.chapter_classifier import classify_chapter
 
     print("[OK] new to_markdown/extract layer imported successfully")
 except Exception as e:
@@ -109,7 +109,7 @@ try:
     )
     from input.pipeline.url_scoring import (
         MOZ_UNCRAWLED_RETRY_DAYS, MOZ_SCORING_FIELDS, scoring_url,
-        apply_moz_scores, clear_moz_scores,
+        apply_moz_scores,
     )
     from input.pipeline.token_journal import (
         ensure_bcc_token_journal_table,
@@ -127,7 +127,6 @@ try:
     from input.pipeline import jobs as jobs_lib
     from input.pipeline.grading import compute_exceptionalism
     from input.pipeline.embeddings import find_best_dish_match
-    from extract.dish_signal import generate_dish_signal_for_recipe
     from extract.identity_card import generate_identity_card_for_recipe
 
     print("[OK] url_utils / url_scoring imported successfully")
@@ -8479,7 +8478,6 @@ def delete_chapter_endpoint(name: str):
 def get_chapter_endpoint(name: str):
     try:
         from input.pipeline.chapters import get_chapter_detail
-        from extract.chapter_classifier import CHAPTERS
         if not _chapter_known(name):
             raise HTTPException(status_code=404, detail=f"Unknown chapter: {name}")
         with _db() as conn:
@@ -8564,7 +8562,6 @@ def refresh_chapter_endpoint(name: str):
         from input.pipeline.chapters import (
             compute_and_store_chapter_fit, get_chapter_detail,
         )
-        from extract.chapter_classifier import CHAPTERS
         if not _chapter_known(name):
             raise HTTPException(status_code=404, detail=f"Unknown chapter: {name}")
         with _db() as conn:
@@ -8600,7 +8597,6 @@ def patch_chapter_endpoint(name: str, payload: dict = Body(...)):
     """Update curator notes on a chapter row."""
     try:
         from input.pipeline.chapters import update_chapter_notes, get_chapter_detail
-        from extract.chapter_classifier import CHAPTERS
         if not _chapter_known(name):
             raise HTTPException(status_code=404, detail=f"Unknown chapter: {name}")
         if "notes" in payload:
@@ -9112,7 +9108,8 @@ async def domain_upload_export_endpoint(domain: str, file: UploadFile = File(...
     existing exact path is returned directly by backlinks_file_path). A later upload
     overwrites the pin with the new path — so there's never a stale override to chase."""
     from input.pipeline import domains_lib, collections_lib
-    import os, re
+    import os
+    import re
     host = domains_lib._canon_host(domain)
     # basename only (strip any client path / traversal), then a conservative sanitize.
     fname = os.path.basename((file.filename or "").replace("\\", "/")).strip()
@@ -9676,7 +9673,6 @@ async def _handle_publisher_refresh_job(job: dict) -> dict:
     winners = sorted([m for m in members if m.get("selected")], key=lambda m: m.get("rank") or 9999)
     reserve = sorted([m for m in members if not m.get("selected")], key=lambda m: m.get("rank") or 9999)
     pool = winners + reserve
-    now_iso = datetime.now(timezone.utc).isoformat()
     # Typed-block delete-and-replace: clear THIS publisher's domain block up front
     # (drop the row only if it has no dish block — the inline refcount). The extract
     # loop below re-adds the block for the current winners; a dropped-out winner that
@@ -12365,7 +12361,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
                for r in query_rows if int(r.get("keep") or 0) > 0}
     _open = [max(0, target - sum(_quotas.values()))]
     if _quotas:
-        print(f"[REFRESH-DISH] places: "
+        print("[REFRESH-DISH] places: "
               + ", ".join(f"{k} reserved for search line {q!r}" for q, k in _quotas.items())
               + f"; {_open[0]} open to any page; {target} in all.")
 
@@ -14016,7 +14012,6 @@ async def _handle_collection_refresh_job(job: dict) -> dict:
     """
     # 2026-09-04: Amazon search back on Traject Data's Rainforest (EasyParser retired
     # — account unmanageable). amazon_rainforest.search_url keeps the same contract.
-    from intake.products import collections_store as cst, amazon_rainforest as ep, amazon_widget as aw
     params = job.get("params") or {}
     name = (params.get("collection") or "").strip()
     if not name:
@@ -16980,7 +16975,7 @@ def _grade_recipe_on_save(recipe_dict: dict, *, user_id: int) -> None:
                 print(f"[GRADE] chapter-fallback failed for {chapter!r}: {e}")
 
     if grade is None:
-        print(f"[GRADE] no cohort match → ungraded")
+        print("[GRADE] no cohort match → ungraded")
         return
 
     if is_master:
@@ -18751,7 +18746,7 @@ async def extract_from_markdown_endpoint(
             # Mirrors the `/extract-from-url` fast lane in
             # extract_recipe_from_url().
             if envelope.get("jsonld"):
-                print(f"[EXTRACT] has_jsonld=True -> trying jsonld-direct fast lane")
+                print("[EXTRACT] has_jsonld=True -> trying jsonld-direct fast lane")
                 extract_progress.update(_prog, "structured-data", 0.30)
                 try:
                     from extract.jsonld_to_recipe import best_recipe_jsonld

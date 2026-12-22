@@ -122,7 +122,7 @@ def main() -> int:
                 # just leaves defaults. If the story is still empty
                 # after the call, the LLM didn't produce one — don't
                 # write a no-op row back.
-                print(f"   WARN: enrichment produced no story; skipping DB write")
+                print("   WARN: enrichment produced no story; skipping DB write")
                 continue
 
             now = datetime.now(timezone.utc).isoformat()

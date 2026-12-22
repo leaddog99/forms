@@ -27,7 +27,7 @@ if str(_ROOT) not in sys.path:
 import base64
 
 import llm  # the model gateway: calls go through llmkit and are journalled
-from input.pipeline.config import IMAGE_GEN_QUALITY, IMAGE_GEN_SIZE
+from input.pipeline.config import IMAGE_GEN_QUALITY
 
 
 # Max characters for a user-supplied image-gen tweak. A real tweak is a short

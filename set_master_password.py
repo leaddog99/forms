@@ -136,7 +136,7 @@ def main() -> None:
     # Prove the round trip rather than assuming it.
     os.environ["BCC_MASTER_PASSWORD"] = updates["BCC_MASTER_PASSWORD"]
     ok = auth.verify_master_password(password)
-    print(f"  wrote BCC_MASTER_PASSWORD (scrypt) + BCC_MASTER_TOKEN_SECRET")
+    print("  wrote BCC_MASTER_PASSWORD (scrypt) + BCC_MASTER_TOKEN_SECRET")
     print(f"  verify round-trip: {'OK' if ok else 'FAILED'}")
     if not ok:
         sys.exit("Verification failed — .env.bak still holds the previous file.")

@@ -36,7 +36,6 @@ import json
 import re
 import sqlite3
 import sys
-from datetime import datetime, timezone
 from collections import Counter
 from pathlib import Path
 

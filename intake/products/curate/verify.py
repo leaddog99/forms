@@ -25,10 +25,8 @@ from __future__ import annotations
 
 import os
 import re
-import sqlite3
 from input.pipeline.db import connect as db_connect
 import sys
-from typing import Any
 
 _ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                      "..", "..", ".."))
@@ -451,7 +449,6 @@ def enrich(data: dict, *, use_network: bool = True) -> dict:
 
     pclass = (data.get("product_class") or "").strip()
     for label, r in rows_of(data):
-        title = f"{r.get('manufacturer','')} {r.get('product_title','')}".strip()
         asin = str(r.get("amazon_asin") or "").strip().upper()
         if pclass:      # identity reads it: a title may gloss its own class name
             r.setdefault("_product_class", pclass)
@@ -566,8 +563,6 @@ def _verify_score_row(conn, r: dict, label: str, asin: str, report: dict,
                       *, az, aw, realrank_index, polarization) -> None:
     """Identity check + offers + owner evidence for one ranked row. Mutates
     `r` and `report` in place; best-effort — failures annotate, never raise."""
-    title = f"{r.get('manufacturer','')} {r.get('product_title','')}".strip()
-
     # 2. Identity: is this listing actually the product named? Brand + type noun.
     try:
         listing = az.product_ratings(asin, summarization=True)

@@ -73,7 +73,6 @@ def matched_captures(product_class: str, terms: list | None) -> list:
     ("Loaf Pans (1 lb)"). A capture without page_markdown contributes a
     structured digest from its extracted products. Returns [{review_id,
     reviewer, product_class, title, url, captured_at, markdown, digest}]."""
-    import sqlite3
 
     def _variants(name):
         n = _norm_label(name)
@@ -226,7 +225,7 @@ def research(product_class: str, categories=None, *, docs: list | None = None,
 
     rows = 3 + 3 * len(categories)
     print(f"[CURATE] class: {product_class}")
-    print(f"[CURATE] categories: " + (", ".join(categories) if categories
+    print("[CURATE] categories: " + (", ".join(categories) if categories
                                       else "NONE — ranking the whole class"))
     if rows >= 24:
         print(f"[CURATE] WARNING: {rows} rich rows; 24 truncated a run at {MAX_TOKENS} output. "

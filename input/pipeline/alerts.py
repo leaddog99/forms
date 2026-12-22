@@ -49,7 +49,7 @@ def html_table(headers: list, rows: list, *, right: tuple = ()) -> str:
 
 def html_page(title: str, intro: str, sections: list, footer: str = "") -> str:
     """`sections` = [(heading, note, table_html)]. intro/note/footer are plain text."""
-    out = [f'<div style="font-family:Arial,Helvetica,sans-serif;color:#111827;max-width:960px">',
+    out = ['<div style="font-family:Arial,Helvetica,sans-serif;color:#111827;max-width:960px">',
            f'<h2 style="margin:0 0 6px;font-size:19px">{_esc(title)}</h2>',
            f'<p style="margin:0 0 14px;font-size:14px;line-height:1.5;color:#374151">{_esc(intro)}</p>']
     for heading, note, table in sections:

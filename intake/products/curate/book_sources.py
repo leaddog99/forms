@@ -143,7 +143,6 @@ def fetch_book_docs(pool_collection: str, product_class: str, *,
     reviews overlay after, exactly as for equipment: a bookmarklet-captured
     NYT cookbook roundup joins the supplied documents.
     """
-    import sqlite3
     from intake.products import collections_store as cst
     from intake.products.curate import verify as V
     from intake.products.curate.pipeline import _overlay_captured_reviews

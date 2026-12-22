@@ -1,4 +1,6 @@
-import re, sys, collections
+import re
+import sys
+import collections
 from urllib.parse import urlsplit
 NAME_PREDS = ("<http://schema.org/name>", "<https://schema.org/name>", "<http://schema.org/headline>", "<https://schema.org/headline>")
 TERMS = [("banana bread (en)", re.compile(r"banana[ -]?(nut[ -]?)?bread|banana[ -]?loaf", re.I)),
