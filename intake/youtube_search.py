@@ -103,7 +103,8 @@ def search(query: str, *, hl: str = "en", gl: str = "", timeout: float = 20.0, l
     """One YouTube search. [] when the page could not be read. The page itself
     stays in English (hl=en) so "3y ago" and "1.2K views" parse; `gl` steers
     the results to a country, and the query's own language does the rest."""
-    from intake.youtube_source import initial_json, paid_session, record_paid, yt_get
+    from intake.youtube_source import paid_session, record_paid
+    from videokit.youtube import get as yt_get, initial_json
     params = {"search_query": query, **({"gl": gl.upper()} if gl else {})}
     data = None
     # Free first; when YouTube refuses (an error status, or a page with no

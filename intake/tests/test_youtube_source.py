@@ -10,6 +10,7 @@ docstring's history, not here.
 """
 from __future__ import annotations
 
+import pytest
 import os
 import sys
 
@@ -282,6 +283,34 @@ def test_ladder_rung_5_polite_reject():
     assert "no transcript" in res.reject
 
 
+def test_ladder_rung_6_listens_only_when_asked(monkeypatch):
+    from intake import social_listen
+    heard = social_listen.Heard(text="grate three garlic cloves, a third of a cup of honey (?)",
+                                unsure=["honey"], clips={"honey": "/clips/h.mp3"})
+    calls = []
+    monkeypatch.setattr(social_listen, "listen", lambda url, caption="", log=print: calls.append(url) or heard)
+    kw = dict(log=_quiet, _fetch_watch=lambda v, log: _info(CHATTY_DESC, captions=()),
+              _fetch_transcript=lambda v, log: None)
+    assert ys.ladder(URL, **kw).rung is None and not calls          # a batch never listens
+    res = ys.ladder(URL, listen=True, **kw)
+    assert calls == [URL] and res.rung == "listened" and res.reject is None
+    assert "## Spoken in the video" in res.markdown and "honey (?)" in res.markdown
+    extra = res.capture_extra()
+    assert extra["spoken"] is True and extra["clips"] == {"honey": "/clips/h.mp3"}
+    monkeypatch.setattr(social_listen, "listen", lambda url, caption="", log=print: None)
+    res = ys.ladder(URL, listen=True, **kw)                          # music only: heard nothing
+    assert res.rung is None and res.reject.startswith("We listened to the video")
+
+
+def test_markdown_result_offers_listening(monkeypatch):
+    real = ys.ladder
+    monkeypatch.setattr(ys, "ladder", lambda url, listen=False, log=print: real(
+        url, listen=listen, log=_quiet, _fetch_watch=lambda v, log: _info(CHATTY_DESC, captions=()),
+        _fetch_transcript=lambda v, log: None))
+    with pytest.raises(ys.NothingToRead):
+        ys.markdown_result(URL)
+
+
 def test_ladder_short_transcript_is_not_a_cook_talking():
     res = ys.ladder(URL, log=_quiet, _fetch_watch=lambda v, log: _info(CHATTY_DESC),
                     _fetch_transcript=lambda v, log: _transcript(words=40))
@@ -305,19 +334,19 @@ def test_markdown_result_shape_and_rejects():
                         _fetch_transcript=lambda v, log: _transcript())
     saved = ys.ladder
     try:
-        ys.ladder = lambda url, log=print: ok  # type: ignore[assignment]
+        ys.ladder = lambda url, listen=False, log=print: ok  # type: ignore[assignment]
         out = ys.markdown_result(URL, log=_quiet)
         assert set(out) >= {"markdown", "source_url", "title", "has_jsonld", "jsonld", "youtube", "hero_image_url"}
         assert out["has_jsonld"] is False and out["youtube"]["rung"] == "description"
         # a bare link (no transcript, no comment): the URL door says where to go
-        ys.ladder = lambda url, log=print: bare  # type: ignore[assignment]
+        ys.ladder = lambda url, listen=False, log=print: bare  # type: ignore[assignment]
         try:
             ys.markdown_result(URL, log=_quiet)
             raise AssertionError("expected RuntimeError for a link-out")
         except RuntimeError as e:
             assert "example-kitchen.com" in str(e)
         # a link WITH a transcript: the URL door reads the transcript, keeps the link on the capture
-        ys.ladder = lambda url, log=print: with_fb  # type: ignore[assignment]
+        ys.ladder = lambda url, listen=False, log=print: with_fb  # type: ignore[assignment]
         out = ys.markdown_result(URL, log=_quiet)
         assert "Recipe found in: transcript" in out["markdown"]
         assert out["youtube"]["rung"] == "transcript" and out["youtube"]["links"][0].endswith("/recipes/beef-pie")
@@ -400,14 +429,3 @@ def test_views_per_day_absent_is_none_not_zero():
     assert ys.views_per_day(1000, "2026-11-11", now) == 100.0
     assert ys.views_per_day(1000, "2026-11-11T08:00:00-07:00", now) == 111.11
     assert ys.views_per_day(500, "2026-11-21", now) == 500.0       # published today: one day
-
-
-def test_engagement_reads_likes_comments_and_subscribers():
-    from intake import youtube_source as ys
-    data = {"contents": {"x": {"accessibilityText": "like this video along with 4,168 other people"},
-                         "subscriberCountText": {"accessibility": {"accessibilityData": {"label": "39.6 thousand subscribers"}}}},
-            "engagementPanels": [{"engagementPanelSectionListRenderer": {
-                "panelIdentifier": "engagement-panel-comments-section",
-                "header": {"engagementPanelTitleHeaderRenderer": {"contextualInfo": {"runs": [{"text": "1.2K"}]}}}}}]}
-    assert ys.engagement(data) == {"likes": 4168, "comments": 1200, "subscribers": 39600}
-    assert ys.engagement({}) == {"likes": None, "comments": None, "subscribers": None}   # absent, not zero

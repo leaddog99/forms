@@ -4,7 +4,7 @@ Rows saved before 2026-10-17 lost `_source.capture` at the model boundary
 (SourceInfo had no `capture` field), so the two YouTube recipes in master
 carry no kind, no channel and no channel_id — and the channels table, which
 is fed from that stamp at save time, cannot see them. This reads each video
-row's watch page (the ladder's own fetch_watch), stamps what the page says
+row's watch page (videokit.youtube.watch, as the ladder reads it), stamps what the page says
 about the CHANNEL — kind, label, structure, channel, channel_id, handle —
 and creates/refreshes the channel row. It never invents a rung, a door
 (`via`) or transcript counts for a row that was saved without them: those
@@ -25,8 +25,8 @@ sys.path.insert(0, ROOT)
 
 from input.pipeline import channels_lib, vector_store  # noqa: E402
 from input.pipeline.db import connect  # noqa: E402
-from intake import youtube_source  # noqa: E402
-from video_lookup import youtube_id  # noqa: E402
+from videokit import youtube  # noqa: E402
+from videokit.ids import youtube_id  # noqa: E402
 
 DB = os.path.join(ROOT, "recipes.db")
 
@@ -61,7 +61,7 @@ def main() -> int:
                 continue
             info = seen_pages.get(vid)
             if info is None:
-                info = youtube_source.fetch_watch(vid, log=lambda m: print("  " + m))
+                info = youtube.watch(vid, log=lambda m: print("  " + m))
                 seen_pages[vid] = info
             if info is None or not info.channel_id:
                 print("  FAIL: watch page unreadable or no channelId")

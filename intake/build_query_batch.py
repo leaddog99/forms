@@ -334,7 +334,8 @@ def _video_search(dish: str, entries: list[dict], query_rows: list[dict], should
         floor = 10.0
     import json as _json
     from intake import youtube_search as _yts
-    from intake.youtube_source import canonical_url, youtube_id
+    from videokit.ids import youtube_id
+    from videokit.youtube import canonical_url
     from input.pipeline import acquisition as _acq
     from input.pipeline.video_score import min_age_days
     lines = _yts.default_lines(query_rows)

@@ -37,6 +37,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 import requests
+from videokit import unblocker
 
 from input.pipeline import paid_service as _paid
 
@@ -807,26 +808,12 @@ def fetch_via_wayback(url: str, *,
 # (residential IPs + real-browser render + CAPTCHA/challenge solving) fetches the
 # LIVE page. It costs ~$1–5 / 1,000 requests, so it is NEVER a blanket fallback —
 # the caller passes unblocker=True for a domain that opted in
-# (fetch_strategy='unblocker', or the harvest's configured fallback). BYOK: key in the UNBLOCKER_API_KEY env, NEVER the DB (portable-
-# package secret discipline). See docs/unblocker-fetch-strategy.md.
+# (fetch_strategy='unblocker', or the harvest's configured fallback). BYOK: the
+# provider and its credentials are in .env, NEVER the DB; the connection itself
+# (provider tables, request shape) is videokit.unblocker, shared with the
+# YouTube readers. Retries, breakers and the ledger here are BCC's.
+# See docs/unblocker-fetch-strategy.md.
 UNBLOCKER_TIMEOUT_SECONDS = 70   # a real-browser render is slow; give it room
-
-# GET-style unblockers: one request with key + target url (+ a render flag) → HTML.
-# (provider -> endpoint, key_param, url_param, render_param, render_value)
-_UNBLOCKER_GET_PROVIDERS = {
-    "scraperapi":  ("https://api.scraperapi.com/",         "api_key", "url", "render",     "true"),
-    "scrapingbee": ("https://app.scrapingbee.com/api/v1/",  "api_key", "url", "render_js",  "true"),
-    "zyte":        ("https://api.zyte.com/v1/extract",      "apikey",  "url", "browserHtml", "true"),
-}
-
-# PROXY-style unblockers (Oxylabs, Bright Data): route the request THROUGH their
-# proxy (creds = user:pass); the zone does the unblocking + JS render. We GET the
-# TARGET url directly, so response.url is already correct. They MITM TLS → verify=False.
-# (provider -> default host, default port, optional (render_header, value))
-_UNBLOCKER_PROXY_PROVIDERS = {
-    "oxylabs":    ("unblock.oxylabs.io", 60000, ("x-oxylabs-render", "html")),
-    "brightdata": ("brd.superproxy.io",  33335, None),   # Web Unlocker zone renders by default
-}
 
 # Origin anti-bot statuses worth a fresh-IP retry. A proxy provider GETs the target
 # directly and passes any 4xx straight through WITHOUT rotating (Oxylabs only auto-
@@ -835,38 +822,18 @@ _UNBLOCKER_PROXY_PROVIDERS = {
 _ORIGIN_BLOCK_STATUSES = (401, 402, 403, 429, 503)
 
 
-def _unblocker_cfg() -> dict:
-    """BYOK + provider config. GET-style key in UNBLOCKER_API_KEY; proxy-style creds
-    in UNBLOCKER_PROXY_USER / UNBLOCKER_PROXY_PASS (all env, NEVER the DB). Provider +
-    optional host/port/endpoint overrides from system_config (no-data-in-code)."""
-    import os
-    return {
-        "key": os.getenv("UNBLOCKER_API_KEY"),
-        "proxy_user": os.getenv("UNBLOCKER_PROXY_USER"),
-        "proxy_pass": os.getenv("UNBLOCKER_PROXY_PASS"),
-        "provider": (_setting("unblocker_provider", "")
-                     or os.getenv("UNBLOCKER_PROVIDER") or "scraperapi").lower(),
-        "endpoint": _setting("unblocker_endpoint", "") or None,
-        "proxy_host": _setting("unblocker_proxy_host", "") or None,
-        "proxy_port": _setting("unblocker_proxy_port", 0) or None,
-        # Extra fresh-IP tries on an ORIGIN anti-bot block. 0 disables.
-        "block_retries": _int_setting("unblocker_block_retries", 2),
-        # Consecutive origin blocks on a host before the unblocker is skipped
-        # for it (see _HostRun.unblocker_blocks). 0 disables.
-        "circuit_trip": _int_setting("unblocker_circuit_trip", 3),
-    }
-
-
-def _has_creds(cfg: dict) -> bool:
-    if cfg["provider"] in _UNBLOCKER_PROXY_PROVIDERS:
-        return bool(cfg["proxy_user"] and cfg["proxy_pass"])
-    return bool(cfg["key"])
+def unblocker_config() -> unblocker.Config:
+    """The unblocker .env names (videokit.unblocker.config), with the provider,
+    host, port and endpoint overridable in System settings."""
+    return unblocker.config(provider=_setting("unblocker_provider", "") or "",
+                            proxy_host=_setting("unblocker_proxy_host", "") or "",
+                            proxy_port=_int_setting("unblocker_proxy_port", 0),
+                            endpoint=_setting("unblocker_endpoint", "") or "")
 
 
 def unblocker_available() -> bool:
-    """True only when THIS provider's BYOK credentials are present (else no-op):
-    proxy providers need user+pass, GET providers need the api key."""
-    return _has_creds(_unblocker_cfg())
+    """True only when the configured provider's credentials are present."""
+    return unblocker_config().available
 
 
 def _breaker_note(host: str, blocked: bool, trip: int) -> None:
@@ -879,38 +846,27 @@ def _breaker_note(host: str, blocked: bool, trip: int) -> None:
               f"— skipping the unblocker for this host for the rest of the run (→ fallback)")
 
 
-def _fetch_via_proxy_unblocker(url, provider, cfg, timeout, render):
-    """Oxylabs / Bright Data: GET the TARGET through their unblocking proxy. The
-    zone solves the challenge + renders; we just route through it. They intercept
-    TLS, so verify=False (and we silence the resulting warning).
+def _fetch_via_proxy_unblocker(url, cfg: unblocker.Config, timeout, render):
+    """Oxylabs / Bright Data: GET the TARGET through their unblocking proxy
+    (videokit.unblocker.get). The zone solves the challenge and renders; it
+    relays the target's own status, so an origin block is retried for a fresh IP.
 
     Returns (hit, origin_status): `hit` is (response, meta) or None; `origin_status`
     is the non-2xx status the TARGET answered with, None when the request never
     reached it (transport or account failure)."""
-    from urllib.parse import quote
-    host, port, render_hdr = _UNBLOCKER_PROXY_PROVIDERS[provider]
-    host = cfg.get("proxy_host") or host
-    port = cfg.get("proxy_port") or port
-    proxy = (f"http://{quote(cfg['proxy_user'], safe='')}:{quote(cfg['proxy_pass'], safe='')}"
-             f"@{host}:{port}")
-    proxies = {"http": proxy, "https": proxy}
-    headers = {"User-Agent": DEFAULT_USER_AGENT}
-    if render and render_hdr:
-        headers[render_hdr[0]] = render_hdr[1]
-    try:
-        import urllib3
-        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-    except Exception:
-        pass
+    provider = cfg.provider
     target = _host(url)
-    retries = max(0, cfg["block_retries"])
+    # Extra fresh-IP tries on an ORIGIN anti-bot block (0 disables), and the
+    # consecutive origin blocks on a host before it is skipped (_HostRun.unblocker_blocks).
+    retries = max(0, _int_setting("unblocker_block_retries", 2))
+    circuit_trip = _int_setting("unblocker_circuit_trip", 3)
     for attempt in range(retries + 1):
         try:
-            resp = requests.get(url, proxies=proxies, headers=headers,
-                                timeout=timeout, verify=False)
+            resp = unblocker.get(url, cfg, render=render, timeout=timeout,
+                                 headers={"User-Agent": DEFAULT_USER_AGENT})
         except Exception as e:
             print(f"[unblocker] {provider} transport/account error for {url}: {e}")
-            if _paid.account_refusal(str(e)):
+            if unblocker.account_refusal(str(e)):
                 _paid.mark_out(_paid.UNBLOCKER, f"{provider}: {e}")
             if isinstance(e, requests.exceptions.Timeout) and not render:
                 st = _host_run(target)
@@ -939,7 +895,7 @@ def _fetch_via_proxy_unblocker(url, provider, cfg, timeout, render):
         # The PROVIDER refusing the account (2026-12-21: a 429 "Your current plan's
         # quota has been reached", no origin echo) is not the target blocking us:
         # no retry, and every process stops trying until it answers again.
-        if origin_echo is None and _paid.account_refusal(resp.text[:2000]):
+        if origin_echo is None and unblocker.account_refusal(resp.text[:2000]):
             _paid.mark_out(_paid.UNBLOCKER, f"{provider} {resp.status_code}: {resp.text[:200].strip()}")
             return None, None
         is_origin_block = resp.status_code in _ORIGIN_BLOCK_STATUSES and (
@@ -950,7 +906,7 @@ def _fetch_via_proxy_unblocker(url, provider, cfg, timeout, render):
             continue
         # A non-block origin response (real 404/410, etc.) proves the exit pool reaches
         # the origin fine — reset the breaker; only an actual origin block counts against it.
-        _breaker_note(target, is_origin_block, cfg["circuit_trip"])
+        _breaker_note(target, is_origin_block, circuit_trip)
         hint = " — origin anti-bot block" if resp.status_code in _ORIGIN_BLOCK_STATUSES else ""
         print(f"[unblocker] {provider} proxied OK; target ORIGIN returned "
               f"{resp.status_code}{hint} for {url}"
@@ -958,34 +914,21 @@ def _fetch_via_proxy_unblocker(url, provider, cfg, timeout, render):
         return None, resp.status_code
 
 
-def _fetch_via_get_unblocker(url, provider, cfg, timeout, render):
-    """ScraperAPI / ScrapingBee / Zyte: one GET to the vendor API → page HTML.
-    Same return shape as the proxy fetcher; these APIs do not relay the
-    origin's status, so the second element is always None."""
-    spec = _UNBLOCKER_GET_PROVIDERS.get(provider)
-    endpoint = cfg.get("endpoint")
-    if spec:
-        ep, key_param, url_param, render_param, render_val = spec
-        endpoint = endpoint or ep
-    elif endpoint:                          # custom endpoint → assume scraperapi shape
-        key_param, url_param, render_param, render_val = "api_key", "url", "render", "true"
-    else:
-        print(f"[unblocker] unknown provider {provider!r} and no unblocker_endpoint set")
-        return None, None
-    params = {key_param: cfg["key"], url_param: url}
-    if render:
-        params[render_param] = render_val
+def _fetch_via_get_unblocker(url, cfg: unblocker.Config, timeout, render):
+    """ScraperAPI / ScrapingBee / Zyte: one GET to the vendor API -> page HTML
+    (videokit.unblocker.get). Same return shape as the proxy fetcher; these APIs
+    do not relay the origin's status, so the second element is always None."""
+    provider = cfg.provider
     try:
-        resp = requests.get(endpoint, params=params, timeout=timeout)
+        resp = unblocker.get(url, cfg, render=render, timeout=timeout)
         if not (200 <= resp.status_code < 300):
             print(f"[unblocker] {provider} returned {resp.status_code} for {url}")
-            if _paid.account_refusal(resp.text[:2000]):
+            if unblocker.account_refusal(resp.text[:2000]):
                 _paid.mark_out(_paid.UNBLOCKER, f"{provider} {resp.status_code}: {resp.text[:200].strip()}")
             return None, None
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001 - transport, or an unknown provider (ValueError)
         print(f"[unblocker] {provider} failed for {url}: {e}")
         return None, None
-    resp.url = url                          # base-url must be the TARGET, not the API
     _fix_response_encoding(resp)
     print(f"[unblocker] {provider} fetched {url} LIVE")
     _paid.mark_ok(_paid.UNBLOCKER)
@@ -996,15 +939,14 @@ def _fetch_via_get_unblocker(url, provider, cfg, timeout, render):
 def _unblocker_attempt(url: str, timeout: int, render: bool):
     """One paid fetch. (hit, origin_status) as the provider fetchers return it;
     (None, None) with no credentials or an open breaker."""
-    cfg = _unblocker_cfg()
-    if not _has_creds(cfg) or _paid.is_out(_paid.UNBLOCKER):
+    cfg = unblocker_config()
+    if not cfg.available or _paid.is_out(_paid.UNBLOCKER):
         return None, None
-    provider = cfg["provider"]
-    if provider not in _UNBLOCKER_PROXY_PROVIDERS:
-        return _fetch_via_get_unblocker(url, provider, cfg, timeout, render)
+    if not cfg.is_proxy:
+        return _fetch_via_get_unblocker(url, cfg, timeout, render)
     # Per-run breaker: this host has already burst-blocked the whole exit pool this
     # run, so skip the (slow, futile) call. Retries can't beat a fully-blocked pool.
-    trip = cfg["circuit_trip"]
+    trip = _int_setting("unblocker_circuit_trip", 3)
     if trip > 0 and _host_run(_host(url)).unblocker_blocks >= trip:
         print(f"[unblocker] circuit open for {_host(url)} — skipping unblocker, "
               f"using fallback for {url}")
@@ -1013,7 +955,7 @@ def _unblocker_attempt(url: str, timeout: int, render: bool):
         print(f"[unblocker] {_host(url)} timed out earlier this run — skipping unblocker, "
               f"using fallback for {url}")
         return None, None
-    return _fetch_via_proxy_unblocker(url, provider, cfg, timeout, render)
+    return _fetch_via_proxy_unblocker(url, cfg, timeout, render)
 
 
 def fetch_via_unblocker(url: str, *, timeout: int = UNBLOCKER_TIMEOUT_SECONDS,

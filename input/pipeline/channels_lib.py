@@ -345,11 +345,11 @@ def resolve_youtube_channel(ref: str, *, timeout: float = 12.0) -> Optional[dict
         return None
     # A watch URL names its channel in the player data; the ladder's own
     # reader returns the channel's name, id and handle in one fetch.
-    from video_lookup import youtube_id
+    from videokit.ids import youtube_id
     vid = youtube_id(ref) if ("youtube.com/" in ref or "youtu.be/" in ref) else ""
     if vid:
-        from intake.youtube_source import fetch_watch
-        info = fetch_watch(vid, log=lambda _m: None)
+        from videokit.youtube import watch
+        info = watch(vid)
         if info is None or not info.channel_id:
             return None
         return {"channel_id": info.channel_id, "handle": info.handle, "display_name": info.channel}
@@ -362,7 +362,7 @@ def resolve_youtube_channel(ref: str, *, timeout: float = 12.0) -> Optional[dict
     else:
         url = f"https://www.youtube.com/@{ref}"
     try:
-        from intake.youtube_source import yt_get
+        from videokit.youtube import get as yt_get
         r = yt_get(url, timeout=timeout)
     except requests.RequestException:
         return None

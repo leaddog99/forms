@@ -15,12 +15,11 @@ uses — never re-hosted (image_policy).
 from __future__ import annotations
 
 import re
-from urllib.parse import urlparse, parse_qs, quote
+from urllib.parse import urlparse, quote
 
 import requests
+from videokit.ids import youtube_id
 
-_YT_HOSTS = {"youtube.com", "m.youtube.com", "music.youtube.com", "youtube-nocookie.com", "youtu.be"}
-_YT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
 _VIMEO_ID_RE = re.compile(r"/(?:video/)?(\d{6,12})(?:$|[/?#])")
 _TIMEOUT = 6
 
@@ -28,28 +27,6 @@ _TIMEOUT = 6
 def _host(u: str) -> str:
     h = (urlparse(u).hostname or "").lower()
     return h[4:] if h.startswith("www.") else h
-
-
-def youtube_id(url: str) -> str | None:
-    """watch?v= · youtu.be/ · shorts/ · embed/ · live/ · v/ — else None."""
-    try:
-        p = urlparse(url)
-    except Exception:
-        return None
-    if _host(url) not in _YT_HOSTS:
-        return None
-    cand = None
-    if p.hostname and p.hostname.lower().endswith("youtu.be"):
-        cand = p.path.strip("/").split("/")[0]
-    else:
-        q = parse_qs(p.query).get("v")
-        if q:
-            cand = q[0]
-        else:
-            m = re.match(r"^/(?:shorts|embed|live|v)/([^/?#]+)", p.path)
-            if m:
-                cand = m.group(1)
-    return cand if cand and _YT_ID_RE.match(cand) else None
 
 
 def vimeo_id(url: str) -> str | None:

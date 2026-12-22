@@ -23,16 +23,6 @@ _CACHE_S = 60.0
 _cache: dict[str, tuple[float, Optional[dict]]] = {}
 _told: set[str] = set()
 
-# Words a provider uses when the ACCOUNT, not the target, is refused.
-_ACCOUNT_WORDS = ("quota", "upgrade your plan", "insufficient credit", "out of credit",
-                  "payment required", "subscription", "billing")
-
-
-def account_refusal(text: str) -> bool:
-    """Does a provider's error text say the account is out (quota, billing)?"""
-    t = (text or "").lower()
-    return any(w in t for w in _ACCOUNT_WORDS)
-
 
 def _conn():
     from input.pipeline.db import connect

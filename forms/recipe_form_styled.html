@@ -9307,13 +9307,16 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
 
     // Extract recipe from a web page URL. Server fetches HTML, pulls JSON-LD
     // recipe data when present, and runs the canonical markdown extract.
-    async function extractFromUrl(url) {
+    // opts.listen: the person pressed "Listen to the video" on a YouTube video
+    // with nothing written or captioned; the server listens to it (BAILEY's own
+    // listener, no charge) and extracts what the cook says.
+    async function extractFromUrl(url, opts = {}) {
       // A typed social source (Instagram, TikTok, Facebook, Reddit… — the SERVER
       // decides, via /capture-source) is not fetched by this door: its recipe is
       // in the caption, which the share door reads and stages. Hand over, so the
       // URL box the cook already knows is the phone door too (2026-10-26).
       // YouTube stays here: the pasted-URL door already handles watch pages.
-      try {
+      if (!opts.listen) try {
         const cs = await fetch(`${API}/capture-source?url=${encodeURIComponent(url)}`).then(r => r.ok ? r.json() : null);
         if (cs && cs.kind && cs.kind !== 'youtube') {
           location.href = `${API}/forms/importing.html?share=1&url=${encodeURIComponent(url)}`;
@@ -9323,13 +9326,14 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const btn = document.getElementById('extractUrlBtn');
       btn.disabled = true;
       const originalLabel = btn.textContent;
-      btn.textContent = 'Extracting…';
+      btn.textContent = opts.listen ? 'Listening…' : 'Extracting…';
       dropZone.classList.add('processing');
       const stopRotation = startStatusRotation('url');
 
       try {
         const formData = new FormData();
         formData.append('url', url);
+        if (opts.listen) formData.append('listen', '1');
         formData.append('user_id', document.getElementById('user_id')?.value || '1');
         const res = await fetch(`${API}/extract-from-url`, { method: 'POST', body: formData });
         // Defensive JSON parse: if the server (or Cloudflare in front of
@@ -9387,6 +9391,15 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
               : ' (extracted from page text)';
             showFeedback('Recipe extracted from URL!' + note + ' Review and save when ready.', 'success');
           }
+        } else if (result.can_listen) {
+          // Nothing written or captioned under the video: offer to listen to
+          // it. A screenshot of a video holds no recipe, so no image fallback.
+          showErrorDialog({
+            title: 'No written recipe with this video',
+            message: (result.detail || '') + "\n\nWe can listen to the video and write down what the cook "
+                     + 'says (about 10 seconds a minute of video), then read the recipe from that.',
+            extraAction: { label: 'Listen to the video', onClick: () => extractFromUrl(url, { listen: true }) },
+          });
         } else {
           const fellBack = await autoFallbackToStagedImage('failed');
           if (!fellBack) {
@@ -10438,9 +10451,11 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       // A link-out from a video with its transcript staged beside it.
       const fbToken = (params.get('fallback') || '').trim();
       if (fbToken) urlFallback = { token: fbToken, rung: (params.get('read') || 'transcript').trim() };
+      // The importing page's "Listen to the video" (a bookmarked video with nothing to read).
+      const listen = params.get('listen') === '1';
       // Strip the params so a reload doesn't re-fire the extraction.
       window.history.replaceState({}, '', window.location.pathname);
-      extractFromUrl(url);
+      extractFromUrl(url, { listen });
     })();
   </script>
 </body>

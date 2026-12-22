@@ -43,26 +43,22 @@ See docs/youtube-ladder.md.
 """
 from __future__ import annotations
 
-import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from datetime import datetime, timezone
 from typing import Callable, Optional
 
-import requests
-
-from video_lookup import youtube_id
+from videokit import unblocker, youtube as vk_youtube
+from videokit.ids import youtube_id
+from videokit.youtube import VideoInfo, canonical_url, thumbnail_url
 
 __all__ = [
-    "LadderResult", "VideoInfo", "ladder", "fetch_watch", "fetch_transcript",
+    "LadderResult", "VideoInfo", "ladder", "fetch_transcript",
     "recipe_signal", "recipe_links", "build_markdown", "canonical_url",
     "thumbnail_url", "is_youtube_url", "views_per_day", "VIEWS_PER_DAY_METHOD",
 ]
 
-_UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-       "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")
-_WATCH_TIMEOUT_S = 20
 # A transcript longer than this is cut (a 60-minute video runs ~12k words);
 # the recipe is never in the last third of a cooking video, the credits are.
 TRANSCRIPT_MAX_WORDS = 12000
@@ -72,161 +68,6 @@ TRANSCRIPT_MIN_WORDS = 150
 
 def is_youtube_url(url: str) -> bool:
     return youtube_id(url or "") is not None
-
-
-def canonical_url(video_id: str) -> str:
-    return f"https://www.youtube.com/watch?v={video_id}"
-
-
-def thumbnail_url(video_id: str) -> str:
-    """Derived from the id, never fetched here: img.youtube.com serves the
-    creator-sanctioned stills (same rule as the recipe form's video field)."""
-    return f"https://img.youtube.com/vi/{video_id}/maxresdefault.jpg"
-
-
-@dataclass
-class VideoInfo:
-    video_id: str
-    title: str = ""
-    channel: str = ""
-    channel_id: str = ""        # YouTube's UC… id: stable across renames; the channels table key
-    handle: str = ""            # @FallowChefs, from the watch page's ownerProfileUrl
-    description: str = ""
-    length_s: int = 0
-    caption_tracks: list[tuple[str, str]] = field(default_factory=list)  # (lang, kind)
-    playable: bool = True
-    unplayable_reason: str = ""
-    # The watch page's own count and date (videoDetails.viewCount,
-    # microformat.publishDate) - read off the page like the title, no Data API.
-    # None / "" when the page does not state them: absent, never zero.
-    views: Optional[int] = None
-    published: str = ""         # ISO date or datetime, as the page gives it
-    # The page's reaction counts and the channel's size (ytInitialData), for the
-    # video score (2026-12-21, curator: fold the other signals into a video
-    # "PA", the way SEO vendors aggregate signals). None = not stated.
-    likes: Optional[int] = None
-    comments: Optional[int] = None
-    subscribers: Optional[int] = None
-
-    @property
-    def url(self) -> str:
-        return canonical_url(self.video_id)
-
-    @property
-    def thumbnail(self) -> str:
-        return thumbnail_url(self.video_id)
-
-
-def yt_get(url: str, *, params: Optional[dict] = None, timeout: float = _WATCH_TIMEOUT_S, session=None):
-    """GET a public YouTube page the way every reader here does: English, an
-    ordinary browser's user agent, and the consent cookies that skip the EU
-    consent wall. Raises requests.RequestException; callers handle status.
-    (One place: the watch page, the channel resolver and the Videos-tab read
-    each carried their own copy, and their user agents had drifted.)"""
-    return (session or requests).get(url, params={"hl": "en", **(params or {})},
-                        headers={"User-Agent": _UA, "Accept-Language": "en-US,en;q=0.9"},
-                        cookies={"CONSENT": "YES+1", "SOCS": "CAI"}, timeout=timeout)
-
-
-def initial_json(html_text: str, var: str) -> Optional[dict]:
-    """A page's `var <name> = {...}` data (ytInitialPlayerResponse,
-    ytInitialData) as a dict. raw_decode from the first brace, so a '};'
-    inside a string cannot end the match early."""
-    m = re.search(re.escape(var) + r"\s*=\s*\{", html_text or "")
-    if not m:
-        return None
-    try:
-        obj, _ = json.JSONDecoder().raw_decode(html_text, m.end() - 1)
-    except json.JSONDecodeError:
-        return None
-    return obj if isinstance(obj, dict) else None
-
-
-_SCALE = {"k": 1e3, "thousand": 1e3, "m": 1e6, "million": 1e6, "b": 1e9, "billion": 1e9}
-_COUNT_TXT = re.compile(r"([\d][\d,.]*)\s*(k|m|b|thousand|million|billion)?\b", re.I)
-
-
-def _count(text: str) -> Optional[int]:
-    """'4,168' / '1.2K' / '39.6 thousand subscribers' -> an int; None if no number."""
-    m = _COUNT_TXT.search(text or "")
-    if not m:
-        return None
-    n = m.group(1).replace(",", "")
-    try:
-        return int(round(float(n) * _SCALE.get((m.group(2) or "").lower(), 1)))
-    except ValueError:
-        return None
-
-
-def engagement(data: dict) -> dict:
-    """likes, comments and subscribers from a watch page's ytInitialData, each
-    None when the page does not state it (absent, never zero). Read by text the
-    page shows, so a layout change loses a figure rather than inventing one."""
-    blob = json.dumps(data, ensure_ascii=False)
-    likes = re.search(r"like this video along with ([\d,]+) other", blob)
-    subs = re.search(r'"subscriberCountText":\s*\{[^}]*?"(?:label|simpleText)":\s*"([^"]+)"', blob)
-    comments = None
-    for p in data.get("engagementPanels") or []:
-        r = (p or {}).get("engagementPanelSectionListRenderer") or {}
-        if "comment" in (r.get("panelIdentifier") or "") or "comment" in (r.get("targetId") or ""):
-            runs = ((((r.get("header") or {}).get("engagementPanelTitleHeaderRenderer") or {})
-                     .get("contextualInfo") or {}).get("runs")) or []
-            comments = _count("".join(x.get("text", "") for x in runs))
-            break
-    return {"likes": _count(likes.group(1)) if likes else None, "comments": comments,
-            "subscribers": _count(subs.group(1)) if subs else None}
-
-
-def _player_response(html_text: str) -> Optional[dict]:
-    return initial_json(html_text, "ytInitialPlayerResponse")
-
-
-def fetch_watch(video_id: str, *, timeout: float = _WATCH_TIMEOUT_S,
-                log: Callable[[str], None] = print) -> Optional[VideoInfo]:
-    """The watch page's own player data: title, channel, full description,
-    length, which caption tracks exist. None when the page could not be read
-    (network, consent wall, a playability block) — the caller falls back to
-    whatever the browser captured."""
-    try:
-        r = yt_get(canonical_url(video_id), timeout=timeout)
-    except requests.RequestException as e:
-        log(f"[YOUTUBE] watch page fetch failed for {video_id}: {type(e).__name__}: {e}")
-        return None
-    if r.status_code != 200:
-        log(f"[YOUTUBE] watch page HTTP {r.status_code} for {video_id}")
-        return None
-    pr = _player_response(r.text)
-    if not pr:
-        log(f"[YOUTUBE] no player response in watch page for {video_id}")
-        return None
-    vd = pr.get("videoDetails") or {}
-    status = pr.get("playabilityStatus") or {}
-    mf = ((pr.get("microformat") or {}).get("playerMicroformatRenderer") or {})
-    # ownerProfileUrl is "http://www.youtube.com/@FallowChefs"; the handle is
-    # the one piece of channel identity videoDetails does not carry.
-    _h = re.search(r"/@([^/?#]+)", mf.get("ownerProfileUrl") or "")
-    tracks = (((pr.get("captions") or {}).get("playerCaptionsTracklistRenderer") or {})
-              .get("captionTracks")) or []
-    info = VideoInfo(
-        video_id=video_id,
-        title=(vd.get("title") or "").strip(),
-        channel=(vd.get("author") or "").strip(),
-        channel_id=(vd.get("channelId") or "").strip(),
-        handle=_h.group(1) if _h else "",
-        description=(vd.get("shortDescription") or "").strip(),
-        length_s=int(vd.get("lengthSeconds") or 0),
-        caption_tracks=[((t.get("languageCode") or ""), (t.get("kind") or "manual")) for t in tracks],
-        playable=(status.get("status") or "OK") == "OK",
-        unplayable_reason=(status.get("reason") or ""),
-        views=int(vd["viewCount"]) if str(vd.get("viewCount") or "").isdigit() else None,
-        published=(mf.get("publishDate") or mf.get("uploadDate") or "").strip(),
-        **engagement(initial_json(r.text, "ytInitialData") or {}),
-    )
-    log(f"[YOUTUBE] {video_id}: {info.title!r} by {info.channel!r}, "
-        f"{len(info.description)} desc chars, {info.length_s}s, "
-        f"captions={info.caption_tracks or 'none'}"
-        + ("" if info.playable else f", NOT playable: {info.unplayable_reason}"))
-    return info
 
 
 # ----------------------------------------------------------------- the signal
@@ -428,7 +269,6 @@ class Transcript:
 #   PAID   when YouTube refuses, the read is retried once through the paid
 #          unblocker proxy (`caption_paid_fallback`), about three paid requests.
 _CAPTION_DB = str(Path(__file__).resolve().parents[1] / "page_cache.db")
-_BLOCK_ERRORS = ("IpBlocked", "RequestBlocked", "YouTubeRequestFailed")
 _refused_this_process = False          # after one refusal, later reads go straight to paid
 
 
@@ -522,43 +362,22 @@ def _pace(log: Callable[[str], None]) -> None:
         time.sleep(wait)
 
 
-def paid_proxy() -> Optional[str]:
-    """The paid unblocker's proxy address, for a YouTube read the free route was
-    refused (captions since 2026-11-24; search pages only when
-    `youtube_search_paid_fallback` is on). None
-    when the fallback is switched off (`caption_paid_fallback`) or no
-    proxy-style unblocker is configured."""
-    if not _setting("caption_paid_fallback", True):
-        return None
-    try:
-        from urllib.parse import quote
-        from to_markdown import fetch as _f
-        cfg = _f._unblocker_cfg()
-        if cfg["provider"] not in _f._UNBLOCKER_PROXY_PROVIDERS or not _f._has_creds(cfg):
-            return None
-        host, port, _hdr = _f._UNBLOCKER_PROXY_PROVIDERS[cfg["provider"]]
-        return (f"http://{quote(cfg['proxy_user'], safe='')}:{quote(cfg['proxy_pass'], safe='')}"
-                f"@{cfg.get('proxy_host') or host}:{cfg.get('proxy_port') or port}")
-    except Exception:
-        return None
-
-
 def paid_session():
-    """A requests session through the paid unblocker, or None (see paid_proxy)."""
-    from input.pipeline import paid_service as _paid
-    proxy = paid_proxy()
-    if not proxy or _paid.is_out(_paid.UNBLOCKER):
+    """A requests session through the paid unblocker, for a YouTube read the
+    free route was refused (captions; search pages when
+    `youtube_search_paid_fallback` is on). None when the fallback is switched
+    off (`caption_paid_fallback`), the account is out, or no proxy-style
+    unblocker is configured."""
+    if not paid_allowed():
         return None
-    import requests
-    try:
-        import urllib3
-        urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-    except Exception:
-        pass
-    sess = requests.Session()
-    sess.proxies = {"http": proxy, "https": proxy}
-    sess.verify = False                        # the unblocker intercepts TLS, as for pages
-    return sess
+    from to_markdown.fetch import unblocker_config
+    return unblocker.session(unblocker_config())
+
+
+def paid_allowed() -> bool:
+    """May a YouTube read pay? The curator's switch, and the account not out."""
+    from input.pipeline import paid_service as _paid
+    return bool(_setting("caption_paid_fallback", True)) and not _paid.is_out(_paid.UNBLOCKER)
 
 
 def record_paid(url: str, ok: bool, reason: str = "", status_code=None, nbytes=None) -> None:
@@ -570,7 +389,7 @@ def record_paid(url: str, ok: bool, reason: str = "", status_code=None, nbytes=N
         from input.pipeline import paid_service as _paid
         if ok:
             _paid.mark_ok(_paid.UNBLOCKER)
-        elif _paid.account_refusal(reason):
+        elif unblocker.account_refusal(reason):
             _paid.mark_out(_paid.UNBLOCKER, reason)
     except Exception:
         pass
@@ -582,48 +401,16 @@ def record_paid(url: str, ok: bool, reason: str = "", status_code=None, nbytes=N
         pass
 
 
-def _paid_api():
-    """A transcript client routed through the paid unblocker, or None."""
-    sess = paid_session()
-    if sess is None:
-        return None
-    try:
-        from youtube_transcript_api import YouTubeTranscriptApi
-        from youtube_transcript_api.proxies import GenericProxyConfig
-        proxy = sess.proxies["https"]
-        return YouTubeTranscriptApi(proxy_config=GenericProxyConfig(http_url=proxy, https_url=proxy),
-                                    http_client=sess)
-    except Exception:
-        return None
-
-
-def _read_captions(api, video_id: str, languages: tuple[str, ...]):
-    """-> (words, language, is_generated) or None when the video has no caption
-    track. Raises whatever the library raises."""
-    tl = api.list(video_id)
-    try:
-        tr = tl.find_transcript(list(languages))
-    except Exception:
-        tr = next(iter(tl), None)
-    if tr is None:
-        return None
-    fetched = tr.fetch()
-    pieces = [re.sub(r"\s+", " ", s.text).strip() for s in fetched.snippets]
-    return (" ".join(p for p in pieces if p).split(),
-            getattr(fetched, "language_code", "") or tr.language_code,
-            bool(getattr(fetched, "is_generated", tr.is_generated)))
-
-
 def fetch_transcript(video_id: str, *, languages: tuple[str, ...] = ("en",),
                      max_words: int = TRANSCRIPT_MAX_WORDS,
                      log: Callable[[str], None] = print, refresh: bool = False) -> Optional[Transcript]:
-    """The caption track as one block of prose (no timestamps — the extractor
+    """The caption track as one block of prose (no timestamps - the extractor
     wants what was said, not when). English first, then whatever the video
     has. None when the video has no captions or they could not be read.
 
     Read from YouTube once and kept (see the block above); `refresh=True`
     reads again. Live reads are paced; a refusal by YouTube is retried once
-    through the paid unblocker."""
+    through the paid unblocker (videokit.youtube.captions)."""
     global _refused_this_process
     if not refresh:
         hit = _stored_transcript(video_id)
@@ -631,50 +418,30 @@ def fetch_transcript(video_id: str, *, languages: tuple[str, ...] = ("en",),
             out = _shape(hit[0], hit[1], hit[2], max_words)
             log(f"[YOUTUBE] {video_id}: transcript {out.words} words, {out.language}, from our store")
             return out
-    try:
-        from youtube_transcript_api import YouTubeTranscriptApi
-    except ImportError:
-        log("[YOUTUBE] youtube-transcript-api not installed; transcript rung off")
-        return None
-    got, source = None, "direct"
-    refused = _refused_this_process
-    if not refused:
+    direct = not _refused_this_process
+    if direct:
         _pace(log)
-        try:
-            got = _read_captions(YouTubeTranscriptApi(), video_id, languages)
-            if got is None:
-                log(f"[YOUTUBE] {video_id}: no caption tracks")
-                return None
-        except Exception as e:  # noqa: BLE001 — the library raises a family of its own
-            if type(e).__name__ in _BLOCK_ERRORS:
-                refused = _refused_this_process = True
-                log(f"[YOUTUBE] {video_id}: YouTube refused the caption request ({type(e).__name__})")
-            else:
-                log(f"[YOUTUBE] {video_id}: transcript unavailable ({type(e).__name__}: {str(e)[:120]})")
-                return None
-    if got is None and refused:
-        paid = _paid_api()
-        if paid is None:
-            log(f"[YOUTUBE] {video_id}: captions refused and no paid route to retry through")
-            return None
-        try:
-            got = _read_captions(paid, video_id, languages)
-            source = "unblocker"
-            record_paid(canonical_url(video_id), True)
-        except Exception as e:  # noqa: BLE001
-            record_paid(canonical_url(video_id), False, f"captions: {type(e).__name__}: {str(e)[:200]}")
-            log(f"[YOUTUBE] {video_id}: captions refused, and the paid retry failed "
-                f"({type(e).__name__}: {str(e)[:120]})")
-            return None
-        if got is None:
-            log(f"[YOUTUBE] {video_id}: no caption tracks")
-            return None
-    words, language, is_generated = got
-    _store_transcript(video_id, words, language, is_generated, source)
-    out = _shape(words, language, is_generated, max_words)
+    from to_markdown.fetch import unblocker_config
+    try:
+        cap = vk_youtube.captions(video_id, languages=languages, direct=direct, paid=paid_allowed(),
+                                  cfg=unblocker_config(), on_paid=record_paid, log=log)
+    except vk_youtube.CaptionsRefused as e:
+        _refused_this_process = True       # later reads in this process go straight to paid
+        log(f"[YOUTUBE] {video_id}: {e}")
+        return None
+    except Exception as e:  # noqa: BLE001 - the caption library raises a family of its own
+        log(f"[YOUTUBE] {video_id}: transcript unavailable ({type(e).__name__}: {str(e)[:120]})")
+        return None
+    if cap is not None and cap.source == "unblocker":
+        _refused_this_process = True
+    if cap is None:
+        log(f"[YOUTUBE] {video_id}: no caption tracks")
+        return None
+    _store_transcript(video_id, cap.words, cap.language, cap.is_generated, cap.source)
+    out = _shape(cap.words, cap.language, cap.is_generated, max_words)
     log(f"[YOUTUBE] {video_id}: transcript {out.words} words, {out.language}, "
         f"{'auto-generated' if out.is_generated else 'manual'}{', truncated' if out.truncated else ''}"
-        f"{' (read through the paid unblocker)' if source == 'unblocker' else ''}")
+        f"{' (read through the paid unblocker)' if cap.source == 'unblocker' else ''}")
     return out
 
 
@@ -704,6 +471,10 @@ class LadderResult:
     # curator was left with nothing while a 2,255-word transcript existed.
     fallback_markdown: Optional[str] = None
     fallback_rung: Optional[str] = None     # comment | transcript
+    # Rung 6, "listened" (2026-12-22): the person asked us to listen to a video
+    # that holds no written or captioned recipe (intake/social_listen.py). The
+    # recipe keeps what the reel listener keeps: spoken, transcript, clips.
+    heard: Optional[dict] = None
     # What the WATCH PAGE alone says, whichever rung was taken - set by the
     # ladder at the one place the description is judged, so the harvest's video
     # lane (which reads the watch page only, no transcript) classifies with the
@@ -753,7 +524,7 @@ class LadderResult:
                 "caption_language": self.caption_language or None,
                 "links": self.links or None, "reject": self.reject,
                 "written_steps": self.written_steps,
-                "fallback_rung": self.fallback_rung}
+                "fallback_rung": self.fallback_rung, **(self.heard or {})}
 
 
 VIEWS_PER_DAY_METHOD = "views_per_day_v1"
@@ -844,7 +615,8 @@ def _reject_text(*, had_comments: bool, had_transcript: bool, links: list[str]) 
 
 
 def ladder(url: str, *, description: Optional[str] = None, comments: Optional[list[str]] = None,
-           want_transcript: bool = True, log: Callable[[str], None] = print,
+           want_transcript: bool = True, listen: bool = False,
+           log: Callable[[str], None] = print,
            _fetch_watch=None, _fetch_transcript=None) -> LadderResult:
     """Climb the ladder for one video. `description` / `comments` are what the
     browser captured (may be None: a pasted URL has no browser); the server's
@@ -854,7 +626,7 @@ def ladder(url: str, *, description: Optional[str] = None, comments: Optional[li
     vid = youtube_id(url or "")
     if not vid:
         raise ValueError(f"not a YouTube video URL: {url!r}")
-    fw = _fetch_watch or fetch_watch
+    fw = _fetch_watch or vk_youtube.watch     # None = unreadable: we fall back to the capture
     ft = _fetch_transcript or fetch_transcript
     info = fw(vid, log=log)
     desc = (info.description if info and info.description else (description or "")).strip()
@@ -935,18 +707,41 @@ def ladder(url: str, *, description: Optional[str] = None, comments: Optional[li
                             comments=[], transcript=transcript, rung=rung)
         log(f"[YOUTUBE] {vid}: rung 4 — transcript only ({transcript.words} words)")
         return LadderResult(rung=rung, markdown=md, reject=None, **base)
+    from input.pipeline.system_config import get_setting
+    if listen and get_setting("social_listen", True):
+        # Rung 6: only when the person asked (the live import's "Listen to the
+        # video"); a batch never listens.
+        from intake import social_listen
+        heard = social_listen.listen(url, caption=f"{title}\n{desc}", log=log)
+        if heard:
+            rung = "listened"
+            md = (build_markdown(info, video_id=vid, source_url=url, title=title, description=desc,
+                                 comments=[], transcript=None, rung=rung).rstrip()
+                  + "\n" + social_listen.transcript_section(heard))
+            log(f"[YOUTUBE] {vid}: rung 6 — listened ({heard.words} words)")
+            return LadderResult(rung=rung, markdown=md, reject=None,
+                                heard={"spoken": True, "transcript": heard.text[:20000],
+                                       "clips": heard.clips or None}, **base)
+        return LadderResult(rung=None, markdown=None, **base,
+                            reject="We listened to the video and heard no recipe in it "
+                                   "(it may be music only, or longer than the listening limit).")
     reject = _reject_text(had_comments=bool(comments), had_transcript=False, links=links)
     log(f"[YOUTUBE] {vid}: rung 5 — nothing to read; rejecting politely")
     return LadderResult(rung=None, markdown=None, reject=reject, **base)
 
 
-def markdown_result(url: str, *, log: Callable[[str], None] = print) -> dict:
+class NothingToRead(RuntimeError):
+    """The video holds no written or captioned recipe: the live import may offer
+    to listen to it (markdown_result(listen=True))."""
+
+
+def markdown_result(url: str, *, listen: bool = False, log: Callable[[str], None] = print) -> dict:
     """`html_to_markdown`'s return shape for the server-side URL path, so
     `extract_recipe_from_url` treats a watch URL like any fetched page.
     Raises RuntimeError with the user-facing sentence when the ladder ends in
     a reject or a link (the written recipe lives at the link; the caller
     surfaces it rather than extracting a description that has none)."""
-    res = ladder(url, log=log)
+    res = ladder(url, listen=listen, log=log)
     extra = res.capture_extra()
     markdown = res.markdown
     if res.rung == "link":
@@ -960,6 +755,8 @@ def markdown_result(url: str, *, log: Callable[[str], None] = print) -> dict:
             f"the description's link ({res.links[0]}) rides on the capture")
         markdown, extra["rung"] = res.fallback_markdown, res.fallback_rung
     if not markdown:
+        if res.rung is None and not listen:
+            raise NothingToRead(res.reject or "No recipe found in this video.")
         raise RuntimeError(res.reject or "No recipe found in this video.")
     # og_meta is what the extractor's hero coopt and site-name stamp read for an
     # ordinary page; the video supplies the same three things.

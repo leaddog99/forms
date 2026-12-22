@@ -4,11 +4,6 @@ from datetime import datetime, timedelta, timezone
 from input.pipeline import paid_service as p
 
 
-def test_account_refusal_reads_the_provider_not_the_site():
-    assert p.account_refusal("Your current plan's quota has been reached. Upgrade your plan to continue scraping.")
-    assert not p.account_refusal("HTTPSConnectionPool(host='x'): Read timed out. (read timeout=70)")
-
-
 def test_is_out_pauses_then_lets_one_try_after_the_recheck_window(monkeypatch):
     now = datetime.now(timezone.utc)
     monkeypatch.setattr(p, "_recheck_s", lambda: 1800.0)

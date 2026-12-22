@@ -164,6 +164,8 @@
       openEditorAnyway: 'Open in the editor anyway',
       importFrom: (host) => `Import from ${host} instead`,
       readFallback: { transcript: 'Read the transcript instead', comment: "Read the creator's comment instead" },
+      listen: 'Listen to the video',
+      listenNote: ' We can listen to the video and write down what the cook says, then read the recipe from that.',
       installLink: 'Install the bookmark',
       paste: {
         title: 'Paste a link',
@@ -562,12 +564,17 @@
       if (capture && capture.reject) {
         stage.dataset.state = 'thin';
         const rl = (capture.links || [])[0];
+        // A YouTube video with nothing written or captioned: the editor can
+        // listen to it (the server's listener, on this person's request only).
+        const canListen = capture.kind === 'youtube' && !rl;
+        const videoUrl = data.source_url || srcUrl;
         showOutcome({
           title: STR.noRecipe.title,
-          text: String(capture.reject),
+          text: String(capture.reject) + (canListen ? STR.listenNote : ''),
           // The link carries the staged token: should that page come up
           // empty, the editor offers the transcript there, without a trip back.
-          actions: [rl ? { label: STR.importFrom(hostOf(rl)),
+          actions: [canListen ? { label: STR.listen, href: `${FORM}?url=${encodeURIComponent(videoUrl)}&listen=1`, primary: true } : null,
+                    rl ? { label: STR.importFrom(hostOf(rl)),
                            href: `${FORM}?url=${encodeURIComponent(rl)}` + (fallbackRung ? `&fallback=${encodeURIComponent(token)}&read=${encodeURIComponent(fallbackRung)}` : ''),
                            primary: true } : null,
                     fallbackRung ? { label: STR.readFallback[fallbackRung] || STR.readFallback.transcript,

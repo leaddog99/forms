@@ -11024,12 +11024,13 @@ def _video_caution_message(capture: dict, recipe_dict: dict) -> str:
         try:
             from intake import youtube_source as _cys
             from input.pipeline import video_method_check as _cvmc
-            from video_lookup import youtube_id as _cyid
+            from videokit.ids import youtube_id as _cyid
             _url = ((recipe_dict.get("_source") or {}).get("originalUrl") or "")
             _vid = _cyid(_url) or ""
             _q = lambda *_a, **_k: None                                  # noqa: E731
             _tr = _cys.fetch_transcript(_vid, log=_q) if _vid else None
-            _info = _cys.fetch_watch(_vid, log=_q) if _vid else None
+            from videokit import youtube as _cvk
+            _info = _cvk.watch(_vid, log=_q) if _vid else None
             verdict = _cvmc.check(recipe_dict, _tr.text if _tr else "",
                                   (_info.description if _info else "") or "")
             _cvmc.apply_differences(recipe_dict, verdict)
@@ -11646,7 +11647,8 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                 _vid_id = _vys.youtube_id(url)
                 _quiet = lambda *_a, **_k: None                      # noqa: E731
                 _tr = await asyncio.to_thread(_vys.fetch_transcript, _vid_id, log=_quiet)
-                _winfo = await asyncio.to_thread(_vys.fetch_watch, _vid_id, log=_quiet)
+                from videokit import youtube as _vvk
+                _winfo = await asyncio.to_thread(_vvk.watch, _vid_id, log=_quiet)
                 _mcheck = await asyncio.to_thread(
                     _vmc.check, recipe_dict, _tr.text if _tr else "",
                     (_winfo.description if _winfo else "") or "")
@@ -18921,6 +18923,7 @@ def extract_recipe_from_url(
     force_refresh: bool = False,
     revalidate: bool = False,
     fetch_render: bool | None = None,
+    listen_video: bool = False,
 ) -> dict:
     """Sync orchestrator: fetch URL → markdown → JSON-LD-or-LLM → enrich
     hooks → attached scoring. Same pipeline as the /extract-from-url
@@ -18947,6 +18950,9 @@ def extract_recipe_from_url(
             nested dict (so {"classification": {"chapter": "Breads"}}
             sets only that one chapter, leaving the rest of
             classification intact).
+        listen_video: a YouTube video with no written or captioned recipe is
+            listened to (intake/social_listen.py). Only the live import's
+            "Listen to the video" sets it; a batch never does.
     """
     print(f"[EXTRACT] extract_recipe_from_url: {url!r}")
     if not url or not url.strip():
@@ -19042,7 +19048,7 @@ def extract_recipe_from_url(
             # recipe; a link-out or an empty video raises with the sentence the
             # form should show. Same markdown shape as html_to_markdown.
             _t = time.perf_counter()
-            md_result = youtube_source.markdown_result(url)
+            md_result = youtube_source.markdown_result(url, listen=listen_video)
             timings["fetch_ms"] = int((time.perf_counter() - _t) * 1000)
             _yt_capture = {"kind": "youtube", "label": "YouTube", "structure": "video",
                            "via": "url", "verified": True, **md_result.get("youtube", {})}
@@ -19428,6 +19434,7 @@ async def extract_from_url_endpoint(
     request: Request,
     url: str = Form(...),
     user_id: int = Form(PLACEHOLDER_USER_ID),
+    listen: bool = Form(False),
 ):
     # PAID WORK — an authenticated caller only. These endpoints each spend
     # real LLM money, and until 2026-07-30 every one of them was reachable
@@ -19456,9 +19463,17 @@ async def extract_from_url_endpoint(
         )
     try:
         return await asyncio.to_thread(
-            extract_recipe_from_url, url, user_id=user_id,
+            extract_recipe_from_url, url, user_id=user_id, listen_video=listen,
         )
     except RuntimeError as e:
+        from intake.youtube_source import NothingToRead
+        if isinstance(e.__cause__, NothingToRead):
+            # A video with nothing written or captioned: the form offers
+            # "Listen to the video", which posts again with listen=1.
+            from input.pipeline.system_config import get_setting
+            return JSONResponse(status_code=424, content={
+                "detail": str(e.__cause__),
+                "can_listen": bool(get_setting("social_listen", True))})
         # Differentiate fetch/convert failures (network) from extract failures
         # (LLM/parse) so the form can show the right error type. Fetch/convert
         # errors are prefixed in the message; everything else is a 500.
@@ -19767,7 +19782,7 @@ def _attach_youtube_video(recipe: dict, source_url: str, *, title: str = "", cha
     form's video field (VideoObject.embedUrl, see video_lookup) — the source IS
     the video, so no lookup; derived from the id like the form does. Never
     replaces a video the page or the curator already supplied."""
-    from video_lookup import youtube_id
+    from videokit.ids import youtube_id
     yid = youtube_id(source_url or "")
     cur = recipe.get("video")
     if not yid or (isinstance(cur, dict) and (cur.get("embedUrl") or cur.get("contentUrl"))):

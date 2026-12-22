@@ -214,6 +214,20 @@ side and belongs here because the social class only ever arrives through it:
   is a speech pass over media the user's browser already holds, which the
   bookmarklet cannot reach today. Park it behind the screenshot door and
   measure how often the screenshot door is used before building it.
+  *Superseded 2026-12-20/22:* the reels listener (`intake/social_listen.py`)
+  hears Instagram, Facebook and TikTok videos, and on 12-22 YouTube got the
+  same as rung 6, `listened`: when a video's description, comments and
+  captions give nothing (two Shorts that morning had captions YouTube refused,
+  through the paid retry too), the live import offers "Listen to the video".
+  yt-dlp fetches the audio alone (YouTube stops a plain download at ~400 KB),
+  the local Whisper hears it, unsure words are marked "(?)" with a clip, and
+  the transcript is stored as `youtube:<id>`. Only on that request: a dish
+  batch never listens. Length cap: setting `listen_max_minutes`.
+  Same day the shared parts became kits: downloading, the watch page,
+  captions and the unblocker connection are `videokit` (sibling repo; a
+  fitness app will need them too), and unsure-word marking and clipping are
+  `voicekit.stt.mark_unsure` / `voicekit.audio.clips`. BCC keeps the store,
+  the pacing, the paid ledger and the book check.
 
 ## 8. What is not in scope
 

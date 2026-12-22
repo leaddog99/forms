@@ -585,7 +585,19 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "caption was 'minestrone.'), the video is downloaded once, listened to on "
                        "this machine (voicekit, no audio leaves it, no charge), deleted, and the "
                        "transcript is extracted with the caption. Words the listener was unsure of "
-                       "are marked '(?)'. Off: the caption is all there is.",
+                       "are marked '(?)'. A YouTube video is listened to only when you ask, from "
+                       "the 'Listen to the video' button on a live import whose video holds no "
+                       "written recipe; never in a dish batch. Off: the caption is all there is.",
+    },
+    {
+        "key": "listen_max_minutes",
+        "value": 20,
+        "type": "int",
+        "category": "Limits",
+        "label": "Listen to videos up to N minutes",
+        "description": "A video longer than this is not listened to (a social reel, or a YouTube "
+                       "video when you press 'Listen to the video' on an import). On this machine "
+                       "a minute of video takes about 10 seconds to hear.",
     },
     {
         "key": "social_listen_max_caption_chars",
