@@ -104,7 +104,7 @@ def search(query: str, *, hl: str = "en", gl: str = "", timeout: float = 20.0, l
     stays in English (hl=en) so "3y ago" and "1.2K views" parse; `gl` steers
     the results to a country, and the query's own language does the rest."""
     from intake.youtube_source import paid_session, record_paid
-    from videokit.youtube import get as yt_get, initial_json
+    from videokit.youtube import get_page, page_data
     params = {"search_query": query, **({"gl": gl.upper()} if gl else {})}
     data = None
     # Free first; when YouTube refuses (an error status, or a page with no
@@ -127,8 +127,8 @@ def search(query: str, *, hl: str = "en", gl: str = "", timeout: float = 20.0, l
                 log(f"[YT-SEARCH] the {cap} paid searches this run allows are used; "
                     f"later refused searches are skipped")
         try:
-            r = yt_get("https://www.youtube.com/results", params=params, timeout=timeout, session=sess)
-            data = initial_json(r.text, "ytInitialData") if r.status_code == 200 else None
+            r = get_page("https://www.youtube.com/results", params=params, timeout=timeout, session=sess)
+            data = page_data(r.text, "ytInitialData") if r.status_code == 200 else None
             if route == "paid":
                 record_paid(r.url, bool(data), "" if data else f"search: HTTP {r.status_code}: {r.text[:200]}",
                             r.status_code, len(r.content))

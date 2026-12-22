@@ -11026,7 +11026,7 @@ def _video_caution_message(capture: dict, recipe_dict: dict) -> str:
             _q = lambda *_a, **_k: None                                  # noqa: E731
             _tr = _cys.fetch_transcript(_vid, log=_q) if _vid else None
             from videokit import youtube as _cvk
-            _info = _cvk.watch(_vid, log=_q) if _vid else None
+            _info = _cvk.video_info(_vid, log=_q) if _vid else None
             verdict = _cvmc.check(recipe_dict, _tr.text if _tr else "",
                                   (_info.description if _info else "") or "")
             _cvmc.apply_differences(recipe_dict, verdict)
@@ -11644,7 +11644,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
                 _quiet = lambda *_a, **_k: None                      # noqa: E731
                 _tr = await asyncio.to_thread(_vys.fetch_transcript, _vid_id, log=_quiet)
                 from videokit import youtube as _vvk
-                _winfo = await asyncio.to_thread(_vvk.watch, _vid_id, log=_quiet)
+                _winfo = await asyncio.to_thread(_vvk.video_info, _vid_id, log=_quiet)
                 _mcheck = await asyncio.to_thread(
                     _vmc.check, recipe_dict, _tr.text if _tr else "",
                     (_winfo.description if _winfo else "") or "")

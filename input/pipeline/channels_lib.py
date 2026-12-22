@@ -348,8 +348,8 @@ def resolve_youtube_channel(ref: str, *, timeout: float = 12.0) -> Optional[dict
     from videokit.ids import youtube_id
     vid = youtube_id(ref) if ("youtube.com/" in ref or "youtu.be/" in ref) else ""
     if vid:
-        from videokit.youtube import watch
-        info = watch(vid)
+        from videokit.youtube import video_info
+        info = video_info(vid)
         if info is None or not info.channel_id:
             return None
         return {"channel_id": info.channel_id, "handle": info.handle, "display_name": info.channel}
@@ -362,8 +362,8 @@ def resolve_youtube_channel(ref: str, *, timeout: float = 12.0) -> Optional[dict
     else:
         url = f"https://www.youtube.com/@{ref}"
     try:
-        from videokit.youtube import get as yt_get
-        r = yt_get(url, timeout=timeout)
+        from videokit.youtube import get_page
+        r = get_page(url, timeout=timeout)
     except requests.RequestException:
         return None
     if r.status_code != 200:

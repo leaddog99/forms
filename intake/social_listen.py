@@ -142,7 +142,7 @@ def _store(key: str, doc: dict, model: str) -> None:
 def correct(url: str, word: str, replacement: str, *, by: Optional[int] = None) -> bool:
     """Replace "word (?)" with `replacement` in the post's stored transcript
     and drop that word's clip. -> True when the store changed."""
-    key = ids.post_key(url)
+    key = ids.video_key(url)
     word, replacement = (word or "").strip(), (replacement or "").strip()
     if not key or not word or not replacement or len(replacement) > 80:
         return False
@@ -150,7 +150,7 @@ def correct(url: str, word: str, replacement: str, *, by: Optional[int] = None) 
     if not doc:
         return False
     from voicekit import stt
-    new_text = stt.replace_marked(doc["text"], word, replacement)
+    new_text = stt.correct_marked(doc["text"], word, replacement)
     if new_text == doc["text"]:
         return False
     from datetime import datetime, timezone
@@ -165,7 +165,7 @@ def correct(url: str, word: str, replacement: str, *, by: Optional[int] = None) 
 def _hear(url: str, log: Callable[[str], None]) -> Optional[dict]:
     """Fetch the video, listen, cut the unsure words' clips, delete.
     -> {"text": marked transcript, "clips": {word: url}}, or None."""
-    key = ids.post_key(url)
+    key = ids.video_key(url)
     try:
         with media.download(url, kind="audio", max_seconds=max_seconds(), log=log) as path:
             if not path:
@@ -199,7 +199,7 @@ def listen(url: str, *, caption: str = "", log: Callable[[str], None] = print) -
     helps name the dish whose recipes confirm unsure words
     (intake/spoken_vocab.py)."""
     t0 = time.time()
-    key = ids.post_key(url)
+    key = ids.video_key(url)
     doc = _stored(key) if key else None
     stored = doc is not None
     if doc is None:
@@ -211,7 +211,7 @@ def listen(url: str, *, caption: str = "", log: Callable[[str], None] = print) -
     from voicekit import stt
     plain = marked.replace(stt.MARK, "")
     dish, known = spoken_vocab.known_words_for(caption, plain, log=log)
-    text, unsure, confirmed = stt.clear_marks(marked, known, fold=spoken_vocab.fold)
+    text, unsure, confirmed = stt.confirm_known(marked, known, fold=spoken_vocab.fold)
     clips = {w.lower(): all_clips[w.lower()] for w in unsure if w.lower() in all_clips}
     log(f"[LISTEN] {url[:80]}: {len(text.split())} words in {time.time() - t0:.1f} s"
         f"{' (stored)' if stored else ''}; dish: {dish or 'none named'} ({len(known)} words); "

@@ -113,8 +113,8 @@ def _strings(o, acc: list) -> None:
 def parse_uploads(html_text: str) -> list[dict]:
     """The Videos tab's uploads as [{video_id, views, age_days}] (either may be
     None when the tile does not state it)."""
-    from videokit.youtube import initial_json
-    data = initial_json(html_text, "ytInitialData")
+    from videokit.youtube import page_data
+    data = page_data(html_text, "ytInitialData")
     if not data:
         return []
     out: list[dict] = []
@@ -148,9 +148,9 @@ def parse_uploads(html_text: str) -> list[dict]:
 def fetch_uploads(channel_id: str, timeout: float = 15.0) -> Optional[list[dict]]:
     """The channel's Videos tab, parsed. None when the page could not be read."""
     import requests
-    from videokit.youtube import get as yt_get
+    from videokit.youtube import get_page
     try:
-        r = yt_get(f"https://www.youtube.com/channel/{channel_id}/videos", params={"gl": "US"}, timeout=timeout)
+        r = get_page(f"https://www.youtube.com/channel/{channel_id}/videos", params={"gl": "US"}, timeout=timeout)
     except requests.RequestException:
         return None
     if r.status_code != 200:

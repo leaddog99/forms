@@ -848,7 +848,7 @@ def _breaker_note(host: str, blocked: bool, trip: int) -> None:
 
 def _fetch_via_proxy_unblocker(url, cfg: unblocker.Config, timeout, render):
     """Oxylabs / Bright Data: GET the TARGET through their unblocking proxy
-    (videokit.unblocker.get). The zone solves the challenge and renders; it
+    (videokit.unblocker.fetch). The zone solves the challenge and renders; it
     relays the target's own status, so an origin block is retried for a fresh IP.
 
     Returns (hit, origin_status): `hit` is (response, meta) or None; `origin_status`
@@ -862,11 +862,11 @@ def _fetch_via_proxy_unblocker(url, cfg: unblocker.Config, timeout, render):
     circuit_trip = _int_setting("unblocker_circuit_trip", 3)
     for attempt in range(retries + 1):
         try:
-            resp = unblocker.get(url, cfg, render=render, timeout=timeout,
+            resp = unblocker.fetch(url, cfg, render=render, timeout=timeout,
                                  headers={"User-Agent": DEFAULT_USER_AGENT})
         except Exception as e:
             print(f"[unblocker] {provider} transport/account error for {url}: {e}")
-            if unblocker.account_refusal(str(e)):
+            if unblocker.is_account_refusal(str(e)):
                 _paid.mark_out(_paid.UNBLOCKER, f"{provider}: {e}")
             if isinstance(e, requests.exceptions.Timeout) and not render:
                 st = _host_run(target)
@@ -895,7 +895,7 @@ def _fetch_via_proxy_unblocker(url, cfg: unblocker.Config, timeout, render):
         # The PROVIDER refusing the account (2026-12-21: a 429 "Your current plan's
         # quota has been reached", no origin echo) is not the target blocking us:
         # no retry, and every process stops trying until it answers again.
-        if origin_echo is None and unblocker.account_refusal(resp.text[:2000]):
+        if origin_echo is None and unblocker.is_account_refusal(resp.text[:2000]):
             _paid.mark_out(_paid.UNBLOCKER, f"{provider} {resp.status_code}: {resp.text[:200].strip()}")
             return None, None
         is_origin_block = resp.status_code in _ORIGIN_BLOCK_STATUSES and (
@@ -916,14 +916,14 @@ def _fetch_via_proxy_unblocker(url, cfg: unblocker.Config, timeout, render):
 
 def _fetch_via_get_unblocker(url, cfg: unblocker.Config, timeout, render):
     """ScraperAPI / ScrapingBee / Zyte: one GET to the vendor API -> page HTML
-    (videokit.unblocker.get). Same return shape as the proxy fetcher; these APIs
+    (videokit.unblocker.fetch). Same return shape as the proxy fetcher; these APIs
     do not relay the origin's status, so the second element is always None."""
     provider = cfg.provider
     try:
-        resp = unblocker.get(url, cfg, render=render, timeout=timeout)
+        resp = unblocker.fetch(url, cfg, render=render, timeout=timeout)
         if not (200 <= resp.status_code < 300):
             print(f"[unblocker] {provider} returned {resp.status_code} for {url}")
-            if unblocker.account_refusal(resp.text[:2000]):
+            if unblocker.is_account_refusal(resp.text[:2000]):
                 _paid.mark_out(_paid.UNBLOCKER, f"{provider} {resp.status_code}: {resp.text[:200].strip()}")
             return None, None
     except Exception as e:  # noqa: BLE001 - transport, or an unknown provider (ValueError)

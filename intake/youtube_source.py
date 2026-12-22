@@ -51,11 +51,11 @@ from typing import Callable, Optional
 
 from videokit import unblocker, youtube as vk_youtube
 from videokit.ids import youtube_id
-from videokit.youtube import VideoInfo, canonical_url, thumbnail_url
+from videokit.youtube import VideoInfo, thumbnail_url, watch_url
 
 __all__ = [
     "LadderResult", "VideoInfo", "ladder", "fetch_transcript",
-    "recipe_signal", "recipe_links", "build_markdown", "canonical_url",
+    "recipe_signal", "recipe_links", "build_markdown", "watch_url",
     "thumbnail_url", "is_youtube_url", "views_per_day", "VIEWS_PER_DAY_METHOD",
 ]
 
@@ -389,7 +389,7 @@ def record_paid(url: str, ok: bool, reason: str = "", status_code=None, nbytes=N
         from input.pipeline import paid_service as _paid
         if ok:
             _paid.mark_ok(_paid.UNBLOCKER)
-        elif unblocker.account_refusal(reason):
+        elif unblocker.is_account_refusal(reason):
             _paid.mark_out(_paid.UNBLOCKER, reason)
     except Exception:
         pass
@@ -626,7 +626,7 @@ def ladder(url: str, *, description: Optional[str] = None, comments: Optional[li
     vid = youtube_id(url or "")
     if not vid:
         raise ValueError(f"not a YouTube video URL: {url!r}")
-    fw = _fetch_watch or vk_youtube.watch     # None = unreadable: we fall back to the capture
+    fw = _fetch_watch or vk_youtube.video_info     # None = unreadable: we fall back to the capture
     ft = _fetch_transcript or fetch_transcript
     info = fw(vid, log=log)
     desc = (info.description if info and info.description else (description or "")).strip()
@@ -643,7 +643,7 @@ def ladder(url: str, *, description: Optional[str] = None, comments: Optional[li
     title = (info.title if info else "") or ""
     channel = (info.channel if info else "") or ""
     length_s = info.length_s if info else 0
-    base = dict(video_id=vid, url=canonical_url(vid), title=title, channel=channel,
+    base = dict(video_id=vid, url=watch_url(vid), title=title, channel=channel,
                 channel_id=(info.channel_id if info else "") or "",
                 handle=(info.handle if info else "") or "",
                 thumbnail=thumbnail_url(vid), links=links, description_chars=len(desc),

@@ -332,7 +332,7 @@ def _video_search(dish: str, entries: list[dict], query_rows: list[dict], should
     import json as _json
     from intake import youtube_search as _yts
     from videokit.ids import youtube_id
-    from videokit.youtube import canonical_url
+    from videokit.youtube import watch_url
     from input.pipeline import acquisition as _acq
     from input.pipeline.video_score import min_age_days
     lines = _yts.default_lines(query_rows)
@@ -356,7 +356,7 @@ def _video_search(dish: str, entries: list[dict], query_rows: list[dict], should
                    else f"under {min_age} days old" if r.age_days is not None and r.age_days < min_age
                    else "under the views floor" if r.views_per_day is None or r.views_per_day < floor
                    else None)
-            url = canonical_url(r.video_id)
+            url = watch_url(r.video_id)
             if why:
                 out["skipped"][why] = out["skipped"].get(why, 0) + 1
                 notes = {"source": _yts.METHOD, "rank": r.rank, "lines": [ln["q"]], "channel": r.channel,
@@ -460,7 +460,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                 "url": res.links[0], "title": res.title or e.get("title") or "",
                 "google_rank": e.get("google_rank"),
                 "_lines": e.get("_lines") or [], "_queries": e.get("_queries") or [],
-                "video": _ys.canonical_url(res.video_id) if getattr(res, "video_id", "") else url,
+                "video": _ys.watch_url(res.video_id) if getattr(res, "video_id", "") else url,
                 "channel": res.channel or None, "views_per_day": vpd})
         if admitted:
             # ADMITTED to the video lane (step 4, 2026-11-24): `description`
@@ -472,7 +472,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
             # The canonical watch address: a result link can carry &t= or a
             # playlist, and the saved row must key on the video alone.
             out["admitted"].append({
-                "url": _ys.canonical_url(res.video_id) if getattr(res, "video_id", "") else url,
+                "url": _ys.watch_url(res.video_id) if getattr(res, "video_id", "") else url,
                 "title": res.title or e.get("title") or "",
                 "google_rank": e.get("google_rank"),
                 "_lines": e.get("_lines") or [], "_queries": e.get("_queries") or [],
@@ -483,7 +483,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
             # ingredient list to anchor a recipe on. Carried back so the dish's
             # reject list can say so, politely, for the videos people watch.
             out["not_considered"].append({
-                "url": _ys.canonical_url(res.video_id) if getattr(res, "video_id", "") else url,
+                "url": _ys.watch_url(res.video_id) if getattr(res, "video_id", "") else url,
                 "title": res.title or e.get("title") or "", "class": cls,
                 "channel": res.channel or None, "views_per_day": vpd,
                 "google_rank": e.get("google_rank"),
@@ -496,7 +496,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                   "link": "links to a recipe on another page",
                   "transcript": "recipe only spoken, nothing written",
                   "none": "nothing written, no captions"}.get(cls, "could not be read")
-        _vurl = _ys.canonical_url(res.video_id) if getattr(res, "video_id", "") else url
+        _vurl = _ys.watch_url(res.video_id) if getattr(res, "video_id", "") else url
         print(f"      [video] read: \"{(res.title or e.get('title') or '')[:60]}\" "
               f"({(res.channel or 'channel not stated')[:28]}, {vtxt.replace('views/day', 'views a day')}) "
               f"- {_found}  {_vurl}")
