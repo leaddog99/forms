@@ -3967,7 +3967,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           (sc.channel_typical_n ? ` · ${sc.channel_typical_n} uploads` : ''), false);
       } else {
         put('score_video_score', '—', true);
-        put('score_video_score_basis', v.score ? "its channel could not be measured" : 'kept before videos were scored', false);
+        put('score_video_score_basis', sc.why || (v.score ? "its channel could not be measured" : 'kept before videos were scored'), false);
       }
       // PA / DA / OU against the dish's chapter line (input/pipeline/video_ou.py)
       const ou = v.ou || {};

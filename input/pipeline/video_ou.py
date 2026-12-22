@@ -157,11 +157,15 @@ def rate(figures: dict, typical: Optional[dict], chapter: str, fits: dict[str, d
     channel (video_score.score) and its PA / DA / OU against the chapter's line
     (compute). The one step a dish refresh and an imported video both take.
     `typical` is the channel's figure (video_score.channel_typicals) or None."""
-    from input.pipeline.video_score import score
+    from input.pipeline.video_score import min_age_days, score
     sc = score(figures.get("views_per_day"), typical, figures.get("length_s"))
+    young = too_new(figures.get("published") or "", read_at)
+    if young:
+        # A new video's first days inflate (or, on day one, flatten) its views a
+        # day; the channel figure leaves such uploads out, and so does this.
+        sc = dict(sc, value=None, why=f"read under {min_age_days()} days after upload")
     return dict(figures, score=sc,
-                ou=compute(sc["views_per_day"], sc["channel_typical"], chapter, fits,
-                           young=too_new(figures.get("published") or "", read_at)))
+                ou=compute(sc["views_per_day"], sc["channel_typical"], chapter, fits, young=young))
 
 
 # ------------------------------------------------------------------ database

@@ -43,3 +43,11 @@ def test_a_short_is_judged_like_any_video():
     assert sc["short"] is True and sc["value"] == round(80_520 / 375, 2)
     o = vou.compute(sc["views_per_day"], sc["channel_typical"], "Meat", fits)
     assert o["ou"] is not None and o["why"] is None
+
+
+def test_a_new_video_is_not_compared_with_its_channel():
+    fits = vou.fit({"Meat": [(20.0, 30.0), (40.0, 40.0), (60.0, 50.0)]})
+    r = vou.rate({"views_per_day": 361.0, "published": "2026-12-22", "length_s": 60},
+                 {"value": 375.0, "n": 20}, "Meat", fits, read_at="2026-12-22T23:00:00+00:00")
+    assert r["score"]["value"] is None and "days after upload" in r["score"]["why"]
+    assert r["ou"]["ou"] is None
