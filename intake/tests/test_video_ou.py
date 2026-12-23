@@ -51,3 +51,23 @@ def test_a_new_video_is_not_compared_with_its_channel():
                  {"value": 375.0, "n": 20}, "Meat", fits, read_at="2026-12-22T23:00:00+00:00")
     assert r["score"]["value"] is None and "days after upload" in r["score"]["why"]
     assert r["ou"]["ou"] is None
+
+
+def test_only_figures_read_too_new_are_read_again():
+    # read 1 day after upload: again; read at a month, or no upload date: judged already
+    assert vou.read_too_new({"published": "2026-12-22", "read_at": "2026-12-23T01:00:00+00:00"}, "")
+    assert not vou.read_too_new({"published": "2026-11-01", "read_at": "2026-12-23T01:00:00+00:00"}, "")
+    assert not vou.read_too_new({"read_at": "2026-12-23T01:00:00+00:00"}, "")
+    # figures kept before read_at was stamped fall back to the row's own read time
+    assert vou.read_too_new({"published": "2026-12-20"}, "2026-12-21T10:00:00+00:00")
+
+
+def test_a_reread_takes_the_new_numbers_and_keeps_how_the_recipe_was_read():
+    old = {"class": "transcript", "method_from": "captions", "views": 361, "views_per_day": 361.0,
+           "published": "2026-12-22", "read_at": "x", "score": {"value": None}, "ou": {"ou": None}}
+    fresh = {"class": "none", "views": 90_000, "views_per_day": 6_000.0, "published": "2026-12-22",
+             "age_days": 15, "likes": 4_000}
+    r = vou.reread(old, fresh)
+    assert r["class"] == "transcript" and r["method_from"] == "captions"
+    assert (r["views"], r["views_per_day"], r["age_days"], r["likes"]) == (90_000, 6_000.0, 15, 4_000)
+    assert "score" not in r and "ou" not in r and "read_at" not in r

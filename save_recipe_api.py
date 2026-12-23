@@ -13473,6 +13473,20 @@ async def _handle_pg_statement_snapshot_job(job: dict) -> dict:
 jobs_lib.register_handler("pg_statement_snapshot", _handle_pg_statement_snapshot_job)
 
 
+async def _handle_video_reread_job(job: dict) -> dict:
+    """Nightly: re-read every saved video whose figures were read under
+    video_min_age_days after upload, until a read lands past the age and it is
+    judged (input/pipeline/video_ou.reread_young). Params: {dry_run}."""
+    p = job.get("params") or {}
+    if isinstance(p, str):
+        p = json.loads(p or "{}")
+    from input.pipeline import video_ou
+    return await asyncio.to_thread(video_ou.reread_young, _db, dry_run=bool(p.get("dry_run")))
+
+
+jobs_lib.register_handler("video_reread", _handle_video_reread_job)
+
+
 async def _handle_ai_mediation_job(job: dict) -> dict:
     """SHADOW review of one run by the AI editor (docs/ai-editor-mediation.md).
 
@@ -19773,18 +19787,12 @@ def _rate_captured_video(recipe: dict) -> None:
     if cap.get("kind") != "youtube" or not isinstance(fig, dict) or "ou" in fig:
         return
     try:
-        from input.pipeline import video_ou as _vou, video_score as _vsc
+        from input.pipeline import video_ou as _vou
         m = recipe.get("_match") or {}
-        dish = m.get("dish") if m.get("confident") else ""
-        ch = (fig.get("channel_id") or "").strip()
-        typical = _vsc.channel_typicals(_db, [ch]).get(ch) if ch else None
-        with _db() as conn:
-            fits = _vou.load_fits(conn)
-            chapter = _vou.dish_chapter(conn, dish) if dish else ""
         fig = dict(fig, method_from=("heard" if cap.get("rung") == "listened"
                                      else "captions" if "transcript" in (cap.get("rung") or "") else None))
-        cap["video"] = _vou.rate(fig, typical, chapter, fits,
-                                 read_at=datetime.now(timezone.utc).isoformat())
+        cap["video"] = _vou.rate_for_dish(_db, fig, m.get("dish") if m.get("confident") else "",
+                                          read_at=datetime.now(timezone.utc).isoformat())
         print(f"[VIDEO] rated {fig.get('channel')!r}: {fig.get('views_per_day')} a day, "
               f"score {cap['video']['score']['value']}, OU {cap['video']['ou']['ou']}"
               + (f" ({cap['video']['ou']['why']})" if cap['video']['ou']['why'] else ""))

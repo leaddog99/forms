@@ -113,6 +113,19 @@ SCHEDULED_DEFAULTS: list[dict] = [
         "params": {},
         "enabled": 1,
     },
+    {
+        "name": "video_reread",
+        "job_type": "video_reread",
+        "purpose": "Re-read every saved video (kept by a dish refresh or imported) "
+                   "whose figures were read under video_min_age_days after upload, "
+                   "when its views a day mean nothing yet and it is shown without a "
+                   "score or OU. Each night until a read lands past the age; then it "
+                   "is judged and drops out. One watch-page read per video, no "
+                   "captions: free, a second or two each.",
+        "interval_hours": 24,
+        "params": {},
+        "enabled": 1,
+    },
 ]
 
 

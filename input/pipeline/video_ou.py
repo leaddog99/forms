@@ -156,7 +156,9 @@ def rate(figures: dict, typical: Optional[dict], chapter: str, fits: dict[str, d
     """`figures` (LadderResult.figures) plus the video's score against its own
     channel (video_score.score) and its PA / DA / OU against the chapter's line
     (compute). The one step a dish refresh and an imported video both take.
-    `typical` is the channel's figure (video_score.channel_typicals) or None."""
+    `typical` is the channel's figure (video_score.channel_typicals) or None.
+    `read_at` is kept with the figures: the nightly re-read (reread_young) finds
+    the videos whose figures were read too new to judge by it."""
     from input.pipeline.video_score import min_age_days, score
     sc = score(figures.get("views_per_day"), typical, figures.get("length_s"))
     young = too_new(figures.get("published") or "", read_at)
@@ -164,8 +166,22 @@ def rate(figures: dict, typical: Optional[dict], chapter: str, fits: dict[str, d
         # A new video's first days inflate (or, on day one, flatten) its views a
         # day; the channel figure leaves such uploads out, and so does this.
         sc = dict(sc, value=None, why=f"read under {min_age_days()} days after upload")
-    return dict(figures, score=sc,
+    return dict(figures, read_at=read_at, score=sc,
                 ou=compute(sc["views_per_day"], sc["channel_typical"], chapter, fits, young=young))
+
+
+def rate_for_dish(connect, figures: dict, dish: str, *, read_at: str) -> dict:
+    """`rate` for ONE video: its channel's figure (cached 30 days, so usually no
+    read) and its dish's chapter line looked up here. The import and the nightly
+    re-read take this path; a dish refresh, which rates many videos of one dish
+    at once, reads the channels together and calls `rate` itself."""
+    from input.pipeline.video_score import channel_typicals
+    ch = (figures.get("channel_id") or "").strip()
+    typical = channel_typicals(connect, [ch]).get(ch) if ch else None
+    with connect() as conn:
+        fits = load_fits(conn)
+        chapter = dish_chapter(conn, dish) if dish else ""
+    return rate(figures, typical, chapter, fits, read_at=read_at)
 
 
 # ------------------------------------------------------------------ database
@@ -269,6 +285,92 @@ def backfill(conn, *, log=print) -> dict:
     return {"rows": len(rows), "with_ou": done}
 
 
+# ------------------------------------------------------------------ the re-read
+# A video read in its first days (too_new) is shown without a score or OU: its
+# views a day mean nothing yet. Nothing else reads it again - an import keeps the
+# figures of the moment it was taken, a dish refresh keeps them until that dish's
+# next refresh - so the nightly job `video_reread` re-reads every saved video
+# whose LAST read was too new, until a read lands past the age and it is judged.
+
+# (table, the figures' path in `data`, its row filter, the row's own read time
+# for figures stamped before `read_at` was kept, the dish it is rated against)
+_REREAD_SOURCES = (
+    ("master_recipes", "{_master,video}", "master_kind = 'video'",
+     "data #>> '{_master,refreshed_at}'", "data #>> '{_master,dish}'"),
+    ("recipes", "{_source,capture,video}", "(data #>> '{_source,capture,kind}') = 'youtube'",
+     "created_at", "CASE WHEN (data #>> '{_match,confident}') = 'true' "
+                   "THEN data #>> '{_match,dish}' END"),
+)
+
+
+def read_too_new(video: dict, fallback_read_at: str) -> bool:
+    """Were these figures read under video_min_age_days after upload? From the
+    `read_at` rate stamps, else the row's own read time. Unknown dates: no."""
+    if not isinstance(video, dict):
+        return False
+    return too_new(video.get("published") or "", video.get("read_at") or fallback_read_at or "")
+
+
+def reread(old: dict, fresh: dict, *, keep=("class", "method_from", "method_check",
+                                            "recipe_from", "bar")) -> dict:
+    """A re-read's figures: the watch page's numbers from `fresh`
+    (LadderResult.figures, read without captions), and from `old` what that read
+    does not see again - how the recipe was read and checked, the bar the dish
+    refresh let it in on. Score and OU are left for `rate` to redo."""
+    out = {k: v for k, v in old.items() if k not in ("score", "ou", "read_at")}
+    out.update({k: v for k, v in fresh.items() if k not in keep or k not in old})
+    return out
+
+
+def reread_young(connect, *, dry_run: bool = False, log=print, _ladder=None) -> dict:
+    """Re-read every saved video whose figures were read too new, rate it again
+    and save it with the time of this read. One watch-page read per video, no
+    captions; a page that comes back without its view count leaves the row as
+    it was, for the next night."""
+    from intake import youtube_source as ys
+    lad = _ladder or ys.ladder
+    now = datetime.now(timezone.utc).isoformat()
+    counts = {"young": 0, "reread": 0, "now_judged": 0, "unreadable": 0}
+    for table, path, where, row_read_at, dish_sql in _REREAD_SOURCES:
+        with connect() as conn:
+            rows = conn.execute(
+                f"SELECT id, data #> '{path}', data #>> '{{_source,originalUrl}}', "
+                f"{row_read_at}, {dish_sql} FROM {table} "
+                f"WHERE {where} AND (data #> '{path}') IS NOT NULL").fetchall()
+        for rid, video, url, row_at, dish in rows:
+            video = json.loads(video) if isinstance(video, str) else video
+            if not read_too_new(video, row_at or ""):
+                continue
+            counts["young"] += 1
+            if dry_run:
+                log(f"[VIDEO-REREAD] would re-read {table} #{rid} {video.get('channel')!r} "
+                    f"(uploaded {video.get('published')}, read {video.get('read_at') or row_at})")
+                continue
+            try:
+                fresh = lad(url or "", want_transcript=False, log=lambda *a: None).figures()
+            except Exception as e:
+                fresh = {}
+                log(f"[VIDEO-REREAD] {table} #{rid}: {type(e).__name__}: {e}")
+            if fresh.get("views") is None:
+                counts["unreadable"] += 1
+                log(f"[VIDEO-REREAD] {table} #{rid} {url}: no view count on the page; tried again tomorrow")
+                continue
+            rated = rate_for_dish(connect, reread(video, fresh), dish or "", read_at=now)
+            with connect() as conn:
+                conn.execute(f"UPDATE {table} SET data = jsonb_set(data, '{path}', ?::jsonb) "
+                             "WHERE id = ?", (json.dumps(rated), rid))
+                conn.commit()
+            counts["reread"] += 1
+            counts["now_judged"] += rated["ou"]["ou"] is not None
+            log(f"[VIDEO-REREAD] {table} #{rid} {rated.get('channel')!r}: "
+                f"{rated.get('views_per_day')} a day at {rated.get('age_days')} days, "
+                f"OU {rated['ou']['ou']}" + (f" ({rated['ou']['why']})" if rated['ou']['why'] else ""))
+    log(f"[VIDEO-REREAD] {counts['young']} read too new: {counts['reread']} re-read, "
+        f"{counts['now_judged']} now judged, {counts['unreadable']} unreadable"
+        + (" (dry run)" if dry_run else ""))
+    return counts
+
+
 if __name__ == "__main__":
     import sys
     from input.pipeline.db import connect
@@ -280,3 +382,5 @@ if __name__ == "__main__":
             backfill(c)
     finally:
         c.close()
+    if "reread" in sys.argv[1:]:
+        reread_young(connect, dry_run="--dry-run" in sys.argv[1:])
