@@ -15,6 +15,7 @@
  * opts: { langs: [[code,label],…] | null   // null = no Language/Country columns
  *         nLabel, nPlaceholder, nTitle,     // the count column (Results / Pages)
  *         queryPlaceholder, queryInfoTitle, queryInfo, reserveInfo,
+ *         reserve,                          // false = no Reserve column (a dish's YouTube lines)
  *         nMax }
  * Requires escapeHtml (library-shell.js) and the .info-dot styling the shell provides.
  */
@@ -37,6 +38,7 @@
     queryPlaceholder: 'verbatim query — "…" exact, -word / -site:… exclude',
     queryInfoTitle: 'Search lines',
     queryInfo: 'Each line is its own search; results merge and dedupe.',
+    reserve: true,
     reserveInfo: 'Reserve holds this many winner seats for THIS line&#39;s own candidates, ranked among themselves. The remaining seats stay open to everyone (a reserved line&#39;s candidates can win those too — the reserve is a floor, not a cap). Unfilled reserves return to the open pool. Blank = no reservation.',
   };
 
@@ -62,7 +64,7 @@
       <textarea rows="1" class="qr-q" placeholder='${esc(o.queryPlaceholder)}' style="flex:1;min-width:0;${QIN}">${esc(r.q || '')}</textarea>
       <input type="number" class="qr-n" min="1" ${o.nMax ? `max="${o.nMax}"` : ''} placeholder="${esc(o.nPlaceholder)}" title="${esc(o.nTitle)}" value="${r.n ?? ''}" style="width:70px;${QIN}">
       ${locale}${xl}
-      <input type="number" class="qr-keep" min="1" placeholder="—" title="Reserved winner seats for this line (ⓘ in the header explains)" value="${r.keep ?? ''}" style="width:56px;${QIN}">
+      ${o.reserve === false ? '' : `<input type="number" class="qr-keep" min="1" placeholder="—" title="Reserved winner seats for this line (ⓘ in the header explains)" value="${r.keep ?? ''}" style="width:56px;${QIN}">`}
       <button type="button" class="qr-del d-fbtn sm danger" title="Remove this search line (on the only line: clear it). Nothing is saved until you Save." style="width:${DEL_W}px;margin-top:4px">Remove</button>
       ${src}
     </div>`;
@@ -120,7 +122,7 @@
     return `
       <div id="${boxId}">
         <div style="display:flex;gap:8px;margin-bottom:4px;font-size:.72rem;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#6b5b4f)">
-          <span style="flex:1">Query (verbatim)<button type="button" class="info-dot" data-info-title="${esc(o.queryInfoTitle)}" data-info="${o.queryInfo}">i</button></span><span style="width:70px">${esc(o.nLabel)}</span>${localeHead}<span style="width:56px">Reserve<button type="button" class="info-dot" data-info-title="Reserved winner seats" data-info="${o.reserveInfo}">i</button></span><span style="width:${DEL_W}px"></span>
+          <span style="flex:1">Query (verbatim)<button type="button" class="info-dot" data-info-title="${esc(o.queryInfoTitle)}" data-info="${o.queryInfo}">i</button></span><span style="width:70px">${esc(o.nLabel)}</span>${localeHead}${o.reserve === false ? '' : `<span style="width:56px">Reserve<button type="button" class="info-dot" data-info-title="Reserved winner seats" data-info="${o.reserveInfo}">i</button></span>`}<span style="width:${DEL_W}px"></span>
         </div>
         <div class="qrows-list"></div>
         ${o.addButton === false ? '' : `<button type="button" class="d-fbtn qrows-add" data-qrows-add="${esc(boxId)}">Add line</button>`}
@@ -175,7 +177,7 @@
         row.querySelector('.qr-n').value = '';
         const hl = row.querySelector('.qr-hl'); if (hl) hl.value = '';
         const gl = row.querySelector('.qr-gl'); if (gl) gl.value = '';
-        row.querySelector('.qr-keep').value = '';
+        const keepEl = row.querySelector('.qr-keep'); if (keepEl) keepEl.value = '';
         row.dataset.qsrc = ''; row.dataset.qxl = '';
         const xl = row.querySelector('.qr-xl'); if (xl) xl.style.visibility = 'hidden';
         const src = row.querySelector('.qr-src'); if (src){ src.textContent = ''; src.style.display = 'none'; }
@@ -288,7 +290,7 @@
       if (glRaw && !/^[a-z]{2}$/.test(glRaw)) return {error: `Country for “${q}” must be a two-letter code`};
       const keep = keepRaw === '' ? null : parseInt(keepRaw, 10);
       if (keepRaw !== '' && !(keep > 0)) return {error: `Reserve for “${q}” must be a positive number (or blank)`};
-      const row = {q, n, keep};
+      const row = o.reserve === false ? {q, n} : {q, n, keep};
       if (o.langs){
         row.gl = glRaw || null; row.hl = hl;   // blank = resolved server-side at run time
         // The English a translated line came from — provenance for the form +

@@ -5423,6 +5423,12 @@ def get_dish_endpoint(name: str):
                 d["places"] = places_lib.places_for_dish(conn, d["name"])
             except Exception:
                 d["places"] = []
+            # The YouTube lines it would search with none of its own: the web
+            # lines without operators, shown on the form as "from the web lines".
+            try:
+                d["video_queries_default"] = dishes_lib.video_lines(dict(d, video_query_rows=None))
+            except Exception:
+                d["video_queries_default"] = []
             return d
     except HTTPException:
         raise
@@ -11197,7 +11203,7 @@ def _print_page_report(dish_name: str, batch: dict, absent_pool: list, saved_url
 
 
 
-async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dict:
+async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str, *, seats: int) -> dict:
     """The video lane's SEATS (docs/video-recipes-lane.md step 4, built 2026-11-24).
     Two classes are admitted: `description` (the whole recipe is written under
     the video) and `ingredients` (the ingredient list is written, the method is
@@ -11210,8 +11216,12 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
     `video_min_views_per_day` (default 10), whichever is higher; neither does
     one whose page does not state its views. See the comment at the bar.
 
+    A video found only by foreign-language lines needs `video_foreign_floor_pct`
+    of the bar (2026-12-23): a Greek cook's audience is smaller because fewer
+    people speak Greek.
+
     Runs after the web winners are saved and never competes with them: up to
-    `video_seats` (System -> Limits, default 3, cap 10) admitted videos are
+    `seats` (the dish's "Videos kept", default 5) admitted videos are
     extracted and saved as master rows with `_master.kind = "video"` for this
     dish, in lane order (views per day, set by the batch). Each passes the same
     save gate and right-dish guard as a web winner; a failure backfills from the
@@ -11230,11 +11240,11 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
            "seats": 0, "seated": 0, "saved": [], "dropped": []}
     try:
         from input.pipeline import system_config as _vcfg
-        seats = max(0, min(10, int(_vcfg.get_setting("video_seats", 3) or 0)))
         floor = max(0.0, float(_vcfg.get_setting("video_min_views_per_day", 10) or 0))
         check_mode = str(_vcfg.get_setting("video_method_check", "drop") or "drop").strip().lower()
     except Exception:
-        seats, floor, check_mode = 3, 10.0, "drop"
+        floor, check_mode = 10.0, "drop"
+    seats = max(0, min(dishes_lib.VIDEO_TOP_N_MAX, int(seats or 0)))
     out["seats"], out["floor"] = seats, floor
     out["notes"] = []
 
@@ -11361,13 +11371,23 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         _bar_txt = (f"{bar:,.0f} a day (the fixed minimum; {_pct:g}% of this dish's typical video, "
                     f"{_typical:,.0f} a day across {len(_field)} videos, would be lower)")
 
+    from intake.build_query_batch import foreign_floor_pct, is_foreign_line
+    _fpct = foreign_floor_pct()
+
+    def _bar_for(a):
+        """The bar for one video: relaxed when only foreign-language lines found it."""
+        hls = [h for h in (a.get("_hls") or []) if h]
+        return bar * _fpct / 100.0 if hls and all(is_foreign_line(h) for h in hls) else bar
+
     _linked = len(lane.get("link_pages") or [])
     if lane.get("results"):
         print(f"[REFRESH-DISH] VIDEOS for {canonical_name!r}: {lane.get('results')} found by the searches, "
               f"{lane.get('read', 0)} read. Up to {seats} are kept, "
               f"{'the highest OU first' if _rank_by_channel else 'the most watched first'}. Each video is "
               f"asked the same questions in order and stops at the first NO.")
-        print(f"[REFRESH-DISH] VIDEOS: to be watched enough for this dish a video needs {_bar_txt}.")
+        print(f"[REFRESH-DISH] VIDEOS: to be watched enough for this dish a video needs {_bar_txt}."
+              + (f" One found only by a foreign-language line needs {_fpct:g}% of that, "
+                 f"{bar * _fpct / 100.0:,.0f} a day." if _fpct < 100 and bar > 0 else ""))
         if _linked:
             print(f"[REFRESH-DISH] VIDEOS: {_linked} of them only link to a recipe on another page. Those "
                   f"pages compete with the web pages; the videos themselves are not candidates here.")
@@ -11394,14 +11414,16 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         for a in admitted:
             _av = a.get("_video") or {}
             _fv = _av.get("views_per_day")
-            if _fv is not None and _fv >= bar:
+            _abar = _bar_for(a)
+            if _fv is not None and _fv >= _abar:
                 _keep.append(a)
                 continue
             out["below_floor"] += 1
-            _why = (f"below the floor: {_fv:.1f} views/day (floor {bar:.1f})" if _fv is not None
-                    else f"below the floor: views not stated (floor {bar:.1f})")
+            _why = (f"below the floor: {_fv:.1f} views/day (floor {_abar:.1f})" if _fv is not None
+                    else f"below the floor: views not stated (floor {_abar:.1f})")
             out["dropped"].append({"url": a["url"], "reason": _why})
-            _early(2, f"{_views(_fv)}; this dish needs {bar:,.0f} a day", "too few views",
+            _early(2, f"{_views(_fv)}; this dish needs {_abar:,.0f} a day"
+                   + (" (a foreign-language line's share)" if _abar != bar else ""), "too few views",
                    a.get("title"), _av.get("channel"), _fv, a["url"])
         admitted = _keep
 
@@ -11426,7 +11448,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         out["notes"].append({"url": a["url"], "title": a.get("title") or "",
                              "reason": f"Video not considered: its title reads as {_what}, not this dish."})
         _reject(a, [(1, True, _written(_tv.get("class"))),
-                    (2, True, f"{_views(_tv.get('views_per_day'))}; this dish needs {bar:,.0f} a day")],
+                    (2, True, f"{_views(_tv.get('views_per_day'))}; this dish needs {_bar_for(a):,.0f} a day")],
                 3, f"the title reads as {_what}", "title is another dish",
                 str(a.get("_dropped_reason") or f"off-dish title: {_what}"))
     admitted = _tkept
@@ -11522,7 +11544,7 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str) -> dic
         _v = a.get("_video") or {}
         _vclass = _v.get("class")
         trail = [(1, True, _written(_vclass)),
-                 (2, True, f"{_views(_v.get('views_per_day'))}; this dish needs {bar:,.0f} a day")]
+                 (2, True, f"{_views(_v.get('views_per_day'))}; this dish needs {_bar_for(a):,.0f} a day")]
         _tver = a.get("_title_verdict")
         if _tver == "same":
             trail.append((3, True, ""))
@@ -12049,6 +12071,19 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
         _src_disp = f"  (translated from {r['q_src']!r})" if r.get("q_src") else ""
         print(f"  {r['q']!r}: up to {r['n'] or top_serp} results, searched in country {r['gl']}, "
               f"language {r['hl']}{_keep_disp}{_src_disp}")
+    # THE DISH'S YOUTUBE SEARCH (2026-12-23): on/off, its lines and the most
+    # videos kept are the dish's own, set on its Search tab.
+    _video_cfg = {"search": bool(dish.get("video_search", True)),
+                  "rows": dishes_lib.video_lines(dish),
+                  "top_n": int(dish.get("video_top_n_effective") or dishes_lib.VIDEO_TOP_N_DEFAULT)}
+    if _video_cfg["search"]:
+        print(f"Videos: keep up to {_video_cfg['top_n']}. Its YouTube lines"
+              + ("" if dish.get("video_query_rows") else " (from its web lines)") + ":")
+        for r in _video_cfg["rows"]:
+            print(f"  {r['q']!r}: up to {r.get('n') or 20} results, country {r.get('gl') or 'any'}, "
+                  f"language {r.get('hl') or 'en'}")
+    else:
+        print("Videos: YouTube is not searched for this dish (switched off on its Search tab).")
     print(f"[REFRESH-DISH] {canonical_name!r} starting")
 
     # Editor's Choice awards are NOT injected into the candidate pool any more.
@@ -12098,6 +12133,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             top_n_final=top_final,
             extra_urls=None,   # see the Editor's Choice note above — awards don't compete
             handed=_handed or None,
+            video=_video_cfg,
             should_cancel=_should_cancel,
         )
         if _handed:   # taken: marked only once the run got past the search
@@ -12543,7 +12579,7 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     # VIDEO LANE: its own seats, after the web winners, never competing with them.
     try:
         video_summary = await _seat_video_lane(
-            canonical_name, batch_result.get("video_lane") or {}, now_iso)
+            canonical_name, batch_result.get("video_lane") or {}, now_iso, seats=_video_cfg["top_n"])
     except Exception as _vle:
         if type(_vle).__name__ == "JobCancelled":
             raise

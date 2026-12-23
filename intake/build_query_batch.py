@@ -305,14 +305,36 @@ _VIDEO_HOSTS = frozenset({"youtube.com", "youtu.be"})
 _VIDEO_ADMITTED = frozenset({"description", "ingredients"})
 
 
-def _video_search(dish: str, entries: list[dict], query_rows: list[dict], should_cancel=None) -> dict:
+def foreign_floor_pct() -> float:
+    """The share of the views floor a video found by a foreign-language line
+    must reach (`video_foreign_floor_pct`, default 50). A Greek cook's audience
+    is smaller because fewer people speak Greek, not because the video is
+    worse: the web lane excuses foreign lines from its OU floor for the same
+    reason."""
+    try:
+        from input.pipeline.system_config import get_setting as _gs
+        return max(0.0, min(100.0, float(_gs("video_foreign_floor_pct", 50) or 0)))
+    except Exception:
+        return 50.0
+
+
+def is_foreign_line(hl: str) -> bool:
+    """A line (or a video found only by such lines) searched in a language that
+    is not this instance's own."""
+    base = (normalize_lang(instance_base_language()) or "en")[:2]
+    return bool(hl) and (normalize_lang(hl) or hl)[:2] != base
+
+
+def _video_search(dish: str, entries: list[dict], video: dict, should_cancel=None) -> dict:
     """The video lane's OWN search: YouTube's search box (2026-12-21; replaces
     the 2026-11-27 Google "site:youtube.com" query, which was English only and
     ran only when the web results were short of videos).
 
-    Every refresh searches YouTube with the dish's lines (intake/youtube_search:
-    its web lines without search operators, one per language, so the
-    native-language line finds the home cooks an English search never shows).
+    Every refresh searches YouTube with the dish's YouTube lines (its own, set
+    on the dish form, or else its web lines without search operators, one per
+    language: intake/youtube_search.default_lines), each to its own number of
+    results, so the native-language line finds the home cooks an English
+    search never shows.
     The results page states each video's views, age and length, so two
     things are set aside before any watch page is read, for free: uploads under
     `video_min_age_days` and videos under the views floor
@@ -321,22 +343,28 @@ def _video_search(dish: str, entries: list[dict], query_rows: list[dict], should
     acquisition ledger with its figures and why (gate 'video:search-skipped'):
     the video OU fit learns from them too. The rest join `entries` to be read.
 
-    Setting `video_search` (on/off). -> {ran, lines, found, added, skipped}."""
+    A line in a foreign language sets aside on `foreign_floor_pct()` of the
+    floor (2026-12-23). Each result carries its line's language (`hl`) into
+    the ledger, so the curve can one day be fitted per language.
+
+    `video` = the dish's {search, rows, top_n} (save_recipe_api's dish refresh):
+    search off or no seats = no YouTube search. -> {ran, lines, found, added, skipped}."""
     out = {"ran": False, "lines": [], "found": 0, "added": 0, "skipped": {}}
+    if not video.get("search") or int(video.get("top_n") or 0) <= 0:
+        return out
     try:
         from input.pipeline.system_config import get_setting as _gs
-        if not _gs("video_search", True) or int(_gs("video_seats", 3) or 0) <= 0:
-            return out
         floor = float(_gs("video_min_views_per_day", 10) or 0)
     except Exception:
         floor = 10.0
+    foreign_pct = foreign_floor_pct()
     import json as _json
     from intake import youtube_search as _yts
     from videokit.ids import youtube_id
     from videokit.youtube import watch_url
     from input.pipeline import acquisition as _acq
     from input.pipeline.video_score import min_age_days
-    lines = _yts.default_lines(query_rows)
+    lines = video.get("rows") or []
     if not lines:
         return out
     out.update(ran=True, lines=[ln["q"] for ln in lines])
@@ -346,27 +374,31 @@ def _video_search(dish: str, entries: list[dict], query_rows: list[dict], should
         if should_cancel and should_cancel():
             from input.pipeline.jobs import JobCancelled
             raise JobCancelled("cancelled during the video search")
-        results = _yts.search(ln["q"], gl=ln.get("gl") or "", log=print)
-        print(f"      [video] YouTube search {ln['q']!r}: {len(results)} videos")
+        hl = ln.get("hl") or "en"
+        line_floor = floor * foreign_pct / 100.0 if is_foreign_line(hl) else floor
+        results = _yts.search(ln["q"], hl=hl, gl=ln.get("gl") or "", want=ln.get("n") or 20, log=print)
+        print(f"      [video] YouTube search {ln['q']!r}: {len(results)} videos"
+              + (f" (a {hl} line: set aside under {line_floor:,.1f} views a day, {foreign_pct:g}% of the "
+                 f"floor of {floor:,.0f})" if line_floor != floor else ""))
         for r in results:
             out["found"] += 1
             if r.video_id in seen:
                 continue
             seen.add(r.video_id)
             why = (f"under {min_age} days old" if r.age_days is not None and r.age_days < min_age
-                   else "under the views floor" if r.views_per_day is None or r.views_per_day < floor
+                   else "under the views floor" if r.views_per_day is None or r.views_per_day < line_floor
                    else None)
             url = watch_url(r.video_id)
             if why:
                 out["skipped"][why] = out["skipped"].get(why, 0) + 1
-                notes = {"source": _yts.METHOD, "rank": r.rank, "lines": [ln["q"]], "channel": r.channel,
+                notes = {"source": _yts.METHOD, "rank": r.rank, "lines": [ln["q"]], "hl": hl, "channel": r.channel,
                          "channel_id": r.channel_id, "views": r.views, "age_days": r.age_days,
                          "views_per_day": r.views_per_day, "length_s": r.length_s, "skipped": why}
                 _acq.record_video(url, "search-skipped", admitted=False, notes=_json.dumps(
                     {k: v for k, v in notes.items() if v not in (None, "", [])}, ensure_ascii=False))
                 continue
             entries.append({"url": url, "title": r.title, "google_rank": None, "domain": "youtube.com",
-                            "_queries": [ln["q"]], "_hls": [ln.get("hl") or "en"], "_lines": [ln["q"]],
+                            "_queries": [ln["q"]], "_hls": [hl], "_lines": [ln["q"]],
                             "_video_search": True, "_yt_rank": r.rank})
             out["added"] += 1
     return out
@@ -427,6 +459,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
         e["_video"] = res.figures()
         vpd = e["_video"].get("views_per_day")
         notes = {"rank": e.get("google_rank"), "lines": e.get("_lines") or [],
+                 "hl": "/".join(sorted(set(e.get("_hls") or []))) or None,
                  **{k: v for k, v in e["_video"].items() if k not in ("class", "method")},
                  "views_per_day_method": e["_video"].get("method"),
                  "link": res.links[0] if (cls == "link" and res.links) else None}
@@ -461,7 +494,7 @@ def _read_video_results(entries: list[dict], should_cancel=None) -> dict:
                 "title": res.title or e.get("title") or "",
                 "google_rank": e.get("google_rank"),
                 "_lines": e.get("_lines") or [], "_queries": e.get("_queries") or [],
-                "_video": e["_video"]})
+                "_hls": e.get("_hls") or [], "_video": e["_video"]})
         if not admitted and cls in ("transcript", "none"):
             # NOT CONSIDERED (curator decision 2026-11-24: no transcript-only
             # class). Nothing is written under the video, so there is no
@@ -2170,6 +2203,7 @@ def build_batch(
     top_n_final: int = DEFAULT_TOP_FINAL,
     extra_urls: Optional[list[str]] = None,
     handed: Optional[list[dict]] = None,
+    video: Optional[dict] = None,
     should_cancel=None,
 ) -> dict:
     """Run the full front-end pipeline. Accepts a single query string, a
@@ -2184,6 +2218,9 @@ def build_batch(
     multi-query (since neither phrasing alone is the right name);
     optional for single-query (defaults to the query string itself).
     Carried through to per-entry stamps for downstream consumption.
+
+    `video` = the dish's YouTube search, {search, rows, top_n} (rows already
+    resolved to locales). None = no YouTube search (a command-line batch).
     """
     # Normalize to canonical query rows (one shape for the SERP stage);
     # `queries` stays the plain-string projection for every downstream
@@ -2279,7 +2316,7 @@ def build_batch(
     # Video lane, admission read (ledger first - counts, seats nothing).
     _cc("the video search")
     try:
-        _vs = _video_search(dish, entries, query_rows, should_cancel=should_cancel)
+        _vs = _video_search(dish, entries, video or {}, should_cancel=should_cancel)
         if _vs["ran"]:
             _sk = ", ".join(f"{n} {why}" for why, n in _vs["skipped"].items())
             print(f"      [video] YouTube searched with {len(_vs['lines'])} line(s): {_vs['found']} results, "

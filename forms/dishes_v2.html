@@ -394,6 +394,31 @@
     });
     function collectQueryRows(boxId){ return QueryRows.collect(boxId); }
 
+    /* THE DISH'S YOUTUBE SEARCH (2026-12-23, curator: "handled the same way
+       'foreign' is.. at the 'dish level'"). The same row editor as the web lines,
+       without Reserve: each line is one YouTube search with its own number of
+       results (20 a page, up to 60) and language. A dish with no lines of its own
+       searches its web lines without operators (video_queries_default, shown
+       here as "from the web lines"); its lines become its own once edited. */
+    const VIDEO_QROWS = Object.assign({}, DISH_QROWS, {
+      reserve: false, nPlaceholder: '20', nMax: 60, addButton: false,
+      nTitle: 'Videos this line looks at (blank = 20, one results page; up to 60)',
+      queryPlaceholder: 'what to type into YouTube\'s search box',
+      queryInfoTitle: 'YouTube search lines',
+      queryInfo: 'Each line is one search in YouTube&#39;s own search box. Every result it finds is checked for free from the results page (views, age, length); only those over the views floor are opened and read.<br><br><b>Results</b>: how many videos the line looks at. One results page is 20; more come 20 at a time, up to 60. Past 40 or so they are seldom about the dish.<br><b>Language / Country</b>: write the line in that language (the Translate button helps). A video found only by a foreign-language line needs a smaller share of the views floor (System &rarr; Limits), since fewer people speak that language.<br><br>Search operators (quotes, -word, site:) mean nothing to YouTube; leave them out.',
+    });
+    let _videoOwn = false;   // the dish's YouTube lines are its own (else derived from the web lines)
+    function initVideoRows(d){
+      _videoOwn = !!(d.video_query_rows && d.video_query_rows.length);
+      QueryRows.init('qrows_video', _videoOwn ? d.video_query_rows : (d.video_queries_default || []), VIDEO_QROWS);
+      paintVideoOrigin();
+    }
+    function paintVideoOrigin(){
+      const n = $('#videoOrigin'); if (!n) return;
+      n.textContent = _videoOwn ? "This dish's own lines." : 'From the web lines (no operators, one per language). Edit one to make them this dish\'s own.';
+      $('#videoUseWeb').style.display = _videoOwn ? '' : 'none';   // .d-fbtn's display beats [hidden]
+    }
+
     /* ALIAS -> SEARCH LINE (2026-11-27). A refresh searches the web with the
        dish's search lines ONLY; aliases feed matching and the in-app search,
        never the web search. Searching every alias automatically would mostly
@@ -1087,6 +1112,27 @@
           </div>
         </section>
 
+        <section class="ed-block">
+          <h3 class="ed-block-label">YouTube search
+            <button type="button" class="info-dot" data-info-title="YouTube search" data-info="Each refresh searches YouTube itself with these lines, after the web search. Every video found is checked from the results page; those watched enough are read, and the best are kept as this dish&#39;s videos. They never take a web recipe&#39;s place.<br><br><b>Videos kept</b>: the most videos kept from all the lines together, the strongest against its own channel first. Each one kept is extracted like a web recipe, and a spoken method is checked against the video.<br><br>Switch the search off for a dish whose videos are never recipes (a drink everyone pours the same way, say).">i</button></h3>
+          <div class="ed-form-grid">
+            <div class="ed-field"><label for="f_video_search">Search YouTube for this dish</label>
+              <select id="f_video_search">
+                <option value="1" ${d.video_search !== false ? 'selected' : ''}>Yes</option>
+                <option value="0" ${d.video_search === false ? 'selected' : ''}>No</option>
+              </select></div>
+            <div class="ed-field"><label for="f_video_top_n">Videos kept <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(from all its lines together)</span></label>
+              <input id="f_video_top_n" type="number" min="1" max="20" value="${d.video_top_n ?? ''}" placeholder="5"></div>
+          </div>
+          <div class="ed-field full" style="margin-top:12px">
+            <div class="d-fhead"><label>YouTube search lines</label>
+              <button type="button" class="d-fbtn" id="videoUseWeb" style="display:none" title="Go back to the lines made from the web lines. Nothing is saved until you Save.">Use the web lines</button>
+              <button type="button" class="d-fbtn" data-qrows-add="qrows_video" title="Add an empty YouTube line. Nothing is saved until you Save.">Add line</button></div>
+            <p class="d-note" id="videoOrigin" style="margin:0 0 8px"></p>
+            ${QueryRows.blockHtml('qrows_video', VIDEO_QROWS)}
+          </div>
+        </section>
+
         </div>
         <div role="tabpanel" class="d-panel" id="p_search" aria-labelledby="tab_search"><p class="d-panel-note">Where a run looks for this dish. Saved with the Save button.</p>
         <section class="ed-block">
@@ -1278,6 +1324,13 @@
       });
       initQueryRows('qrows_edit', d.query_rows);
       paintFetchTotal('qrows_edit', 'f_serp', 'fetchTotal_edit');
+      initVideoRows(d);
+      $('#qrows_video').addEventListener('input', () => { if (!_videoOwn){ _videoOwn = true; paintVideoOrigin(); } });
+      $('#videoUseWeb').addEventListener('click', () => {
+        QueryRows.init('qrows_video', d.video_queries_default || [], VIDEO_QROWS);
+        _videoOwn = false; paintVideoOrigin();
+        if (!_dirty){ _dirty = true; updateBar(); }
+      });
       initAliasChips(d);
       initDescRetry(d);
       _dirty = false; _famPending = new Map(); _saveState = 'idle'; _delArmed = false;
@@ -2073,9 +2126,17 @@
       const reservedTotal = qr.rows.reduce((s, r) => s + (r.keep || 0), 0);
       if (reservedTotal > final)
         { warnHint(`Reserved seats total ${reservedTotal} but only ${final} winners are kept — lower a Reserve or raise Winners`); return false; }
+      const vq = _videoOwn ? collectQueryRows('qrows_video') : {rows: null};
+      if (vq.error) { warnHint('YouTube lines: ' + vq.error); return false; }
+      const vTopRaw = $('#f_video_top_n').value.trim();
+      const vTop = vTopRaw === '' ? null : parseInt(vTopRaw, 10);
+      if (vTopRaw !== '' && !(vTop >= 1 && vTop <= 20)) { warnHint('Videos kept must be 1 to 20 (or blank for 5)'); return false; }
       const ttlRaw = $('#f_ttl').value.trim();
       const body = {
         query_rows: qr.rows, top_n_serpapi: serp, top_n_final: final,
+        video_search: $('#f_video_search').value === '1',
+        video_top_n: vTop,
+        video_query_rows: vq.rows,
         refresh_ttl_days: ttlRaw === '' ? null : parseInt(ttlRaw, 10),
         notes: $('#f_notes').value.trim(),
         description: ($('#f_description') ? $('#f_description').value.trim() : (d.description || '')) || null,
@@ -2616,7 +2677,7 @@
     function okToLeave(){ return !isDirty() || confirm('This dish has unsaved changes. Leave without saving?'); }
     const _markDirty = (e) => {
       const t = e.target;
-      if (!t || !(/^f_/.test(t.id || '') || (t.closest && t.closest('#qrows_edit')))) return;
+      if (!t || !(/^f_/.test(t.id || '') || (t.closest && t.closest('#qrows_edit, #qrows_video')))) return;
       if (!_dirty){ _dirty = true; updateBar(); }
     };
     // Grow-to-fit: height follows content so the box never scrolls inside

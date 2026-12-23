@@ -228,6 +228,19 @@ def ensure_dishes_table(conn: sqlite3.Connection) -> None:
     # ONLY by dish_parents.decide() from a curator-approved proposal, never inferred.
     if "parent" not in cols:
         conn.execute("ALTER TABLE dishes ADD COLUMN parent TEXT")
+    # THE DISH'S YOUTUBE SEARCH (2026-12-23, curator: "handled the same way
+    # 'foreign' is.. at the 'dish level'"). Replaces the System switches
+    # `video_search` and `video_seats`, which applied to every dish alike.
+    #   video_search  INTEGER  NULL/1 = search YouTube for this dish, 0 = don't
+    #   video_top_n   INTEGER  the most videos kept, from all its lines together
+    #                          (NULL = VIDEO_TOP_N_DEFAULT)
+    #   video_queries TEXT     JSON rows shaped like `queries` ({q, n, gl, hl,
+    #                          q_src}); NULL = derived from the web lines
+    #                          (intake.youtube_search.default_lines)
+    if "video_search" not in cols:
+        conn.execute("ALTER TABLE dishes ADD COLUMN video_search INTEGER")
+        conn.execute("ALTER TABLE dishes ADD COLUMN video_top_n INTEGER")
+        conn.execute("ALTER TABLE dishes ADD COLUMN video_queries TEXT")
     # last_run_rejects column was briefly added 2026-05-27 then moved
     # to dish_rejects table — column stays nullable + unused for
     # forward-compat with rows created during the brief window.
@@ -711,6 +724,19 @@ def normalize_query_rows(raw) -> list[dict]:
     return out
 
 
+def video_lines(dish: dict) -> list[dict]:
+    """The YouTube lines a dish searches, locales resolved: its own
+    (`video_query_rows`, set on the dish form) or, when it has none, its web
+    lines without search operators, one per language
+    (intake.youtube_search.default_lines). [{q, n, gl, hl, q_src}]."""
+    own = dish.get("video_query_rows")
+    if own:
+        return resolve_query_locales([dict(r) for r in own], dish.get("source_language"))
+    from intake.youtube_search import default_lines
+    web = resolve_query_locales([dict(r) for r in (dish.get("query_rows") or [])], dish.get("source_language"))
+    return [dict(r, n=None, q_src=None) for r in default_lines(web)]
+
+
 def line_key(row: dict) -> str:
     """Identity of ONE search line: its text AND its locale.
 
@@ -802,13 +828,20 @@ def row_to_dict(row: tuple) -> dict:
      identity_card_json, competitiveness_pct, field_clout, display_name,
      source_language, aliases_json, story, ethnicity, origin_region,
      cook_notes_json, preview_image, story_source, ethnicity_source,
-     origin_region_source, cook_notes_source, editorial_enriched_at, parent) = row
+     origin_region_source, cook_notes_source, editorial_enriched_at, parent,
+     video_search, video_top_n, video_queries_json) = row
     try:
         queries_raw = json.loads(queries_json) if queries_json else []
     except Exception:
         queries_raw = []
     query_rows = normalize_query_rows(queries_raw)
     queries = [r["q"] for r in query_rows]
+    try:
+        video_raw = (video_queries_json if isinstance(video_queries_json, list)
+                     else json.loads(video_queries_json) if video_queries_json else None)
+    except Exception:
+        video_raw = None
+    video_rows = normalize_query_rows(video_raw) if video_raw else None
     try:
         ou_fit = json.loads(last_ou_fit) if last_ou_fit else None
     except Exception:
@@ -881,6 +914,13 @@ def row_to_dict(row: tuple) -> dict:
         # PARENT DISH (dish parent plan, 2026-12-05): the parent's immutable `name`,
         # None = top of its family. Written only through dish_parents.decide()/unlink().
         "parent": parent,
+        # The dish's YouTube search: on unless switched off; the most videos kept;
+        # its own lines (None = the web lines without operators, which the dish
+        # endpoint shows as `video_queries_default`).
+        "video_search": video_search is None or bool(video_search),
+        "video_top_n": video_top_n,
+        "video_top_n_effective": video_top_n or VIDEO_TOP_N_DEFAULT,
+        "video_query_rows": video_rows,
         # rejects fetched on-demand via /dishes/<name>/rejects
     }
 
@@ -902,7 +942,7 @@ _SELECT_ALL_COLS = (
     "competitiveness_pct, field_clout, display_name, source_language, aliases, "
     "story, ethnicity, origin_region, cook_notes, preview_image, "
     "story_source, ethnicity_source, origin_region_source, cook_notes_source, "
-    "editorial_enriched_at, parent"
+    "editorial_enriched_at, parent, video_search, video_top_n, video_queries"
 )
 
 
@@ -1261,7 +1301,18 @@ _PATCHABLE = {
     "refresh_ttl_days", "notes",
     "description", "display_name", "source_language", "aliases",
     "story", "ethnicity", "origin_region", "cook_notes",
+    "video_search", "video_top_n", "video_query_rows",
 }
+
+# Videos a dish keeps from all its YouTube lines together, when it states no
+# number of its own (curator 2026-12-23: "default to 5").
+VIDEO_TOP_N_DEFAULT = 5
+# The most a dish may keep; each kept video is extracted (a model call) and,
+# when spoken, method-checked (another).
+VIDEO_TOP_N_MAX = 20
+# Results one YouTube line may look at. One results page holds about 20; more
+# come 20 at a time, as when scrolling. Past ~60 they are rarely about the dish.
+VIDEO_LINE_MAX = 60
 
 # ISO 639-1 codes the translator can actually handle — _LANG_NAMES in
 # intake/translate.py is the source of truth; '' clears the field back to
@@ -1464,6 +1515,31 @@ def update_dish(conn: sqlite3.Connection, name: str, patch: dict) -> Optional[di
             params.append(json.dumps(cleaned, ensure_ascii=False))
         else:
             sets.append("aliases = NULL")
+
+    if "video_search" in patch:
+        sets.append("video_search = ?")
+        params.append(1 if bool(patch["video_search"]) else 0)
+    if "video_top_n" in patch:
+        raw = patch["video_top_n"]
+        if raw is None or raw == "":
+            sets.append("video_top_n = NULL")
+        else:
+            v = int(raw)
+            if not 1 <= v <= VIDEO_TOP_N_MAX:
+                raise ValueError(f"videos kept must be 1 to {VIDEO_TOP_N_MAX}")
+            sets.append("video_top_n = ?")
+            params.append(v)
+    if "video_query_rows" in patch:
+        raw = patch["video_query_rows"]
+        if raw is None or raw == [] or raw == "":
+            # Cleared -> the lines are derived from the web lines again.
+            sets.append("video_queries = NULL")
+        else:
+            rows = validate_query_rows(raw, max_n=VIDEO_LINE_MAX)
+            for r in rows:
+                r.pop("keep", None)   # no reserved seats on the video side
+            sets.append("video_queries = ?")
+            params.append(json.dumps(rows, ensure_ascii=False))
 
     if "source_language" in patch:
         sl = patch["source_language"]

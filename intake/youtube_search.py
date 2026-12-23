@@ -17,6 +17,12 @@ native-language line as written).
 
 Read by text the page shows (ytInitialData); a layout change loses figures
 rather than inventing them. Free; paced like the other YouTube reads.
+
+MORE THAN ONE PAGE (2026-12-23): a line may ask for more than the ~20 a results
+page holds. The rest come as YouTube serves them when you scroll: the page ends
+with a continuation token, and posting it to the page's own search endpoint
+returns the next ~20 and the next token. Free, like the first page; a refused
+next page ends the line with what it has.
 """
 from __future__ import annotations
 
@@ -70,9 +76,11 @@ def _length(text: str) -> Optional[int]:
     return s
 
 
-def parse_results(data: dict) -> list[SearchResult]:
-    """Every video on a results page's ytInitialData, in page order (ads,
-    channels, playlists and Shorts shelves are not videoRenderers)."""
+def parse_results(data: dict, *, start: int = 0) -> list[SearchResult]:
+    """Every video on a results page's ytInitialData (or a continuation
+    response), in page order (ads, channels, playlists and Shorts shelves are
+    not videoRenderers). `start` = how many results came before this page, so
+    rank counts on across pages."""
     out: list[SearchResult] = []
 
     def walk(o):
@@ -87,7 +95,7 @@ def parse_results(data: dict) -> list[SearchResult]:
                     channel=(owner.get("text") or "").strip(), channel_id=browse.get("browseId") or "",
                     views=parse_count(re.sub(r"\s*views?$", "", views_txt.strip(), flags=re.I)) if views_txt else None,
                     age_days=parse_age_days(_text(v.get("publishedTimeText"))),
-                    length_s=_length(_text(v.get("lengthText"))), rank=len(out) + 1))
+                    length_s=_length(_text(v.get("lengthText"))), rank=start + len(out) + 1))
                 return
             for x in o.values():
                 walk(x)
@@ -99,14 +107,66 @@ def parse_results(data: dict) -> list[SearchResult]:
     return out
 
 
-def search(query: str, *, hl: str = "en", gl: str = "", timeout: float = 20.0, log=print) -> list[SearchResult]:
-    """One YouTube search. [] when the page could not be read. The page itself
-    stays in English (hl=en) so "3y ago" and "1.2K views" parse; `gl` steers
-    the results to a country, and the query's own language does the rest."""
+def continuation_token(data: dict) -> str:
+    """The token for the next page of results ('' = no more): the last
+    continuationItemRenderer on a results page or a continuation response."""
+    found = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            c = o.get("continuationItemRenderer")
+            if isinstance(c, dict):
+                tok = (((c.get("continuationEndpoint") or {}).get("continuationCommand") or {}).get("token"))
+                if tok:
+                    found.append(tok)
+                return
+            for x in o.values():
+                walk(x)
+        elif isinstance(o, list):
+            for x in o:
+                walk(x)
+
+    walk(data)
+    return found[-1] if found else ""
+
+
+def _client_version(html_text: str) -> str:
+    m = re.search(r'"INNERTUBE_CLIENT_VERSION"\s*:\s*"([^"]+)"', html_text or "")
+    return m.group(1) if m else "2.20241201.00.00"
+
+
+def _next_page(token: str, version: str, gl: str, timeout: float, session=None) -> Optional[dict]:
+    """The next ~20 results for a continuation token, or None when refused."""
+    import requests
+    from videokit.youtube import USER_AGENT
+    body = {"context": {"client": {"clientName": "WEB", "clientVersion": version, "hl": "en",
+                                   **({"gl": gl.upper()} if gl else {})}},
+            "continuation": token}
+    r = (session or requests).post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", json=body,
+                                   headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
+                                   cookies={"CONSENT": "YES+1", "SOCS": "CAI"}, timeout=timeout)
+    if r.status_code != 200:
+        return None
+    try:
+        return r.json()
+    except ValueError:
+        return None
+
+
+def search(query: str, *, hl: str = "en", gl: str = "", want: int = 20, timeout: float = 20.0,
+           log=print) -> list[SearchResult]:
+    """One YouTube search, up to `want` videos (capped at the dish module's
+    VIDEO_LINE_MAX). [] when the page could not be read. The page itself stays
+    in English (hl=en) so "3y ago" and "1.2K views" parse; `gl` steers the
+    results to a country, and the query's own language does the rest. Past the
+    first page, the next pages are asked for the way the first was read (free
+    or paid)."""
+    from input.pipeline.dishes import VIDEO_LINE_MAX
+    want = max(1, min(int(want or 20), VIDEO_LINE_MAX))
     from intake.youtube_source import paid_session, record_paid
     from videokit.youtube import get_page, page_data
     params = {"search_query": query, **({"gl": gl.upper()} if gl else {})}
-    data = None
+    data, html, used = None, "", None
     # Free first; when YouTube refuses (an error status, or a page with no
     # results data - its "unusual traffic" page), once more through the paid
     # unblocker, at most `youtube_search_paid_max_per_run` times in one run
@@ -129,6 +189,7 @@ def search(query: str, *, hl: str = "en", gl: str = "", timeout: float = 20.0, l
         try:
             r = get_page("https://www.youtube.com/results", params=params, timeout=timeout, session=sess)
             data = page_data(r.text, "ytInitialData") if r.status_code == 200 else None
+            html, used = r.text, sess
             if route == "paid":
                 record_paid(r.url, bool(data), "" if data else f"search: HTTP {r.status_code}: {r.text[:200]}",
                             r.status_code, len(r.content))
@@ -140,6 +201,23 @@ def search(query: str, *, hl: str = "en", gl: str = "", timeout: float = 20.0, l
         except Exception as e:                                      # network: try the next route
             log(f"[YT-SEARCH] {query!r}: {route} route failed: {type(e).__name__}: {e}")
     results = parse_results(data or {})
+    token, version, seen = continuation_token(data or {}), _client_version(html), {x.video_id for x in results}
+    while data and token and len(results) < want:
+        try:
+            more = _next_page(token, version, gl, timeout, session=used)
+        except Exception as e:                                      # network: keep what we have
+            log(f"[YT-SEARCH] {query!r}: the next page failed after {len(results)}: {type(e).__name__}: {e}")
+            break
+        if not more:
+            log(f"[YT-SEARCH] {query!r}: the next page was refused after {len(results)} results")
+            break
+        page = [x for x in parse_results(more, start=len(results)) if x.video_id not in seen]
+        if not page:
+            break
+        seen.update(x.video_id for x in page)
+        results += page
+        token = continuation_token(more)
+    results = results[:want]
     for x in results:
         x.query, x.hl = query, hl or "en"
     return results
