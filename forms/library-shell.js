@@ -2471,7 +2471,13 @@
   // input/change like typing (so a form's Save lights up).
   // data-kit="off" on a field leaves it alone; data-copy="off" drops copy (a short field). Icons act on the LIVE value.
   // ---------------------------------------------------------------------------
-  const fieldLaunchers = {};
+  const fieldLaunchers = {
+    // A record name's arrow opens that record's own editor, in this tab (inside
+    // BCC). A page may replace one (the dish editor opens a dish in place).
+    dish:    function (v) { window.location.assign('/forms/dishes_v2.html?dish=' + encodeURIComponent(v)); },
+    domain:  function (v, el) { window.location.assign('/forms/domains.html?domain=' + encodeURIComponent((el && el.dataset.domain) || v)); },
+    channel: function (v, el) { window.location.assign('/forms/channels.html#' + encodeURIComponent((el && el.dataset.channel) || v)); },
+  };
   const _FK_SVG = {
     url:    '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
@@ -2601,8 +2607,90 @@
     (root || document).querySelectorAll('input,textarea').forEach(dressField);
   }
 
+  // ---- tabs (curator 2026-12-23: the dish form's tabs, on every form) --------
+  // Markup: a tablist of buttons, each naming its panel by aria-controls.
+  //   <div class="ls-tabs" role="tablist" aria-label="Recipe sections">
+  //     <button type="button" role="tab" data-tab="recipe" aria-controls="p_recipe">Recipe</button> …
+  //   </div>
+  //   <div role="tabpanel" id="p_recipe" class="ls-panel"> … </div>
+  // LibraryShell.tabs(list, { storageKey, initial, onShow }) wires it and returns
+  // { show(key, focus), current() }. The open tab is kept for the session under
+  // storageKey. Hidden panels are hidden="until-found", so find-in-page still
+  // reaches them and opens their tab. A tab may carry a small note
+  // (<span class="ls-tab-note">) saying what is in it.
+  let _tabsCss = false;
+  function _tabsEnsure() {
+    if (_tabsCss) return;
+    _tabsCss = true;
+    const st = document.createElement('style');
+    st.id = 'ls-tabs-css';
+    st.textContent =
+      '.ls-tabs{display:flex;gap:4px;margin:18px 0 0;border-bottom:1px solid var(--line,#e9e4dc);overflow-x:auto;' +
+        'scrollbar-width:none;scroll-snap-type:inline proximity}' +
+      '.ls-tabs [role="tab"]{flex:none;position:relative;min-height:44px;padding:0 16px;border:0;background:none;' +
+        'font:inherit;font-size:.92rem;font-weight:600;color:var(--muted,#74695f);cursor:pointer;scroll-snap-align:start;' +
+        'border-radius:10px 10px 0 0;display:inline-flex;align-items:center;gap:7px}' +
+      '.ls-tabs [role="tab"]:hover{color:var(--ink,#1d1d1f);background:var(--card,#fff)}' +
+      '.ls-tabs [aria-selected="true"]{color:var(--accent-dark,#6f4628)}' +
+      '.ls-tabs [aria-selected="true"]::after{content:"";position:absolute;inset:auto 8px 0;border-block-end:3px solid var(--accent,#8a5a3b)}' +
+      '.ls-tabs [role="tab"]:focus-visible{outline:3px solid var(--accent,#8a5a3b);outline-offset:-3px}' +
+      '.ls-tab-note{font-weight:400;font-size:.78rem;color:var(--muted,#74695f)}' +
+      '.ls-tab-note:empty{display:none}' +
+      '.ls-panel{padding-top:14px}' +
+      // hidden="until-found" keeps the box (content-visibility), so drop its spacing
+      '[role="tabpanel"][hidden]{padding:0;margin:0;border:0}' +
+      '@media (pointer:coarse){.ls-tabs [role="tab"]{min-height:48px}}' +
+      '@media (prefers-reduced-motion:no-preference){.ls-tabs [role="tab"]{transition:color .15s,background-color .15s}}';
+    document.head.appendChild(st);
+  }
+  function tabs(list, opts) {
+    opts = opts || {};
+    _tabsEnsure();
+    const btns = () => Array.from(list.querySelectorAll('[role="tab"]')).filter(b => !b.hidden);
+    const keys = () => btns().map(b => b.dataset.tab);
+    const btn = k => list.querySelector('[role="tab"][data-tab="' + k + '"]');
+    const panel = b => b && document.getElementById(b.getAttribute('aria-controls'));
+    let cur = null;
+    function show(k, focus) {
+      const target = btn(k);
+      if (!target || target.hidden) return;
+      cur = k;
+      if (opts.storageKey) { try { sessionStorage.setItem(opts.storageKey, k); } catch (e) {} }
+      list.querySelectorAll('[role="tab"]').forEach(b => {
+        const on = b === target;
+        b.setAttribute('aria-selected', String(on));
+        b.tabIndex = on ? 0 : -1;
+        const p = panel(b);
+        if (p) { if (on) p.removeAttribute('hidden'); else p.hidden = 'until-found'; }
+      });
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+      if (focus) target.focus();
+      if (opts.onShow) opts.onShow(k, panel(target));
+    }
+    list.addEventListener('click', e => { const b = e.target.closest('[role="tab"]'); if (b) show(b.dataset.tab); });
+    list.addEventListener('keydown', e => {
+      const ks = keys(); let i = ks.indexOf(cur);
+      if (e.key === 'ArrowRight') i = (i + 1) % ks.length;
+      else if (e.key === 'ArrowLeft') i = (i - 1 + ks.length) % ks.length;
+      else if (e.key === 'Home') i = 0;
+      else if (e.key === 'End') i = ks.length - 1;
+      else return;
+      e.preventDefault(); show(ks[i], true);
+    });
+    list.querySelectorAll('[role="tab"]').forEach(b => {
+      b.setAttribute('aria-selected', 'false'); b.tabIndex = -1;
+      const p = panel(b);
+      if (p) { p.setAttribute('aria-labelledby', b.id || (b.id = 'tab_' + b.dataset.tab)); p.addEventListener('beforematch', () => show(b.dataset.tab)); }
+    });
+    let start = opts.initial;
+    if (opts.storageKey) { try { const s = sessionStorage.getItem(opts.storageKey); if (s && keys().includes(s)) start = s; } catch (e) {} }
+    show(keys().includes(start) ? start : keys()[0]);
+    return { show, current: () => cur };
+  }
+
   window.LibraryShell = {
     init,
+    tabs,
     initNav,
     dressField,
     dressFields,

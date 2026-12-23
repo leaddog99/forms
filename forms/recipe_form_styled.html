@@ -697,12 +697,10 @@
       margin-top: 2px;
     }
     .time-line .form-group { margin-bottom: 0; }
-    .time-line label { font-size: 0.72em; }
-    .time-line input { padding: 7px 9px; font-size: 0.9em; }
     .cat-line { grid-template-columns: repeat(2, 1fr); }
     .header-row {
       display: grid;
-      grid-template-columns: 1fr 1.05fr;
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
       gap: 28px;
       margin-bottom: 24px;
       align-items: start;
@@ -1173,92 +1171,84 @@
       box-shadow: none;
     }
 
-    /* Chapter selector — sits above the recipe name in the header row.
-       Cookbook-chapter classification (24-value flat enum) is auto-
-       populated at extract time; user override persists. */
-    .chapter-row {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin-bottom: 12px;
+    /* Tabs (LibraryShell.tabs): a short lede, an empty state, the cook head. */
+    .tab-lede { margin: 0 0 12px; font-size: 13px; color: var(--muted); }
+    #p_import .page-tray-open { margin: 8px 0 0; }
+    .cook-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 10px; }
+    .cook-status { font-size: 13px; color: var(--muted); }
+    .cook-panel { border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 8px 16px 16px; font-size: .92rem; line-height: 1.5; }
+    .cook-panel.hidden { display: none; }
+    .tab-empty { display: none; margin: 4px 0; font-size: 14px; color: var(--muted); }
+    .cook-panel.hidden ~ .tab-empty { display: block; }
+    #reworkBtn[style*="display: none"] ~ .cook-status:empty { display: none; }
+    #p_source .id-card { margin-bottom: 18px; }
+    #p_source .source-line { margin-top: 0; }
+
+    /* Where it sits: chapter, dish, domain, channel as full-size kit fields. */
+    .id-card {
+      margin: 0 0 24px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+      background: var(--card); border: 1px solid var(--line); border-radius: 10px;
     }
-    .chapter-label {
-      font-size: 0.72em;
-      color: var(--muted);
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      font-weight: 600;
+    .id-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+    .id-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+    .id-field[hidden] { display: none; }
+    .id-field label { margin: 0; }
+    .id-field input[readonly] { background: #fff; cursor: default; }
+    .id-help { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; font-size: 13px; color: var(--muted); min-height: 18px; }
+    .id-find {
+      font: inherit; font-size: 13px; color: var(--accent); background: none; border: 0;
+      padding: 0; min-height: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px;
     }
+    .id-find[hidden] { display: none; }
+    .id-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+    .id-foot .member-chips { margin: 0; flex: 1 1 auto; }
+    .id-foot .similar-block { margin: 0 0 0 auto; }
+    .id-foot .similar-block:has(#similarResults:not([hidden])) { flex-basis: 100%; }
     .chapter-select {
-      flex: 0 1 auto;
-      min-width: 220px;
-      padding: 6px 28px 6px 10px;
+      width: 100%;
+      height: 44px;
+      box-sizing: border-box;
+      padding: 0 36px 0 14px;
       font-family: Georgia, serif;
-      font-size: 0.95em;
+      font-size: 16px;
       color: var(--ink);
       background: #fff;   /* neutral like other inputs — --accent-soft is reserved for selection */
       border: 1px solid var(--line);
-      border-radius: 999px;
+      border-radius: 10px;
       cursor: pointer;
       appearance: none;
       background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'><path d='M0 0l5 6 5-6z' fill='%239b4a22'/></svg>");
       background-repeat: no-repeat;
-      background-position: right 10px center;
+      background-position: right 14px center;
     }
     .chapter-select:focus {
       outline: none;
       border-color: var(--accent);
       box-shadow: 0 0 0 3px var(--accent-soft);
     }
-    /* Dish, Domain and Channel beside the chapter: the chapter pill's look,
-       read-only. A field (label + pill) wraps as one unit; the launch sits
-       inside the pill, divided from the value by a hairline. */
-    .chapter-row { flex-wrap: wrap; }
-    .info-field { display: inline-flex; align-items: center; gap: 8px; }
-    .info-field[hidden] { display: none; }
-    .info-pill {
-      display: inline-flex;
-      align-items: center;
-      height: 36px;
-      box-sizing: border-box;
-      max-width: 22em;
-      font-family: Georgia, serif;
-      font-size: 0.95em;
-      color: var(--ink);
-      background: #fff;
-      border: 1px solid var(--line);
-      border-radius: 999px;
-      overflow: hidden;
+    @media (pointer: coarse) { .chapter-select { height: 48px; } }
+
+    /* View larger: under the hero image and beside the screenshot's label. */
+    .hero-tools { display: flex; justify-content: flex-end; margin-top: 8px; }
+    .shot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+    .shot-label { font-size: 13px; font-weight: 600; color: var(--ink); }
+    .view-larger {
+      display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px;
+      font: inherit; font-size: 14px; color: var(--accent); background: var(--card);
+      border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
     }
-    .info-val {
-      padding: 0 12px;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    .view-larger[hidden] { display: none; }
+    .view-larger svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    .view-larger:hover, .view-larger:focus-visible { border-color: var(--accent); outline: 0; }
+    .img-viewer { position: fixed; inset: 0; margin: auto; width: fit-content; height: fit-content; padding: 0; border: 0; border-radius: 16px; background: #1c1813; max-width: 94vw; max-height: 94vh; overflow: visible; }
+    .img-viewer::backdrop { background: rgba(28, 24, 19, .82); }
+    .img-viewer img { display: block; max-width: 94vw; max-height: 94vh; object-fit: contain; border-radius: 16px; }
+    .img-viewer-close {
+      position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      color: #fff; background: rgba(28, 24, 19, .7); border: 0; border-radius: 50%; cursor: pointer;
     }
-    .info-val.empty, .info-val.guess { color: var(--muted); }
-    .pill-launch {
-      flex: none;
-      width: 36px;
-      height: 100%;
-      padding: 0;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      color: var(--accent);
-      background: none;
-      border: none;
-      border-left: 1px solid var(--line);
-      cursor: pointer;
-    }
-    .pill-launch svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .pill-launch:hover, .pill-launch:focus-visible { color: #fff; background: var(--accent); outline: 0; }
-    .pill-launch[hidden] { display: none; }
-    @media (pointer: coarse) {
-      .info-pill { height: 44px; }
-      .pill-launch { width: 44px; }
-      .pill-launch svg { width: 24px; height: 24px; }
-    }
+    .img-viewer-close svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
 
     /* Scoring block: a hero figure, then four question cards (which dish,
        where it came from, do people use it, how strong against its peers).
@@ -1879,14 +1869,6 @@
         gap: 12px;
       }
 
-      /* Chapter pill: don't force a min-width that overflows.
-         Let it size to content but max out at the row width. */
-      .chapter-row { flex-wrap: wrap; gap: 8px; }
-      .chapter-select {
-        min-width: 0;
-        width: 100%;
-        font-size: 1em;
-      }
 
       /* Form inputs at 16px prevents iOS focus-zoom. The rest of
          the typography scales with body. */
@@ -2075,7 +2057,7 @@
        single source of truth for the palette + serif, aligning this form with the dish
        and editor forms. The local :root above is now a fallback. See tokens.css. -->
   <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
-  <script src="/forms/library-shell.js?v=20261221a"></script>
+  <script src="/forms/library-shell.js?v=20261223c"></script>
   <script src="/forms/image-well.js?v=20261219a"></script>
 </head>
 <body>
@@ -2299,54 +2281,14 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
            section (single DOM input). Removed from the main form to avoid
            DOM duplication; every reference is via getElementById("user_id"). -->
 
-      <!-- URL Extraction (server fetches HTML, pulls JSON-LD if present) -->
-      <div class="url-row">
-        <input type="url" id="extractUrlInput" placeholder="Paste a recipe URL — https://..." />
-        <button type="button" id="extractUrlBtn">Extract from URL</button>
-      </div>
 
-      <!-- Image Drop Zone for AI Extraction. tabindex=0 so it can take focus
-           and receive Ctrl+V paste events. contenteditable=true so the
-           browser also enables right-click → Paste (and iOS long-press →
-           Paste); the beforeinput handler in JS blocks everything except
-           insertFromPaste, so the div never accumulates typed text. -->
-      <div class="drop-zone" id="dropZone" tabindex="0" contenteditable="true">
-        <svg class="drop-zone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-          <path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
-        </svg>
-        <div class="drop-zone-text">Drop or paste a .md file, image, PDF, URL, or selected recipe text</div>
-        <div class="drop-zone-hint">AI will extract the recipe and fill the form</div>
-        <div class="drop-zone-spinner">
-          <div class="spinner"></div>
-          <div class="extract-progress" id="extractProgress" hidden>
-            <div class="extract-progress-bar"><div class="extract-progress-fill" id="extractProgressFill"></div></div>
-            <div class="extract-progress-phase" id="extractProgressPhase"></div>
-          </div>
-          <div class="processing-text">Extracting recipe...</div>
-        </div>
-        <input type="file" id="extractImageInput" accept=".md,text/markdown,image/*,.pdf,application/pdf" multiple />
-      </div>
-
-      <!-- Multi-page photo tray. A recipe that runs over two or more cookbook
-           pages: collect a photo of each page, put them in reading order, and
-           read them together as ONE recipe (POST /extract-from-image with
-           more_images). Opens from the link, or by itself when several images
-           are dropped or picked at once. While it is open, a dropped / picked /
-           pasted image is ADDED to it instead of being extracted alone. -->
-      <div class="page-tray-open" id="pageTrayOpenRow">
-        <button type="button" class="page-tray-link" id="pageTrayOpenBtn">Recipe runs over more than one page? Add the photos together</button>
-      </div>
-      <div class="page-tray" id="pageTray" hidden>
-        <div><strong>Pages of one recipe</strong></div>
-        <div class="page-tray-hint">Add a photo of each page, in reading order. They are read together as one recipe.</div>
-        <div class="page-tray-thumbs" id="pageTrayThumbs"></div>
-        <div class="page-tray-actions">
-          <button type="button" id="pageTrayAddBtn">+ Add a page</button>
-          <button type="button" class="primary" id="pageTrayExtractBtn" disabled>Extract recipe</button>
-          <button type="button" id="pageTrayCancelBtn">Cancel</button>
-        </div>
-        <input type="file" id="pageTrayInput" accept="image/*" multiple hidden />
-      </div>
+      <!-- One viewer for the hero image and the page screenshot: the picture at
+           the size of the window. Escape, the close button or a click outside closes. -->
+      <dialog class="img-viewer" id="imageViewer" aria-label="Image, larger">
+        <button type="button" class="img-viewer-close" id="imageViewerClose" aria-label="Close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <img id="imageViewerImg" alt="" />
+      </dialog>
 
       <form id="recipeForm" novalidate>
 
@@ -2360,46 +2302,10 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           Review the recipe and re-save to acknowledge.
         </div>
 
-        <!-- Cook rework (_cook) — READ-ONLY inspection of the step-anchored
-             rework: headnote, technique changes, the mise (bundles), put-asides,
-             ordered equipment, and anchored steps with tips/checks. Populated by
-             populateCookPanel() when recipe._cook exists; hidden otherwise. The
-             full INTERACTIVE cook view (views toggle, checkboxes, timeline) is
-             Phase 4, rendered via the cookbook. -->
-        <details class="cook-panel hidden" id="cookPanel" style="margin:14px 0;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden">
-          <summary style="cursor:pointer;padding:12px 16px;font-weight:700;font-size:1rem;list-style:none">🍳 <span id="cookPanelTitle">Cook view (reworked)</span> <span id="cookPanelStatus" style="font-weight:400;font-size:.82rem;color:var(--muted,#6b5b4f)"></span></summary>
-          <div id="cookPanelBody" style="padding:4px 16px 16px;font-size:.92rem;line-height:1.5"></div>
-        </details>
-
-        <!-- Scoring strip moved down beside Metadata (curator, 2026-08-25). -->
-
-        <!-- Collections this recipe belongs to: dish winners (scoring ledger) +
-             publisher / other collections (the membership junction). Multi-membership
-             made visible — one recipe can be in many collections at once. -->
-        <div class="member-chips hidden" id="membershipChips"></div>
-
-        <!-- "Recipes you'd like" recommender: temp-embeds the current recipe
-             and queries the curated master set for the top-ranked similar
-             recipes (recipe→recipe similarity; deliberately bypasses dish
-             matching). POSTs current form state to /recipes/similar-master. -->
-        <div class="similar-block" style="margin:0 0 16px">
-          <button type="button" id="similarBtn"
-            style="font:inherit;font-size:.9em;padding:8px 14px;border:1px solid var(--line);background:var(--card);color:var(--accent);border-radius:8px;cursor:pointer">
-            ✨ Show top recipes like this
-          </button>
-          <div id="similarResults" hidden style="margin-top:10px;border:1px solid var(--line);border-radius:11px;padding:6px">
-            <div style="display:flex;align-items:center;justify-content:space-between;padding:2px 8px 6px">
-              <span style="font-size:.82em;color:var(--muted);font-weight:600">Top recipes like this</span>
-              <button type="button" id="similarClose" title="Close"
-                style="font:inherit;font-size:1em;line-height:1;border:none;background:none;color:var(--muted);cursor:pointer;padding:2px 4px">✕</button>
-            </div>
-            <div id="similarList"></div>
-          </div>
-        </div>
-
-        <!-- Header rework 2026-08-24: TITLE featured full-width, the source
-             identity (site name + url) DIRECTLY under it, then description
-             and a larger image balancing each other on wide screens. -->
+        <!-- THE TOP (curator 2026-12-23): the recipe's name and picture first,
+             with what it is beside them; everything else is a tab below. -->
+        <div class="header-row">
+          <div class="header-left">
         <div class="form-group title-feature" id="nameGroup">
           <label for="name">Recipe Name<span class="required-star">*</span></label>
           <!-- TEXTAREA, not input (2026-08-25): a long title WRAPS instead of
@@ -2409,72 +2315,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                     placeholder="e.g., Grandmother's Apple Pie"></textarea>
           <div class="error-msg">Recipe name is required</div>
         </div>
-        <div class="source-line">
-          <div class="form-group">
-            <!-- Friendly publisher name from og:site_name (e.g. "NYT
-                 Cooking" vs the raw "cooking.nytimes.com"). Stored at
-                 _source.siteName; populated on extract where the page
-                 declares it. Used in attribution + the dishes tile. -->
-            <label for="siteName">Site name</label>
-            <!-- Wraps like the title (2026-08-25) — same textarea treatment,
-                 same no-newlines rule via the shared guard below. -->
-            <textarea id="siteName" class="auto-grow wrap-field" rows="1"
-                      placeholder="NYT Cooking"></textarea>
-          </div>
-          <div class="form-group">
-            <label for="originalUrl">Source URL</label>
-            <!-- name= is intentionally absent from MANY recipe-form
-                 inputs so form.reset() doesn't touch them — that
-                 pattern bit us once (the originalUrl-overwrite bug
-                 2026-05-29: form.reset() left the prior URL in the
-                 field, and the next save's URL-dedup adopted the
-                 prior recipe_id and clobbered the row). Explicit
-                 clears in startNewRecord() + always-write in
-                 populateFormFromRecipe + loadForm are now the
-                 single source of truth for this field's value.
-                 Open/copy/clear icons: the field kit (library-shell.js). -->
-            <input type="text" id="originalUrl" data-launch="url" placeholder="https://..." />
-          </div>
-        </div>
-        <div class="header-row">
-          <div class="header-left">
-            <!-- Cookbook chapter (24-value flat enum from
-                 extract/chapter_classifier.py). Auto-populated at
-                 extract time by the keyword-shortcut + LLM-fallback
-                 classifier; editable here. User override persists. -->
-            <div class="chapter-row">
-              <label for="classification_chapter" class="chapter-label">Chapter</label>
-              <select id="classification_chapter" class="chapter-select">
-                <option value=""></option>
-                <!-- Options populated from JS CHAPTERS at init -->
-              </select>
-              <!-- Where this recipe sits, read-only. Each field is a label and a
-                   pill; the arrow inside the pill (the field kit's "inside BCC" launch, not the new-tab one) searches the sidebar for that one
-                   thing and opens the first recipe (launchSidebarSearch).
-                   Dish: its own dish (a dish run), else the confident match, else
-                   the nearest dish marked as a guess; matched at extract and again
-                   at save, filled by populateScoringStrip with the Dish/Match chips.
-                   Domain: the host of the recipe's URL (the sidebar's Site filter).
-                   Channel: the video channel it was captured from; hidden when none. -->
-              <span class="info-field">
-                <span class="chapter-label">Dish</span>
-                <span class="info-pill"><span id="recipeDish" class="info-val empty">—</span><button
-                  type="button" class="pill-launch" id="recipeDishLaunch" hidden
-                  title="Find the recipes filed under this dish" aria-label="Find the recipes filed under this dish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></span>
-              </span>
-              <span class="info-field">
-                <span class="chapter-label">Domain</span>
-                <span class="info-pill"><span id="recipeDomain" class="info-val empty">—</span><button
-                  type="button" class="pill-launch" id="recipeDomainLaunch" hidden
-                  title="Find the recipes from this site" aria-label="Find the recipes from this site"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></span>
-              </span>
-              <span class="info-field" id="recipeChannelField" hidden>
-                <span class="chapter-label">Channel</span>
-                <span class="info-pill"><span id="recipeChannel" class="info-val">—</span><button
-                  type="button" class="pill-launch" id="recipeChannelLaunch"
-                  title="Find the recipes from this channel" aria-label="Find the recipes from this channel"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button></span>
-              </span>
-            </div>
             <div class="form-group">
               <label for="description">Description</label>
               <textarea id="description" class="auto-grow" placeholder="A brief description..."></textarea>
@@ -2532,6 +2372,11 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                  so the existing save/load/extract logic (which reads/writes
                  heroImageUrl.value) is unchanged; the well drives it. -->
             <div id="heroWell"></div>
+            <div class="hero-tools">
+              <button type="button" class="view-larger" id="heroViewBtn" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                View larger</button>
+            </div>
             <!-- Value-carrier only (set by image-well.js, read by save/updateButtonStates).
                  MUST be type=hidden, not type=url: it holds local hero paths like
                  /generated/… which fail HTML5 url validation, and being display:none it
@@ -2548,42 +2393,75 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                           placeholder="e.g., carrots shredded not chunked; thin glaze brushed on, not poured; served on a blue ceramic plate."></textarea>
               </details>
             </template>
-            <!-- Page screenshot of the source URL (above-fold view).
-                 Captured at extract via Playwright + stored locally /
-                 S3 via image_store. Read-only display — clicking opens
-                 the source URL in a new tab. Hidden when the recipe
-                 has no source URL OR no screenshot was captured. -->
-            <div id="pageScreenshotBlock" style="margin-top:14px;display:none">
-              <label style="font-size:0.85em;color:var(--muted);display:block;margin-bottom:6px">
-                Screenshot
-              </label>
-              <a id="pageScreenshotLink" href="#" target="_blank" rel="noopener"
-                 title="Open source page in new tab"
-                 style="display:block;width:100%;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg);text-decoration:none">
-                <!-- Shown whole at its own ratio: the page-top capture is 800×427 and a
-                     3:2 cover box cut a fifth off its sides (curator, 2026-10-17). -->
-                <img id="pageScreenshotImg" src="" alt=""
-                     style="width:100%;height:auto;display:block" />
-              </a>
-            </div>
-            <!-- Video (schema.org VideoObject). Editable: the URL field shows the
-                 recipe's video link (extracted or typed), with the shared open/copy/clear
-                 icons (the field kit). A new/changed URL is resolved through
-                 GET /video-lookup (title, thumbnail, embed URL for YouTube/Vimeo)
-                 and previewed as a click-to-play player; ✕ clears the video.
-                 Saves via payload.video = currentVideo (see setVideo). -->
-            <div id="videoBlock" style="margin-top:14px">
-              <label for="videoUrl" style="font-size:0.85em;color:var(--muted);display:block;margin-bottom:6px">
-                Video
-              </label>
-              <input type="text" id="videoUrl" data-launch="url" autocomplete="off"
-                     placeholder="https://www.youtube.com/watch?v=…" />
-              <div id="videoPreview" style="display:none;position:relative;margin-top:8px;width:100%;aspect-ratio:16/9;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#111"></div>
-              <div id="videoCaption" style="font-size:0.8em;color:var(--muted);margin-top:4px"></div>
-            </div>
           </div>
         </div>
 
+        <!-- TABS (curator 2026-12-23, the dish form's tabs, LibraryShell.tabs).
+             A tab is the way in to what it holds: Import holds the link box and
+             the drop zone, Cook view holds the rework button and its result. -->
+        <div class="ls-tabs" role="tablist" aria-label="Recipe sections" id="recipeTabs">
+          <button type="button" role="tab" data-tab="import" aria-controls="p_import">Import</button>
+          <button type="button" role="tab" data-tab="recipe" aria-controls="p_recipe">Recipe</button>
+          <button type="button" role="tab" data-tab="cook" aria-controls="p_cook">Cook view <span class="ls-tab-note" id="cookTabNote"></span></button>
+          <button type="button" role="tab" data-tab="notes" aria-controls="p_notes">Chef's notes</button>
+          <button type="button" role="tab" data-tab="story" aria-controls="p_story">Story</button>
+          <button type="button" role="tab" data-tab="equipment" aria-controls="p_equipment">Equipment</button>
+          <button type="button" role="tab" data-tab="source" aria-controls="p_source">Source</button>
+          <button type="button" role="tab" data-tab="scoring" aria-controls="p_scoring">Scoring <span class="ls-tab-note" id="scoreTabNote"></span></button>
+        </div>
+
+        <div role="tabpanel" class="ls-panel" id="p_import">
+          <p class="tab-lede">Paste a link, drop a file or a photo, or paste the recipe's text. It fills the form; Save keeps it.</p>
+      <!-- URL Extraction (server fetches HTML, pulls JSON-LD if present) -->
+      <div class="url-row">
+        <input type="url" id="extractUrlInput" placeholder="Paste a recipe URL — https://..." />
+        <button type="button" id="extractUrlBtn">Extract from URL</button>
+      </div>
+
+      <!-- Image Drop Zone for AI Extraction. tabindex=0 so it can take focus
+           and receive Ctrl+V paste events. contenteditable=true so the
+           browser also enables right-click → Paste (and iOS long-press →
+           Paste); the beforeinput handler in JS blocks everything except
+           insertFromPaste, so the div never accumulates typed text. -->
+      <div class="drop-zone" id="dropZone" tabindex="0" contenteditable="true">
+        <svg class="drop-zone-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+          <path d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/>
+        </svg>
+        <div class="drop-zone-text">Drop or paste a .md file, image, PDF, URL, or selected recipe text</div>
+        <div class="drop-zone-hint">AI will extract the recipe and fill the form</div>
+        <div class="drop-zone-spinner">
+          <div class="spinner"></div>
+          <div class="extract-progress" id="extractProgress" hidden>
+            <div class="extract-progress-bar"><div class="extract-progress-fill" id="extractProgressFill"></div></div>
+            <div class="extract-progress-phase" id="extractProgressPhase"></div>
+          </div>
+          <div class="processing-text">Extracting recipe...</div>
+        </div>
+        <input type="file" id="extractImageInput" accept=".md,text/markdown,image/*,.pdf,application/pdf" multiple />
+      </div>
+
+      <!-- Multi-page photo tray. A recipe that runs over two or more cookbook
+           pages: collect a photo of each page, put them in reading order, and
+           read them together as ONE recipe (POST /extract-from-image with
+           more_images). Opens from the link, or by itself when several images
+           are dropped or picked at once. While it is open, a dropped / picked /
+           pasted image is ADDED to it instead of being extracted alone. -->
+      <div class="page-tray-open" id="pageTrayOpenRow">
+        <button type="button" class="page-tray-link" id="pageTrayOpenBtn">Recipe runs over more than one page? Add the photos together</button>
+      </div>
+      <div class="page-tray" id="pageTray" hidden>
+        <div><strong>Pages of one recipe</strong></div>
+        <div class="page-tray-hint">Add a photo of each page, in reading order. They are read together as one recipe.</div>
+        <div class="page-tray-thumbs" id="pageTrayThumbs"></div>
+        <div class="page-tray-actions">
+          <button type="button" id="pageTrayAddBtn">+ Add a page</button>
+          <button type="button" class="primary" id="pageTrayExtractBtn" disabled>Extract recipe</button>
+          <button type="button" id="pageTrayCancelBtn">Cancel</button>
+        </div>
+        <input type="file" id="pageTrayInput" accept="image/*" multiple hidden />
+      </div>
+        </div>
+        <div role="tabpanel" class="ls-panel" id="p_recipe">
         <!-- Ingredients & Method Side by Side -->
         <div class="recipe-columns">
           <div class="recipe-content-area" id="ingredientsArea">
@@ -2620,7 +2498,63 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             <div class="error-msg">At least one step is required</div>
           </div>
         </div>
+        </div>
+        <div role="tabpanel" class="ls-panel" id="p_cook">
+          <!-- Cook rework (_cook): the button that builds it, then a READ-ONLY
+               inspection of the step-anchored rework (headnote, technique changes,
+               mise, put-asides, equipment, anchored steps with tips and checks),
+               filled by populateCookPanel(). -->
+          <div class="cook-head">
+            <button type="button" id="reworkBtn" class="secondary" style="display:none">Rework for cooking</button>
+            <span id="cookPanelStatus" class="cook-status"></span>
+          </div>
+          <div class="cook-panel hidden" id="cookPanel">
+            <div id="cookPanelBody"></div>
+          </div>
+          <p class="tab-empty" id="cookEmpty">A cook view is built from a saved recipe. Save this one first.</p>
+        </div>
+        <div role="tabpanel" class="ls-panel" id="p_notes">
+        <!-- Chef's Notes -->
+        <section class="form-section">
+          <h3>Chef's Notes</h3>
+          <!-- Ask Chef: a DEDICATED, obvious affordance (was only a subtle ✨ on each
+               note bullet — "far from obvious"). Grounds on the recipe on screen, so it
+               works even before the recipe is saved. The Q&A lands as a note block below. -->
+          <div class="ask-chef" style="border:1px solid var(--border,#e2dbd0);border-radius:12px;padding:12px 14px;margin-bottom:14px;background:var(--accent-soft,#f7f1ea)">
+            <div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:.9rem;color:var(--accent,#b8602a);margin-bottom:8px">
+              <span style="font-size:1.05rem">💬</span> Ask Chef about this recipe
+            </div>
+            <div style="display:flex;gap:8px;align-items:stretch">
+              <input type="text" id="askChefInput"
+                     placeholder="e.g., Can I make this ahead? What can I use instead of buttermilk?"
+                     style="flex:1;min-width:0"
+                     onkeydown="if(event.key==='Enter'){event.preventDefault();askChef();}" />
+              <button type="button" id="askChefBtn" onclick="askChef()"
+                      style="flex:0 0 auto;font-weight:700;padding:9px 16px;border:none;border-radius:8px;background:var(--accent,#b8602a);color:#fff;cursor:pointer">✨ Ask</button>
+            </div>
+            <div style="font-size:.72rem;color:var(--muted,#8a7f72);margin-top:7px;line-height:1.35">
+              Chef answers from <em>this</em> recipe plus general cooking know‑how. The question &amp; answer are saved as a note below — tap <strong>✨</strong> on any note to ask a follow‑up.
+            </div>
+          </div>
+          <ul class="ingredient-list" id="notesList"></ul>
+        </section>
 
+        <!-- Serving & Tags -->
+        <section class="form-section">
+          <h3>Serving & Tags</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="servingSuggestions">Serving Suggestions</label>
+              <input type="text" id="servingSuggestions" placeholder="Pairs well with crusty bread and a green salad" />
+            </div>
+            <div class="form-group">
+              <label for="keywords">Keywords / Tags</label>
+              <textarea id="keywords" class="auto-grow" rows="1" placeholder="easy, quick, weeknight, comfort food"></textarea>
+            </div>
+          </div>
+        </section>
+        </div>
+        <div role="tabpanel" class="ls-panel" id="p_story">
         <!-- Origin & Story (LLM-inferred provenance + classification).
              Other provenance fields (firstDocumented, traditionalContext,
              notableVariations, relatedDishes, sources) pass through save
@@ -2679,47 +2613,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                       placeholder="- **Olive oil**: raw in this recipe, so quality dominates. Look for cold-pressed Ligurian..."></textarea>
           </div>
         </section>
-
-        <!-- Chef's Notes -->
-        <section class="form-section">
-          <h3>Chef's Notes</h3>
-          <!-- Ask Chef: a DEDICATED, obvious affordance (was only a subtle ✨ on each
-               note bullet — "far from obvious"). Grounds on the recipe on screen, so it
-               works even before the recipe is saved. The Q&A lands as a note block below. -->
-          <div class="ask-chef" style="border:1px solid var(--border,#e2dbd0);border-radius:12px;padding:12px 14px;margin-bottom:14px;background:var(--accent-soft,#f7f1ea)">
-            <div style="display:flex;align-items:center;gap:8px;font-weight:700;font-size:.9rem;color:var(--accent,#b8602a);margin-bottom:8px">
-              <span style="font-size:1.05rem">💬</span> Ask Chef about this recipe
-            </div>
-            <div style="display:flex;gap:8px;align-items:stretch">
-              <input type="text" id="askChefInput"
-                     placeholder="e.g., Can I make this ahead? What can I use instead of buttermilk?"
-                     style="flex:1;min-width:0"
-                     onkeydown="if(event.key==='Enter'){event.preventDefault();askChef();}" />
-              <button type="button" id="askChefBtn" onclick="askChef()"
-                      style="flex:0 0 auto;font-weight:700;padding:9px 16px;border:none;border-radius:8px;background:var(--accent,#b8602a);color:#fff;cursor:pointer">✨ Ask</button>
-            </div>
-            <div style="font-size:.72rem;color:var(--muted,#8a7f72);margin-top:7px;line-height:1.35">
-              Chef answers from <em>this</em> recipe plus general cooking know‑how. The question &amp; answer are saved as a note below — tap <strong>✨</strong> on any note to ask a follow‑up.
-            </div>
-          </div>
-          <ul class="ingredient-list" id="notesList"></ul>
-        </section>
-
-        <!-- Serving & Tags -->
-        <section class="form-section">
-          <h3>Serving & Tags</h3>
-          <div class="form-grid">
-            <div class="form-group">
-              <label for="servingSuggestions">Serving Suggestions</label>
-              <input type="text" id="servingSuggestions" placeholder="Pairs well with crusty bread and a green salad" />
-            </div>
-            <div class="form-group">
-              <label for="keywords">Keywords / Tags</label>
-              <textarea id="keywords" class="auto-grow" rows="1" placeholder="easy, quick, weeknight, comfort food"></textarea>
-            </div>
-          </div>
-        </section>
-
+        </div>
+        <div role="tabpanel" class="ls-panel" id="p_equipment">
         <!-- Equipment — auto-derived at extract time (verb/pan-inferred, sized) for
              every recipe; edit inline here. The old manual "✨ Derive" button was
              removed once extraction populates equipment automatically. -->
@@ -2733,6 +2628,95 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           <!-- Equipment -> OUR product_classes (GET /recipes/{id}/equipment-products). -->
           <div id="equipmentShop" style="margin-top:10px"></div>
         </section>
+        </div>
+        <div role="tabpanel" class="ls-panel" id="p_source">
+        <!-- WHERE IT SITS (curator 2026-12-23): chapter, dish, domain and channel
+             as full-size fields of the field kit. Each name's arrow opens that
+             record's own editor (LibraryShell.fieldLaunchers: dish, domain,
+             channel); "show its recipes" under it searches the sidebar for that one
+             thing (launchSidebarSearch). Dish: its own dish (a dish run), else the
+             confident match, else the nearest dish, said so in its helper line.
+             Domain: the URL's host, or the publisher in the domains master it sits
+             under. Channel: the video channel; hidden when there is none. -->
+        <section class="id-card" aria-label="Where this recipe sits">
+          <div class="id-grid">
+            <div class="id-field">
+              <label for="classification_chapter">Chapter</label>
+              <select id="classification_chapter" class="chapter-select">
+                <option value=""></option>
+                <!-- Options populated from JS CHAPTERS at init -->
+              </select>
+              <span class="id-help">its chapter in the book</span>
+            </div>
+            <div class="id-field">
+              <label for="recipeDish">Dish</label>
+              <input type="text" id="recipeDish" readonly data-launch="dish" placeholder="no dish yet" />
+              <span class="id-help"><span id="recipeDishHelp"></span><button type="button" class="id-find" id="recipeDishLaunch" hidden>show its recipes</button></span>
+            </div>
+            <div class="id-field">
+              <label for="recipeDomain">Domain</label>
+              <input type="text" id="recipeDomain" readonly data-launch="domain" placeholder="no web address" />
+              <span class="id-help"><span>the publisher</span><button type="button" class="id-find" id="recipeDomainLaunch" hidden>show its recipes</button></span>
+            </div>
+            <div class="id-field" id="recipeChannelField" hidden>
+              <label for="recipeChannel">Channel</label>
+              <input type="text" id="recipeChannel" readonly data-launch="channel" />
+              <span class="id-help"><span>the video channel</span><button type="button" class="id-find" id="recipeChannelLaunch">show its recipes</button></span>
+            </div>
+          </div>
+        <!-- Collections this recipe belongs to: dish winners (scoring ledger) +
+             publisher / other collections (the membership junction). Multi-membership
+             made visible — one recipe can be in many collections at once. -->
+          <div class="id-foot">
+        <div class="member-chips hidden" id="membershipChips"></div>
+
+        <!-- "Recipes you'd like" recommender: temp-embeds the current recipe
+             and queries the curated master set for the top-ranked similar
+             recipes (recipe→recipe similarity; deliberately bypasses dish
+             matching). POSTs current form state to /recipes/similar-master. -->
+        <div class="similar-block">
+          <button type="button" id="similarBtn"
+            style="font:inherit;font-size:.9em;padding:8px 14px;border:1px solid var(--line);background:var(--card);color:var(--accent);border-radius:8px;cursor:pointer">
+            ✨ Show top recipes like this
+          </button>
+          <div id="similarResults" hidden style="margin-top:10px;border:1px solid var(--line);border-radius:11px;padding:6px">
+            <div style="display:flex;align-items:center;justify-content:space-between;padding:2px 8px 6px">
+              <span style="font-size:.82em;color:var(--muted);font-weight:600">Top recipes like this</span>
+              <button type="button" id="similarClose" title="Close"
+                style="font:inherit;font-size:1em;line-height:1;border:none;background:none;color:var(--muted);cursor:pointer;padding:2px 4px">✕</button>
+            </div>
+            <div id="similarList"></div>
+          </div>
+        </div>
+          </div>
+        </section>
+        <div class="source-line">
+          <div class="form-group">
+            <!-- Friendly publisher name from og:site_name (e.g. "NYT
+                 Cooking" vs the raw "cooking.nytimes.com"). Stored at
+                 _source.siteName; populated on extract where the page
+                 declares it. Used in attribution + the dishes tile. -->
+            <label for="siteName">Site name</label>
+            <!-- Wraps like the title (2026-08-25) — same textarea treatment,
+                 same no-newlines rule via the shared guard below. -->
+            <textarea id="siteName" class="auto-grow wrap-field" rows="1"
+                      placeholder="NYT Cooking"></textarea>
+          </div>
+          <div class="form-group">
+            <label for="originalUrl">Source URL</label>
+            <!-- name= is intentionally absent from MANY recipe-form
+                 inputs so form.reset() doesn't touch them — that
+                 pattern bit us once (the originalUrl-overwrite bug
+                 2026-05-29: form.reset() left the prior URL in the
+                 field, and the next save's URL-dedup adopted the
+                 prior recipe_id and clobbered the row). Explicit
+                 clears in startNewRecord() + always-write in
+                 populateFormFromRecipe + loadForm are now the
+                 single source of truth for this field's value.
+                 Open/copy/clear icons: the field kit (library-shell.js). -->
+            <input type="text" id="originalUrl" data-launch="url" placeholder="https://..." />
+          </div>
+        </div>
 
         <!-- Source Info -->
         <section class="form-section">
@@ -2770,9 +2754,44 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           </div>
           <input type="hidden" id="affiliateUrl" />
         </section>
-
-
-
+            <!-- Page screenshot of the source URL (above-fold view).
+                 Captured at extract via Playwright + stored locally /
+                 S3 via image_store. Read-only display — clicking opens
+                 the source URL in a new tab. Hidden when the recipe
+                 has no source URL OR no screenshot was captured. -->
+            <div id="pageScreenshotBlock" style="margin-top:14px;display:none">
+              <div class="shot-head">
+                <span class="shot-label">Screenshot</span>
+                <button type="button" class="view-larger" id="pageScreenshotView">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+                  View larger</button>
+              </div>
+              <a id="pageScreenshotLink" href="#" target="_blank" rel="noopener"
+                 title="Open source page in new tab"
+                 style="display:block;width:100%;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg);text-decoration:none">
+                <!-- Shown whole at its own ratio: the page-top capture is 800×427 and a
+                     3:2 cover box cut a fifth off its sides (curator, 2026-10-17). -->
+                <img id="pageScreenshotImg" src="" alt=""
+                     style="width:100%;height:auto;display:block" />
+              </a>
+            </div>
+            <!-- Video (schema.org VideoObject). Editable: the URL field shows the
+                 recipe's video link (extracted or typed), with the shared open/copy/clear
+                 icons (the field kit). A new/changed URL is resolved through
+                 GET /video-lookup (title, thumbnail, embed URL for YouTube/Vimeo)
+                 and previewed as a click-to-play player; ✕ clears the video.
+                 Saves via payload.video = currentVideo (see setVideo). -->
+            <div id="videoBlock" style="margin-top:14px">
+              <label for="videoUrl" style="font-size:0.85em;color:var(--muted);display:block;margin-bottom:6px">
+                Video
+              </label>
+              <input type="text" id="videoUrl" data-launch="url" autocomplete="off"
+                     placeholder="https://www.youtube.com/watch?v=…" />
+              <div id="videoPreview" style="display:none;position:relative;margin-top:8px;width:100%;aspect-ratio:16/9;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#111"></div>
+              <div id="videoCaption" style="font-size:0.8em;color:var(--muted);margin-top:4px"></div>
+            </div>
+        </div>
+        <div role="tabpanel" class="ls-panel" id="p_scoring">
         <!-- Metadata (URL-keyed, lazily loaded). TODO: access-control later. -->
         <section class="form-section">
           <h3>
@@ -3093,6 +3112,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           <summary style="cursor:pointer;padding:12px 16px;font-weight:600;font-size:0.95rem;list-style:none;color:var(--ink)">⚙️ Metadata <span style="font-weight:400;font-size:.82rem;color:var(--muted)">processing &amp; cost</span></summary>
           <div id="metaPanelBody" style="padding:4px 16px 16px;font-size:.88rem;line-height:1.5"></div>
         </details>
+        </div>
 
         <!-- Save / Clear / Delete are in the fixed .action-footer at the
              bottom of the viewport (outside the <form>). The Save button
@@ -3115,10 +3135,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
            personal shows it on an entitled tier. Costs ~$0.05, ~10s. -->
       <button type="button" id="enrichBtn" class="secondary"
               title="Run enrichment on what's in the form — story, origin, classification, editorial. Review the result, then Save to keep it.">Enrich</button>
-      <!-- Cook-rework: turns the recipe into the validated step-anchored _cook
-           (POST /recipes/<id>/cook-rework, out-of-process). Visible only on a
-           saved recipe. Result shows in the Cook view panel above. -->
-      <button type="button" id="reworkBtn" class="secondary" style="display:none">Rework for cooking</button>
       <!-- Visible only when the loaded recipe's owner (recipe.user_id) does
            NOT match the user's persisted self user_id (localStorage
            'sidebar:user_id'). Click does a fast in-DB row copy via
@@ -3149,6 +3165,16 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     const API = window.location.origin;
     const listEl = document.getElementById("recipeList");
     const feedback = document.getElementById("feedback");
+
+    // The form's tabs (LibraryShell.tabs). The open tab is kept while moving from
+    // recipe to recipe, so a curator reading scores stays on Scoring. An empty
+    // form opens on Import (nothing else to do there); a recipe arriving moves
+    // off Import onto the Recipe tab.
+    const recipeTabs = LibraryShell.tabs(document.getElementById('recipeTabs'), {
+      storageKey: 'recipeTab', initial: 'recipe',
+      // a panel that was hidden measured its auto-grow boxes at zero height
+      onShow: (k, p) => p && p.querySelectorAll('textarea.auto-grow').forEach(autoGrow),
+    });
 
     // Which picture the hero well shows. The well renders an image WHOLE at its
     // own ratio, but the cooped og:image thumbnail (`_source.previewImage`) is a
@@ -3713,6 +3739,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       panel.open = false;   // COLLAPSED by default on every load
     }
 
+    // What the Cook view tab says beside its name: ready, failed, not built.
+    function setCookTabNote(t) { document.getElementById('cookTabNote').textContent = t; }
+
     function populateCookPanel(recipe) {
       const panel = document.getElementById('cookPanel');
       const body = document.getElementById('cookPanelBody');
@@ -3733,13 +3762,14 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         if (recipe && recipe.id) {
           if (status) status.textContent = 'not built yet';
           body.innerHTML = '<p style="margin:8px 0;color:var(--muted,#6b5b4f)">'
-            + 'No cook view yet — press <b>Rework for cooking</b> below to build it '
+            + 'No cook view yet — press <b>Rework for cooking</b> to build it '
             + '(≈1–2 min: anchored steps, timing bundles, checks). The 🍳 Open '
             + 'cook view button appears here when it passes.</p>';
           panel.classList.remove('hidden');
+          setCookTabNote('not built');
           return;
         }
-        panel.classList.add('hidden'); panel.open = false; return;
+        panel.classList.add('hidden'); setCookTabNote(''); return;
       }
       panel.classList.remove('hidden');
 
@@ -3772,6 +3802,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         return A(`<span style="font-size:.78rem">▶ ${label}${src ? ` <span style="color:var(--muted)">(${src})</span>` : ''}</span>`);  // fallback link
       }).join('');
       const v = ck.validators || {};
+      setCookTabNote(v.passed ? 'ready' : 'failed');
       status.innerHTML = (v.passed
           ? '<span style="color:#2f7a3a">✓ gauntlet passed</span>'
           : '<span style="color:#b23b3b">✗ ' + ((v.failures || []).length) + ' gate failures</span>')
@@ -3922,7 +3953,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (!panel || !body) return;
       const E = (s) => String(s ?? '').replace(/[&<>"']/g, c =>
         ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-      panel.classList.remove('hidden'); panel.open = true;
+      panel.classList.remove('hidden'); recipeTabs.show('cook');
+      setCookTabNote('failed');
       if (status) status.innerHTML = `<span style="color:#b23b3b">✗ last rework failed ${failures.length} gate${failures.length === 1 ? '' : 's'} — nothing saved</span>`;
       body.innerHTML =
         '<p style="margin:8px 0">The rework didn’t pass the validators, so it wasn’t saved. <b>What failed:</b></p>'
@@ -3950,7 +3982,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         if (!mem.length) return;
         const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
         const icon = t => t === 'dish' ? '🍽' : (t === 'publisher' ? '📰' : '🏷');
-        el.innerHTML = '<span style="color:var(--muted);font-size:.82em;margin-right:6px">Member of:</span>' +
+        el.innerHTML = '<span style="color:var(--muted);font-size:13px;margin-right:6px">Member of:</span>' +
           mem.map(m => `<span class="member-chip" title="${esc(m.type)}${m.selected ? ' · kept' : ''}">${icon(m.type)} ${esc(String(m.key))}</span>`).join('');
         el.classList.remove('hidden');
       } catch (e) { /* non-fatal — chips just stay hidden */ }
@@ -4070,6 +4102,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         : (typeof sc.adjustedOuScore === 'number' ? sc.adjustedOuScore : sc.ouScore);
       const has = typeof ou === 'number' && !Number.isNaN(ou);
       box.classList.toggle('hidden', !has);
+      // the Scoring tab carries the one decisive figure beside its name
+      document.getElementById('scoreTabNote').textContent = has ? (ou > 0 ? '+' : '') + ou.toFixed(1) : '';
       if (!has) return;
       document.getElementById('score_hero_label').textContent = hasVideo ? 'Video OU' : 'Opportunity';
       document.getElementById('score_hero_value').textContent = (ou > 0 ? '+' : '') + ou.toFixed(1);
@@ -4351,10 +4385,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       if (!el) return;
       const dish = masterDish || (match && match.dish) || null;
       const guess = !dish && nearest ? nearest.dish : null;
-      el.textContent = dish || (guess ? guess + '?' : '—');
-      el.title = dish ? '' : (guess ? 'Not a confident match: the nearest dish' : 'No dish yet');
-      el.classList.toggle('empty', !dish && !guess);
-      el.classList.toggle('guess', !!guess);
+      el.value = dish || guess || '';
+      document.getElementById('recipeDishHelp').textContent = masterDish ? 'filed under this dish'
+        : dish ? 'matched, not filed yet' : guess ? 'the nearest dish, not a confident match' : '';
       // Launch only for a dish the recipe is filed under: the sidebar's Dish
       // filter finds filed recipes, and a nearest guess is not a filing.
       el.dataset.dish = dish || '';
@@ -4373,13 +4406,12 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       let host = '';
       try { host = new URL(String(url || '').trim()).hostname.toLowerCase(); } catch (e) { /* no URL */ }
       host = host.replace(/^www\./, '');
-      el.textContent = host || '—';
-      el.classList.toggle('empty', !host);
+      el.value = host;
       el.dataset.domain = host;
       document.getElementById('recipeDomainLaunch').hidden = !host;
       if (!host) return;
       ensureDomainOptions().then(() => {
-        if (el.textContent !== host) return;               // the URL changed meanwhile
+        if (el.value !== host) return;                     // the URL changed meanwhile
         const site = (_domainIndex || [])
           .filter(d => host === d.host || host.endsWith('.' + d.host))
           .sort((a, b) => b.host.length - a.host.length)[0];
@@ -4397,7 +4429,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const name = (capture && (capture.channel || capture.handle)) || id;
       field.hidden = !id;
       const el = document.getElementById('recipeChannel');
-      el.textContent = name || '—';
+      el.value = name || '';
       el.title = capture && capture.handle ? '@' + capture.handle : '';
       el.dataset.channel = id;
     }
@@ -5224,7 +5256,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       }
       const applied = _appliedEl('channel')?.value || '';
       if (applied && ![...sel.options].some(o => o.value === applied)) {
-        const o = new Option(document.getElementById('recipeChannel')?.textContent || applied, applied);
+        const o = new Option(document.getElementById('recipeChannel')?.value || applied, applied);
         o.dataset.name = o.textContent;
         sel.add(o);
       }
@@ -5593,7 +5625,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         const opt = [..._filterEl('channel').options].find(o => o.value === v);
         if (opt) return opt.dataset.name || opt.textContent;
         const field = document.getElementById('recipeChannel');
-        return field && field.dataset.channel === v ? field.textContent : v;
+        return field && field.dataset.channel === v ? field.value : v;
       }
       if (kind === 'source') return (SOURCE_CLASSES.find(c => c[0] === v) || [v, v])[1];
       return v;
@@ -6852,6 +6884,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       // Instant ('auto') not smooth — smooth gets stranded by layout
       // shifts. scrollTop is set on documentElement AND body for cross-
       // browser belt-and-suspenders.
+      syncImportTab();
       const pinToTop = () => {
         window.scrollTo({ top: 0, behavior: 'auto' });
         document.documentElement.scrollTop = 0;
@@ -7644,8 +7677,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                 populateCookPanel(data);
                 populateMetaPanel(data);   // refresh the cost panel from the fresh rework_cost
                 if (lastExtractedRecipe) lastExtractedRecipe._cook = data._cook;  // so a later Save keeps it
-                const p = document.getElementById('cookPanel');
-                if (p) { p.classList.remove('hidden'); p.open = true; p.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+                recipeTabs.show('cook');
               }
               showFeedback('Cook-rework done ✓ — see the Cook view panel.', 'success');
             } else {
@@ -7735,6 +7767,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       feedback.className = "";
       clearScoringStrip();
       populateMetaPanel(null);   // hide the processing-metadata panel on a fresh form
+      populateCookPanel(null);
+      document.getElementById('scoreTabNote').textContent = '';
+      syncImportTab();
       updateButtonStates();
       // An empty form has nothing at risk — rebaseline so the tab can be closed
       // without a browser prompt about work that was just deliberately discarded.
@@ -8425,6 +8460,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       feedback: (msg, kind) => showFeedback(msg, kind),
       onChange: (url, meta) => {
         heroImageUrl.value = url || '';
+        syncHeroView();
         if (meta !== undefined) _heroImageMeta = url ? meta : null;
         if (!url) _imageGenTweak = '';   // clearing the image clears the saved tweak
         // A programmatic .value set doesn't fire 'input', so the Save/Clear
@@ -8473,7 +8509,35 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // Repaint the well from the bridge input; silent so it doesn't echo back.
     function applyHeroImageFromUrl() {
       heroWell.setUrl(heroImageUrl.value || '', { silent: true });
+      syncHeroView();
     }
+    function syncHeroView() {
+      document.getElementById('heroViewBtn').hidden = !heroImageUrl.value;
+    }
+
+    // The image viewer: the hero image or the page screenshot at window size.
+    const imageViewer = document.getElementById('imageViewer');
+    function openImageViewer(src, alt) {
+      if (!src) return;
+      const img = document.getElementById('imageViewerImg');
+      img.src = src; img.alt = alt || '';
+      imageViewer.showModal();
+    }
+    document.getElementById('imageViewerClose').addEventListener('click', () => imageViewer.close());
+    imageViewer.addEventListener('click', (e) => { if (e.target === imageViewer) imageViewer.close(); });
+    document.getElementById('heroViewBtn').addEventListener('click', () =>
+      openImageViewer(heroImageUrl.value, document.getElementById('name').value));
+    document.getElementById('pageScreenshotView').addEventListener('click', () =>
+      openImageViewer(document.getElementById('pageScreenshotImg').src, 'The source page'));
+
+    function syncImportTab() {
+      const blank = !(document.getElementById('recipe_id').value || '').trim()
+        && !(document.getElementById('name').value || '').trim();
+      if (blank) recipeTabs.show('import');
+      else if (recipeTabs.current() === 'import') recipeTabs.show('recipe');
+    }
+    // A /r/<id> address opens a recipe: wait until it has loaded.
+    if (!/^\/r\//.test(location.pathname)) syncImportTab();
 
     // (Hero upload/drop/paste/URL/generate now all live inside the ImageWell
     // control above — forms/image-well.js. The well posts files to /images,
@@ -10034,6 +10098,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       });
 
       updateButtonStates();
+      syncImportTab();   // an extracted recipe moves off Import onto the Recipe tab
 
       // Three pins to TOP — see the matching pattern in loadForm for the
       // rationale. rAF catches the synchronous DOM mutations above,

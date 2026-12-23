@@ -60,15 +60,6 @@
       text-align:left; min-height:40px; display:inline-flex; align-items:center; }
     .d-crumb .d-link{ min-height:32px; }
     .d-link:hover{ color:var(--accent-dark); text-decoration:underline; }
-    /* Tabs: one row, scrolls sideways when narrow; selected = underline + colour, never colour alone. */
-    .d-tabs{ display:flex; gap:4px; margin:18px 0 0; border-bottom:1px solid var(--line); overflow-x:auto;
-      scrollbar-width:none; scroll-snap-type:inline proximity; }
-    .d-tabs [role="tab"]{ flex:none; position:relative; min-height:44px; padding:0 16px; border:0; background:none;
-      font:inherit; font-size:.92rem; font-weight:600; color:var(--muted); cursor:pointer; scroll-snap-align:start; border-radius:10px 10px 0 0; }
-    .d-tabs [role="tab"]:hover{ color:var(--ink); background:var(--card); }
-    .d-tabs [aria-selected="true"]{ color:var(--accent-dark); }
-    .d-tabs [aria-selected="true"]::after{ content:""; position:absolute; inset:auto 8px 0; border-block-end:3px solid var(--accent); }
-    .d-tabs [role="tab"]:focus-visible{ outline:3px solid var(--accent); outline-offset:-3px; }
     .d-panel-note{ margin:16px 0 4px; font-size:.86rem; color:var(--muted); }
     .d-note{ margin:6px 0 0; font-size:.84rem; color:var(--muted); min-height:0; }
     .d-note:empty{ display:none; }
@@ -169,9 +160,6 @@
       .d-bar .d-bb{ flex:1 1 0; min-width:0; padding:0 4px; font-size:.9rem; }
       .d-sep{ margin:6px 1px; }
     }
-    @media (prefers-reduced-motion: no-preference){
-      .d-tabs [role="tab"]{ transition:color .15s, background-color .15s; }
-    }
       /* Videos kept: a 16:9 still with the video's length, like a player's */
     .ed-vid-thumb{ flex:0 0 auto; position:relative; width:112px; height:63px; border-radius:10px; overflow:hidden;
       background:var(--ed-paper); border:1px solid var(--ed-hairline); display:block; }
@@ -234,8 +222,8 @@
     <main class="ed-content"><div class="ed-page" id="page"></div></main>
   </div>
 
-  <script src="/forms/library-shell.js?v=20261221a"></script>
-  <script src="/forms/query-rows.js?v=20261218b"></script>
+  <script src="/forms/library-shell.js?v=20261223c"></script>
+  <script src="/forms/query-rows.js?v=20261223a"></script>
   <script>
     const $ = (s) => document.querySelector(s);
 
@@ -728,40 +716,16 @@
     /* ------------------------------ tabs ------------------------------
        The six groups are tab panels (curator 2026-12-17 redesign). The open tab
        survives picking another dish (same session), so a curator working
-       through results stays on Results. Hidden panels use hidden="until-found":
-       find-in-page still reaches them and opens their tab (beforematch). */
+       through results stays on Results. The tabs are the shared LibraryShell.tabs. */
     const DISH_TABS = [['dish', 'Dish'], ['search', 'Search'], ['run', 'Run'],
                        ['results', 'Results'], ['analysis', 'Analysis'], ['editorial', 'Commerce & editorial']];
-    let _tab = (() => { try { const t = sessionStorage.getItem('dishTab'); return DISH_TABS.some(x => x[0] === t) ? t : 'dish'; } catch { return 'dish'; } })();
-    function showTab(k, focus){
-      if (!DISH_TABS.some(x => x[0] === k)) return;
-      _tab = k; try { sessionStorage.setItem('dishTab', k); } catch {}
-      for (const [t] of DISH_TABS){
-        const b = $('#tab_' + t), p = $('#p_' + t);
-        if (b){ b.setAttribute('aria-selected', String(t === k)); b.tabIndex = t === k ? 0 : -1; }
-        if (p){ if (t === k) p.removeAttribute('hidden'); else p.hidden = 'until-found'; }
-      }
-      const sel = $('#tab_' + k);
-      if (sel){ sel.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' }); if (focus) sel.focus(); }
-      // A panel that was hidden measured its auto-grow boxes at zero height.
-      $('#p_' + k)?.querySelectorAll('textarea.auto-grow').forEach(autoGrow);
-    }
+    let _tabs = null;
+    function showTab(k){ _tabs?.show(k); }
     function initTabs(){
       const list = $('#dTabs'); if (!list) return;
-      list.addEventListener('click', (e) => { const b = e.target.closest('[data-tab]'); if (b) showTab(b.dataset.tab); });
-      list.addEventListener('keydown', (e) => {
-        const keys = DISH_TABS.map(x => x[0]); let i = keys.indexOf(_tab);
-        if (e.key === 'ArrowRight') i = (i + 1) % keys.length;
-        else if (e.key === 'ArrowLeft') i = (i - 1 + keys.length) % keys.length;
-        else if (e.key === 'Home') i = 0;
-        else if (e.key === 'End') i = keys.length - 1;
-        else return;
-        e.preventDefault(); showTab(keys[i], true);
-      });
-      for (const [t] of DISH_TABS){
-        $('#p_' + t)?.addEventListener('beforematch', () => showTab(t));
-      }
-      showTab(_tab);
+      // A panel that was hidden measured its auto-grow boxes at zero height.
+      _tabs = LibraryShell.tabs(list, { storageKey: 'dishTab', initial: 'dish',
+        onShow: (k, p) => p?.querySelectorAll('textarea.auto-grow').forEach(autoGrow) });
     }
 
     /* ----------------------------- family -----------------------------
@@ -1072,9 +1036,8 @@
           ${d.chapter ? `<span class="ed-pill"><i class="d"></i>${escapeHtml(d.chapter)}</span>` : ''}
           ${(n => n ? `<span class="ed-pill"><i class="d"></i>parent of ${n}</span>` : '')(famChildren(d.name).length)}
         </div>
-        <div class="d-tabs" role="tablist" aria-label="Dish sections" id="dTabs">
-          ${DISH_TABS.map(([k, t]) => `<button type="button" role="tab" id="tab_${k}" data-tab="${k}"
-             aria-selected="${k === _tab}" tabindex="${k === _tab ? 0 : -1}">${t}</button>`).join('')}
+        <div class="ls-tabs" role="tablist" aria-label="Dish sections" id="dTabs">
+          ${DISH_TABS.map(([k, t]) => `<button type="button" role="tab" id="tab_${k}" data-tab="${k}" aria-controls="p_${k}">${t}</button>`).join('')}
         </div>
 
         <div role="tabpanel" class="d-panel" id="p_dish" aria-labelledby="tab_dish"><p class="d-panel-note">What it is called, where it sits in its family, and what you know about it. Everything here, family links included, is kept when you press Save.</p>
@@ -1112,27 +1075,6 @@
           </div>
         </section>
 
-        <section class="ed-block">
-          <h3 class="ed-block-label">YouTube search
-            <button type="button" class="info-dot" data-info-title="YouTube search" data-info="Each refresh searches YouTube itself with these lines, after the web search. Every video found is checked from the results page; those watched enough are read, and the best are kept as this dish&#39;s videos. They never take a web recipe&#39;s place.<br><br><b>Videos kept</b>: the most videos kept from all the lines together, the strongest against its own channel first. Each one kept is extracted like a web recipe, and a spoken method is checked against the video.<br><br>Switch the search off for a dish whose videos are never recipes (a drink everyone pours the same way, say).">i</button></h3>
-          <div class="ed-form-grid">
-            <div class="ed-field"><label for="f_video_search">Search YouTube for this dish</label>
-              <select id="f_video_search">
-                <option value="1" ${d.video_search !== false ? 'selected' : ''}>Yes</option>
-                <option value="0" ${d.video_search === false ? 'selected' : ''}>No</option>
-              </select></div>
-            <div class="ed-field"><label for="f_video_top_n">Videos kept <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(from all its lines together)</span></label>
-              <input id="f_video_top_n" type="number" min="1" max="20" value="${d.video_top_n ?? ''}" placeholder="5"></div>
-          </div>
-          <div class="ed-field full" style="margin-top:12px">
-            <div class="d-fhead"><label>YouTube search lines</label>
-              <button type="button" class="d-fbtn" id="videoUseWeb" style="display:none" title="Go back to the lines made from the web lines. Nothing is saved until you Save.">Use the web lines</button>
-              <button type="button" class="d-fbtn" data-qrows-add="qrows_video" title="Add an empty YouTube line. Nothing is saved until you Save.">Add line</button></div>
-            <p class="d-note" id="videoOrigin" style="margin:0 0 8px"></p>
-            ${QueryRows.blockHtml('qrows_video', VIDEO_QROWS)}
-          </div>
-        </section>
-
         </div>
         <div role="tabpanel" class="d-panel" id="p_search" aria-labelledby="tab_search"><p class="d-panel-note">Where a run looks for this dish. Saved with the Save button.</p>
         <section class="ed-block">
@@ -1151,6 +1093,27 @@
                   `<option value="${code}" ${(d.source_language || '') === code ? 'selected' : ''}>${label}</option>`).join('')}
               </select>
             </div>
+          </div>
+        </section>
+
+        <section class="ed-block">
+          <h3 class="ed-block-label">YouTube search
+            <button type="button" class="info-dot" data-info-title="YouTube search" data-info="Each refresh searches YouTube itself with these lines, after the web search. Every video found is checked from the results page; those watched enough are read, and the best are kept as this dish&#39;s videos. They never take a web recipe&#39;s place.<br><br><b>Videos kept</b>: the most videos kept from all the lines together, the strongest against its own channel first. Each one kept is extracted like a web recipe, and a spoken method is checked against the video.<br><br>Switch the search off for a dish whose videos are never recipes (a drink everyone pours the same way, say).">i</button></h3>
+          <div class="ed-form-grid">
+            <div class="ed-field"><label for="f_video_search">Search YouTube for this dish</label>
+              <select id="f_video_search">
+                <option value="1" ${d.video_search !== false ? 'selected' : ''}>Yes</option>
+                <option value="0" ${d.video_search === false ? 'selected' : ''}>No</option>
+              </select></div>
+            <div class="ed-field"><label for="f_video_top_n">Videos kept <span style="text-transform:none;letter-spacing:0;color:var(--muted)">(from all its lines together)</span></label>
+              <input id="f_video_top_n" type="number" min="1" max="20" value="${d.video_top_n ?? ''}" placeholder="5"></div>
+          </div>
+          <div class="ed-field full" style="margin-top:12px">
+            <div class="d-fhead"><label>YouTube search lines</label>
+              <button type="button" class="d-fbtn" id="videoUseWeb" style="display:none" title="Go back to the lines made from the web lines. Nothing is saved until you Save.">Use the web lines</button>
+              <button type="button" class="d-fbtn" data-qrows-add="qrows_video" title="Add an empty YouTube line. Nothing is saved until you Save.">Add line</button></div>
+            <p class="d-note" id="videoOrigin" style="margin:0 0 8px"></p>
+            ${QueryRows.blockHtml('qrows_video', VIDEO_QROWS)}
           </div>
         </section>
 
