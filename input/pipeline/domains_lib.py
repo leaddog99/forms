@@ -1421,13 +1421,15 @@ def update_domain(conn: sqlite3.Connection, domain: str, fields: dict) -> dict:
         # Clearing is only meaningful against a manual override — the one case
         # where a value was actually on screen to be cleared. A blank against a
         # measured adjustment is the form saying nothing, so say nothing back.
+        # That holds for a measured verdict with NO discount too (no penalty,
+        # inconclusive, low confidence): its pct is NULL but its status and note
+        # are a measurement, and a blank wiped them on every save (12-23).
         _cur = get_domain(conn, host) or {} if not manual else {}
-        if (not manual
-                and (_cur.get("paywall_adj_source") or "") != "manual"
-                and _cur.get("paywall_da_discount_pct") is not None):
+        if not manual and (_cur.get("paywall_adj_source") or "") != "manual":
             sets.pop("paywall_da_discount_pct", None)
-            print(f"[DOMAIN] {host}: ignored blank paywall_da_discount_pct — "
-                  f"keeping the measured {_cur['paywall_da_discount_pct']}% adjustment")
+            if _cur.get("paywall_adj_status"):
+                print(f"[DOMAIN] {host}: ignored blank paywall_da_discount_pct — "
+                      f"keeping the measured verdict ({_cur.get('paywall_adj_status')})")
             raw = manual = None
     if "paywall_da_discount_pct" in sets:
         try:

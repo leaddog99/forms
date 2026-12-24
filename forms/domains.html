@@ -670,7 +670,7 @@
               <span class="cfg-note">facts about this site + fine-tuning</span></div>
           <div class="opt-list">
           <label class="opt">
-            <input type="checkbox" id="f_check_recipe" checked>
+            <input type="checkbox" id="f_check_recipe" ${(HARVEST_MODES[inferHarvestMode(d)].check_recipe && Number(d.paywall) !== 1) ? 'checked' : ''}>
             <span class="opt-t">Verify each is a recipe <span style="font-weight:400;color:var(--muted)">(is_recipe)</span></span>
           </label>
           <p class="opt-h">Uncheck for paywalled publishers where a fetch can't see the recipe — the check would drop every page.</p>
@@ -721,7 +721,7 @@
           </label>
           <p class="opt-h">For an unconventional layout the cheap is-recipe gate wrongly drops — Boston Globe's story-format recipes with no "Ingredients" heading, the Guardian going straight from "serves 2" into the list. Keeps candidates past the structure gate so the full extractor decodes them. <b>Applies to every batch</b>, matched per candidate, so it also affects dish batches that surface this publisher. Safe for recipe-only sites; on a general-news host it opens dish batches to non-recipe pages too.</p>
           <label class="opt">
-            <input type="checkbox" id="f_score_only">
+            <input type="checkbox" id="f_score_only" ${Number(d.score_only) === 1 ? 'checked' : ''}>
             <span class="opt-t">Score only — ingest nothing</span>
           </label>
           <p class="opt-h">Rank the URLs by Moz (zero fetches or renders), then pick from the <b>☰ Scored cohort</b> below. For anti-bot or expensive sites where fetch-to-verify is the costly mistake.</p>
@@ -908,7 +908,7 @@
       autosizeNotes(panel);
       document.querySelectorAll('input[name=harvestMode]').forEach(r =>
         r.addEventListener('change', () => applyHarvestMode(r.value)));
-      applyHarvestMode(inferHarvestMode(d), { dirty: false });   // initial — don't dirty on load
+      markHarvestMode(inferHarvestMode(d));   // show the mode; keep the stored fields
       cfInit(d);                       // candidate-filter rows + compile wiring
       loadBacklinksFile(d.domain);     // detect the SEMrush export → fills the file line
       loadDomainRecipes(d.domain);     // counts + browse dropdowns (refresh-on-open)
@@ -1506,6 +1506,10 @@
       // Curate costs a render per URL to rediscover a paywall we already measured.
       gated:   { fetch_strategy: 'unblocker', render_required: 1, check_recipe: 0, score_only: 1, human_capture_only: 1 },
     };
+    // Picking a mode presets the raw controls. Opening a domain only MARKS the
+    // mode its stored fields imply (markHarvestMode): presetting on open rewrote
+    // learned values (a learned render flag cleared, an unblocker site switched to
+    // paid renders), and the next Save or Refresh stored them (12-23).
     function applyHarvestMode(mode, { dirty = true } = {}){
       const m = HARVEST_MODES[mode]; if (!m) return;
       const fs = $('#f_fetch_strategy'); if (fs) fs.value = m.fetch_strategy;
@@ -1513,6 +1517,10 @@
       const cr = $('#f_check_recipe'); if (cr) cr.checked = !!m.check_recipe;
       const so = $('#f_score_only'); if (so) so.checked = !!m.score_only;
       const hc = $('#f_human_capture_only'); if (hc) hc.checked = !!m.human_capture_only;
+      markHarvestMode(mode);
+      if (dirty){ const b = $('#saveBtn'); if (b) b.disabled = false; }
+    }
+    function markHarvestMode(mode){
       syncRunButton();
       document.querySelectorAll('#harvestModes .hm-card').forEach(c => {
         const i = c.querySelector('input'); const on = i && i.value === mode;
@@ -1522,7 +1530,6 @@
         // source. One selection idiom on the page instead of two.
         c.classList.toggle('is-active', !!on);
       });
-      if (dirty){ const b = $('#saveBtn'); if (b) b.disabled = false; }
     }
     // The run button states what the run will DO, before it is pressed.
     // It used to say "Refresh top recipes" in every mode and only reveal

@@ -223,7 +223,7 @@
   </div>
 
   <script src="/forms/library-shell.js?v=20261223c"></script>
-  <script src="/forms/query-rows.js?v=20261223a"></script>
+  <script src="/forms/query-rows.js?v=20261224a"></script>
   <script>
     const $ = (s) => document.querySelector(s);
 
@@ -2126,6 +2126,9 @@
         const data = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(data.detail || `Save failed (HTTP ${r.status})`);
         if (data.parent === undefined) data.parent = d.parent;
+        // The save answers with the stored dish; the YouTube lines made from the
+        // web lines come only with the GET, so carry them over.
+        if (data.video_queries_default === undefined) data.video_queries_default = d.video_queries_default;
         dishes[d.name] = data;
         const failed = _famPending.size ? await saveFamily() : [];
         renderList();

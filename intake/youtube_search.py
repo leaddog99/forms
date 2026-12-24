@@ -136,7 +136,9 @@ def _client_version(html_text: str) -> str:
 
 
 def _next_page(token: str, version: str, gl: str, timeout: float, session=None) -> Optional[dict]:
-    """The next ~20 results for a continuation token, or None when refused."""
+    """The next ~20 results for a continuation token, or None when refused.
+    Through the paid unblocker (`session`), the read goes in the ledger like
+    the first page did."""
     import requests
     from videokit.youtube import USER_AGENT
     body = {"context": {"client": {"clientName": "WEB", "clientVersion": version, "hl": "en",
@@ -145,12 +147,15 @@ def _next_page(token: str, version: str, gl: str, timeout: float, session=None) 
     r = (session or requests).post("https://www.youtube.com/youtubei/v1/search?prettyPrint=false", json=body,
                                    headers={"User-Agent": USER_AGENT, "Accept-Language": "en-US,en;q=0.9"},
                                    cookies={"CONSENT": "YES+1", "SOCS": "CAI"}, timeout=timeout)
-    if r.status_code != 200:
-        return None
     try:
-        return r.json()
+        data = r.json() if r.status_code == 200 else None
     except ValueError:
-        return None
+        data = None
+    if session is not None:
+        from intake.youtube_source import record_paid
+        record_paid(r.url, bool(data), "" if data else f"search page: HTTP {r.status_code}: {r.text[:200]}",
+                    r.status_code, len(r.content))
+    return data
 
 
 def search(query: str, *, hl: str = "en", gl: str = "", want: int = 20, timeout: float = 20.0,
@@ -203,6 +208,12 @@ def search(query: str, *, hl: str = "en", gl: str = "", want: int = 20, timeout:
     results = parse_results(data or {})
     token, version, seen = continuation_token(data or {}), _client_version(html), {x.video_id for x in results}
     while data and token and len(results) < want:
+        # a next page read through the unblocker is a paid search like the first
+        if used is not None:
+            if _paid_used >= cap:
+                log(f"[YT-SEARCH] {query!r}: stopped at {len(results)}: the {cap} paid searches this run allows are used")
+                break
+            _paid_used += 1
         try:
             more = _next_page(token, version, gl, timeout, session=used)
         except Exception as e:                                      # network: keep what we have

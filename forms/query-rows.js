@@ -158,6 +158,11 @@
     // wraps into view instead of scrolling out of sight.
     const autosize = (el) => { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; };
     list.querySelectorAll('.qr-q').forEach(autosize);
+    // What the rows rendered with, the change detector's baseline (below). Reset
+    // on EVERY init: a re-init with new rows ("Use the web lines") kept the old
+    // baseline, so a mere click afterwards counted as an edit (12-23).
+    const _vals = () => JSON.stringify([...box.querySelectorAll('input,textarea,select')].map(i => i.value));
+    box._qrBase = _vals();
     // Listeners bind ONCE per box element. init() is re-run on the SAME box whenever
     // the rows are rewritten (the new-dish form re-fills the lines on every name
     // keystroke), and each run used to stack another click + Enter handler - so one
@@ -203,7 +208,7 @@
     box.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && e.target.closest('.qr-q')){
         e.preventDefault();
-        box.querySelector('.qrows-add').click();
+        box.querySelector('.qrows-add')?.click();   // a list without an add button only refuses the newline
       }
     });
     // Picking a language clears the country back to "auto": the server derives
@@ -244,11 +249,9 @@
     // dispatch the same bubbling 'input' the add/del buttons use, but only
     // when a value actually differs from what the row rendered with, so
     // mere clicking around never lights Save falsely.
-    const _vals = () => JSON.stringify([...box.querySelectorAll('input,textarea,select')].map(i => i.value));
-    let _base = _vals();
-    box.addEventListener('keyup', () => { if (_vals() !== _base) { _base = _vals(); dirty(); } });
+    box.addEventListener('keyup', () => { if (_vals() !== box._qrBase) { box._qrBase = _vals(); dirty(); } });
     box.addEventListener('mouseup', () => setTimeout(() => {
-      if (_vals() !== _base) { _base = _vals(); dirty(); } }, 0));
+      if (_vals() !== box._qrBase) { box._qrBase = _vals(); dirty(); } }, 0));
   }
 
   // "120 recs" almost bit twice (curator, 2026-08-28): "Default results per

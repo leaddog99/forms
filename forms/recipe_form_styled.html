@@ -664,11 +664,9 @@
       box-shadow: 0 14px 34px rgba(60,40,20,.08);
     }
 
-    /* Header: Title Left, Image Right */
-    /* TITLE, featured (2026-08-24 rework): full-width and big — it was a
-       plain field buried in the left column. The source identity (site name
-       + url) sits DIRECTLY under it, then description | image balance the
-       row below. */
+    /* Header (2026-12-23): the name, the summary score, description, times and
+       categories on the left; the picture, screenshot and video on the right.
+       The site name + URL line lives in the Source tab. */
     textarea.wrap-field {
       min-height: 0; max-height: none;
       line-height: 1.35; resize: none;
@@ -1182,7 +1180,6 @@
     .cook-panel.hidden ~ .tab-empty { display: block; }
     #reworkBtn[style*="display: none"] ~ .cook-status:empty { display: none; }
     #p_source .id-card { margin-bottom: 18px; }
-    #p_source .source-line { margin-top: 0; }
 
     /* Where it sits: chapter, dish, domain, channel as full-size kit fields. */
     .id-card {
@@ -2070,7 +2067,7 @@
        and editor forms. The local :root above is now a fallback. See tokens.css. -->
   <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
   <script src="/forms/library-shell.js?v=20261223c"></script>
-  <script src="/forms/image-well.js?v=20261223a"></script>
+  <script src="/forms/image-well.js?v=20261224a"></script>
 </head>
 <body>
   <!-- Error dialog (shown via JS) -->
@@ -3185,8 +3182,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // off Import onto the Recipe tab.
     const recipeTabs = LibraryShell.tabs(document.getElementById('recipeTabs'), {
       storageKey: 'recipeTab', initial: 'recipe',
-      // a panel that was hidden measured its auto-grow boxes at zero height
-      onShow: (k, p) => p && p.querySelectorAll('textarea.auto-grow').forEach(autoGrow),
+      // a panel that was hidden measured its boxes at zero height (the notes,
+      // ingredient and step rows too), so size every box in it when it opens
+      onShow: (k, p) => p && p.querySelectorAll('textarea').forEach(autoGrow),
     });
 
     // Which picture the hero well shows. The well renders an image WHOLE at its
@@ -4114,16 +4112,23 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const ou = hasVideo ? (v.ou || {}).ou
         : (typeof sc.adjustedOuScore === 'number' ? sc.adjustedOuScore : sc.ouScore);
       const has = typeof ou === 'number' && !Number.isNaN(ou);
-      // A video with no OU says why (too new, channel too small, no fit yet)
-      // instead of the figure vanishing; absent is not zero.
-      const why = hasVideo && !has ? ((v.ou || {}).why || '') : '';
+      // No figure says why instead of vanishing (absent is not zero): a video's
+      // own reason (too new, channel too small, no fit yet), a video never
+      // rated, an imported video whose views were never read, or a page whose
+      // authority figures have not come in yet.
+      const cap = (recipe && recipe._source && recipe._source.capture) || {};
+      const isVideo = hasVideo || cap.kind === 'youtube';
+      const why = has ? ''
+        : hasVideo ? ((v.ou || {}).why || 'this video has not been rated')
+        : isVideo ? "this video's views were not read when it was imported"
+        : (Object.keys(sc).length ? "this page's authority figures have not come in yet" : '');
       const show = has || !!why;
       box.classList.toggle('hidden', !show);
       // the Scoring tab carries the one decisive figure beside its name
       document.getElementById('scoreTabNote').textContent = has ? (ou > 0 ? '+' : '') + ou.toFixed(1) : '';
       document.getElementById('headScore').hidden = !show;
       if (!show) return;
-      document.getElementById('score_hero_label').textContent = hasVideo ? 'Video OU' : 'Opportunity';
+      document.getElementById('score_hero_label').textContent = isVideo ? 'Video OU' : 'Opportunity';
       document.getElementById('score_hero_value').textContent = has ? (ou > 0 ? '+' : '') + ou.toFixed(1) : '—';
       const pts = has ? Math.abs(ou).toFixed(0) : '', side = ou >= 0 ? 'above' : 'below';
       let text;

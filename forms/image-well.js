@@ -344,7 +344,8 @@
       if (e.target.closest('.iw-btn')) return; // overlay buttons handle themselves
       openDialog();
     });
-    frame.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDialog(); } });
+    // Enter/Space on the frame opens the dialog; on one of its icons it is that icon's own click.
+    frame.addEventListener('keydown', (e) => { if (e.target.closest('.iw-ic')) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDialog(); } });
     // The frame is contenteditable only to enable image paste (right-click +
     // Ctrl+V). Block every actual content mutation so nothing can be typed,
     // pasted-as-text, or dropped-as-text into it — our paste/drop handlers above
