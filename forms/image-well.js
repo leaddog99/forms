@@ -17,6 +17,7 @@
  *   const well = ImageWell.mount(rootEl, {
  *     initialUrl, onChange(url), feedback(msg,kind),
  *     generate: async () => url|null,        // optional → shows Generate
+ *     onExpand: (url) => {},                 // optional → shows the expand icon
  *     uploadBytes: async (file) => url,      // default: POST /images
  *     resolveUrl:  async (urlStr) => url,    // default: POST /images/fetch
  *     api: '',                               // base URL prefix
@@ -49,12 +50,17 @@
 .iw-ph svg{ width:34px; height:34px; opacity:.55; pointer-events:none; }
 .iw-ph b{ font-size:.95rem; font-weight:600; color:var(--iw-ink,#1f1611); }
 .iw-ph small{ font-size:.78rem; }
-.iw-overlay{ position:absolute; inset:0; display:flex; gap:8px; align-items:flex-end; justify-content:flex-end;
-  padding:10px; opacity:0; transition:opacity .15s; background:linear-gradient(transparent 55%, rgba(0,0,0,.35));
-  pointer-events:none; } /* the overlay covers the frame at inset:0 — must NOT intercept right-click/paste; only the buttons do */
-.iw-overlay .iw-btn{ pointer-events:auto; }
-.iw-frame:hover .iw-overlay, .iw-frame:focus-within .iw-overlay{ opacity:1; }
-.iw-frame:not(.iw-has-image) .iw-overlay{ background:none; }
+.iw-overlay{ position:absolute; inset:0; display:flex; gap:6px; align-items:flex-start; justify-content:flex-end;
+  padding:8px; pointer-events:none; } /* the overlay covers the frame at inset:0 — must NOT intercept right-click/paste; only the buttons do */
+.iw-frame:not(.iw-has-image) .iw-overlay{ display:none; }
+/* Edit and expand: icon buttons in the picture's top corner (field-kit size: 20px icon in 36px). */
+.iw-ic{ pointer-events:auto; width:36px; height:36px; padding:0; border:0; border-radius:10px; cursor:pointer;
+  display:inline-flex; align-items:center; justify-content:center; color:#fff; background:rgba(20,14,10,.55);
+  -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); }
+.iw-ic:hover, .iw-ic:focus-visible{ background:rgba(20,14,10,.8); outline:0; }
+.iw-ic svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+.iw-ic[hidden]{ display:none; }
+@media (pointer:coarse){ .iw-ic{ width:44px; height:44px; } .iw-ic svg{ width:24px; height:24px; } }
 .iw-btn{ font:inherit; font-size:.82rem; font-weight:600; padding:7px 13px; border-radius:9px; cursor:pointer;
   border:1px solid rgba(255,255,255,.7); background:rgba(255,255,255,.92); color:var(--iw-ink,#1f1611);
   -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); }
@@ -181,7 +187,8 @@
          <img class="iw-img" alt="">
          <div class="iw-ph">${ICON}<b>Add image</b><small>Right-click → Paste, Ctrl+V, drop, or click</small></div>
          <div class="iw-overlay">
-           <button type="button" class="iw-btn iw-change">Change</button>
+           <button type="button" class="iw-ic iw-change" title="Edit image" aria-label="Edit image"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
+           <button type="button" class="iw-ic iw-expand" title="View larger" aria-label="View larger"${opts.onExpand ? '' : ' hidden'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
          </div>
        </div>`;
     const frame = root.querySelector('.iw-frame');
@@ -345,9 +352,12 @@
     frame.addEventListener('beforeinput', (e) => e.preventDefault());
     const changeBtn = root.querySelector('.iw-change');
     if (changeBtn) changeBtn.addEventListener('click', (e) => { e.stopPropagation(); openDialog(); });
+    const expandBtn = root.querySelector('.iw-expand');
+    if (expandBtn && opts.onExpand) expandBtn.addEventListener('click', (e) => { e.stopPropagation(); if (url) opts.onExpand(url); });
     fileInput.addEventListener('change', (e) => { const f = e.target.files[0]; if (f) handleFile(f); fileInput.value = ''; });
     // Generate lives ONLY in the Set-image dialog (one button, no overlay/dialog
-    // duplication). The overlay is just "Change" → opens the dialog.
+    // duplication). The overlay is the edit icon (opens the dialog) and, when the
+    // page passes onExpand, the expand icon (the page shows the picture larger).
 
     // ---- Set-image dialog ----------------------------------------------
     let dialog = null;

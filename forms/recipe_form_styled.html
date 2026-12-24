@@ -1228,18 +1228,30 @@
     }
     @media (pointer: coarse) { .chapter-select { height: 48px; } }
 
-    /* View larger: under the hero image and beside the screenshot's label. */
-    .hero-tools { display: flex; justify-content: flex-end; margin-top: 8px; }
-    .shot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-    .shot-label { font-size: 13px; font-weight: 600; color: var(--ink); }
-    .view-larger {
-      display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px;
-      font: inherit; font-size: 14px; color: var(--accent); background: var(--card);
-      border: 1px solid var(--line); border-radius: 10px; cursor: pointer;
+    /* The summary score under the name: label, figure, its sentence. */
+    .head-score {
+      display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; text-align: left;
+      width: 100%; margin: 0 0 14px; padding: 10px 14px; font: inherit; cursor: pointer;
+      background: var(--accent-soft); border: 1px solid var(--line); border-radius: 10px; color: var(--ink);
     }
-    .view-larger[hidden] { display: none; }
-    .view-larger svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-    .view-larger:hover, .view-larger:focus-visible { border-color: var(--accent); outline: 0; }
+    .head-score[hidden] { display: none; }
+    .head-score:hover, .head-score:focus-visible { border-color: var(--accent); outline: 0; }
+    .head-score-label { grid-column: 1; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    .head-score-value { grid-column: 1; font-size: 28px; line-height: 1.1; color: var(--accent-dark, var(--accent)); }
+    .head-score-text { grid-column: 2; grid-row: 1 / span 2; font-size: 14px; line-height: 1.4; color: var(--ink); }
+
+    /* The screenshot: its label above, the expand icon in its top corner (the
+       image well's own icon style, image-well.js .iw-ic). */
+    .shot-label { display: block; font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+    .shot-frame { position: relative; }
+    .shot-expand {
+      position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px;
+      display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+      color: #fff; background: rgba(20,14,10,.55); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
+    }
+    .shot-expand:hover, .shot-expand:focus-visible { background: rgba(20,14,10,.8); outline: 0; }
+    .shot-expand svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+    @media (pointer: coarse) { .shot-expand { width: 44px; height: 44px; } .shot-expand svg { width: 24px; height: 24px; } }
     .img-viewer { position: fixed; inset: 0; margin: auto; width: fit-content; height: fit-content; padding: 0; border: 0; border-radius: 16px; background: #1c1813; max-width: 94vw; max-height: 94vh; overflow: visible; }
     .img-viewer::backdrop { background: rgba(28, 24, 19, .82); }
     .img-viewer img { display: block; max-width: 94vw; max-height: 94vh; object-fit: contain; border-radius: 16px; }
@@ -2058,7 +2070,7 @@
        and editor forms. The local :root above is now a fallback. See tokens.css. -->
   <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
   <script src="/forms/library-shell.js?v=20261223c"></script>
-  <script src="/forms/image-well.js?v=20261219a"></script>
+  <script src="/forms/image-well.js?v=20261223a"></script>
 </head>
 <body>
   <!-- Error dialog (shown via JS) -->
@@ -2315,6 +2327,13 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                     placeholder="e.g., Grandmother's Apple Pie"></textarea>
           <div class="error-msg">Recipe name is required</div>
         </div>
+            <!-- The summary score in the header (curator 2026-12-23): the Scoring
+                 tab's decisive figure and its one sentence; a click opens the tab. -->
+            <button type="button" class="head-score" id="headScore" hidden>
+              <span class="head-score-label" id="headScoreLabel"></span>
+              <span class="head-score-value" id="headScoreValue"></span>
+              <span class="head-score-text" id="headScoreText"></span>
+            </button>
             <div class="form-group">
               <label for="description">Description</label>
               <textarea id="description" class="auto-grow" placeholder="A brief description..."></textarea>
@@ -2372,11 +2391,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                  so the existing save/load/extract logic (which reads/writes
                  heroImageUrl.value) is unchanged; the well drives it. -->
             <div id="heroWell"></div>
-            <div class="hero-tools">
-              <button type="button" class="view-larger" id="heroViewBtn" hidden>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-                View larger</button>
-            </div>
             <!-- Value-carrier only (set by image-well.js, read by save/updateButtonStates).
                  MUST be type=hidden, not type=url: it holds local hero paths like
                  /generated/… which fail HTML5 url validation, and being display:none it
@@ -2393,6 +2407,41 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                           placeholder="e.g., carrots shredded not chunked; thin glaze brushed on, not poured; served on a blue ceramic plate."></textarea>
               </details>
             </template>
+            <!-- Page screenshot of the source URL (above-fold view).
+                 Captured at extract via Playwright + stored locally /
+                 S3 via image_store. Read-only display — clicking opens
+                 the source URL in a new tab. Hidden when the recipe
+                 has no source URL OR no screenshot was captured. -->
+            <div id="pageScreenshotBlock" style="margin-top:14px;display:none">
+              <span class="shot-label">Screenshot</span>
+              <div class="shot-frame">
+              <a id="pageScreenshotLink" href="#" target="_blank" rel="noopener"
+                 title="Open source page in new tab"
+                 style="display:block;width:100%;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg);text-decoration:none">
+                <!-- Shown whole at its own ratio: the page-top capture is 800×427 and a
+                     3:2 cover box cut a fifth off its sides (curator, 2026-10-17). -->
+                <img id="pageScreenshotImg" src="" alt=""
+                     style="width:100%;height:auto;display:block" />
+              </a>
+                <button type="button" class="shot-expand" id="pageScreenshotView" title="View larger" aria-label="View larger">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+              </div>
+            </div>
+            <!-- Video (schema.org VideoObject). Editable: the URL field shows the
+                 recipe's video link (extracted or typed), with the shared open/copy/clear
+                 icons (the field kit). A new/changed URL is resolved through
+                 GET /video-lookup (title, thumbnail, embed URL for YouTube/Vimeo)
+                 and previewed as a click-to-play player; ✕ clears the video.
+                 Saves via payload.video = currentVideo (see setVideo). -->
+            <div id="videoBlock" style="margin-top:14px">
+              <label for="videoUrl" style="font-size:0.85em;color:var(--muted);display:block;margin-bottom:6px">
+                Video
+              </label>
+              <input type="text" id="videoUrl" data-launch="url" autocomplete="off"
+                     placeholder="https://www.youtube.com/watch?v=…" />
+              <div id="videoPreview" style="display:none;position:relative;margin-top:8px;width:100%;aspect-ratio:16/9;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#111"></div>
+              <div id="videoCaption" style="font-size:0.8em;color:var(--muted);margin-top:4px"></div>
+            </div>
           </div>
         </div>
 
@@ -2754,42 +2803,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           </div>
           <input type="hidden" id="affiliateUrl" />
         </section>
-            <!-- Page screenshot of the source URL (above-fold view).
-                 Captured at extract via Playwright + stored locally /
-                 S3 via image_store. Read-only display — clicking opens
-                 the source URL in a new tab. Hidden when the recipe
-                 has no source URL OR no screenshot was captured. -->
-            <div id="pageScreenshotBlock" style="margin-top:14px;display:none">
-              <div class="shot-head">
-                <span class="shot-label">Screenshot</span>
-                <button type="button" class="view-larger" id="pageScreenshotView">
-                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
-                  View larger</button>
-              </div>
-              <a id="pageScreenshotLink" href="#" target="_blank" rel="noopener"
-                 title="Open source page in new tab"
-                 style="display:block;width:100%;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg);text-decoration:none">
-                <!-- Shown whole at its own ratio: the page-top capture is 800×427 and a
-                     3:2 cover box cut a fifth off its sides (curator, 2026-10-17). -->
-                <img id="pageScreenshotImg" src="" alt=""
-                     style="width:100%;height:auto;display:block" />
-              </a>
-            </div>
-            <!-- Video (schema.org VideoObject). Editable: the URL field shows the
-                 recipe's video link (extracted or typed), with the shared open/copy/clear
-                 icons (the field kit). A new/changed URL is resolved through
-                 GET /video-lookup (title, thumbnail, embed URL for YouTube/Vimeo)
-                 and previewed as a click-to-play player; ✕ clears the video.
-                 Saves via payload.video = currentVideo (see setVideo). -->
-            <div id="videoBlock" style="margin-top:14px">
-              <label for="videoUrl" style="font-size:0.85em;color:var(--muted);display:block;margin-bottom:6px">
-                Video
-              </label>
-              <input type="text" id="videoUrl" data-launch="url" autocomplete="off"
-                     placeholder="https://www.youtube.com/watch?v=…" />
-              <div id="videoPreview" style="display:none;position:relative;margin-top:8px;width:100%;aspect-ratio:16/9;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#111"></div>
-              <div id="videoCaption" style="font-size:0.8em;color:var(--muted);margin-top:4px"></div>
-            </div>
         </div>
         <div role="tabpanel" class="ls-panel" id="p_scoring">
         <!-- Metadata (URL-keyed, lazily loaded). TODO: access-control later. -->
@@ -4101,15 +4114,23 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       const ou = hasVideo ? (v.ou || {}).ou
         : (typeof sc.adjustedOuScore === 'number' ? sc.adjustedOuScore : sc.ouScore);
       const has = typeof ou === 'number' && !Number.isNaN(ou);
-      box.classList.toggle('hidden', !has);
+      // A video with no OU says why (too new, channel too small, no fit yet)
+      // instead of the figure vanishing; absent is not zero.
+      const why = hasVideo && !has ? ((v.ou || {}).why || '') : '';
+      const show = has || !!why;
+      box.classList.toggle('hidden', !show);
       // the Scoring tab carries the one decisive figure beside its name
       document.getElementById('scoreTabNote').textContent = has ? (ou > 0 ? '+' : '') + ou.toFixed(1) : '';
-      if (!has) return;
+      document.getElementById('headScore').hidden = !show;
+      if (!show) return;
       document.getElementById('score_hero_label').textContent = hasVideo ? 'Video OU' : 'Opportunity';
-      document.getElementById('score_hero_value').textContent = (ou > 0 ? '+' : '') + ou.toFixed(1);
-      const pts = Math.abs(ou).toFixed(0), side = ou >= 0 ? 'above' : 'below';
+      document.getElementById('score_hero_value').textContent = has ? (ou > 0 ? '+' : '') + ou.toFixed(1) : '—';
+      const pts = has ? Math.abs(ou).toFixed(0) : '', side = ou >= 0 ? 'above' : 'below';
       let text;
-      if (hasVideo) {
+      if (why) {
+        text = `No figure yet: ${why}.` + (/days after upload/.test(why)
+          ? ' It is read again each night until it is old enough to judge.' : '');
+      } else if (hasVideo) {
         const chapter = (v.ou && v.ou.fit && v.ou.fit.chapter) || '';
         const times = v.score && typeof v.score.value === 'number' ? v.score.value : null;
         text = `Watched ${pts} points ${side} what a channel this size usually reaches`
@@ -4120,6 +4141,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           + (dish ? ` for ${dish}.` : '.');
       }
       document.getElementById('score_hero_text').textContent = text;
+      document.getElementById('headScoreLabel').textContent = document.getElementById('score_hero_label').textContent;
+      document.getElementById('headScoreValue').textContent = document.getElementById('score_hero_value').textContent;
+      document.getElementById('headScoreText').textContent = text;
     }
 
     function populateScoringStrip(recipe) {
@@ -4472,6 +4496,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         const el = document.getElementById(id); if (el) el.textContent = '';
       });
       document.getElementById('score_hero').classList.add('hidden');
+      document.getElementById('headScore').hidden = true;
+      document.getElementById('scoreTabNote').textContent = '';
       document.getElementById('score_kind').textContent = '';
       const pubChip = document.getElementById('score_public_chip');
       if (pubChip) pubChip.classList.add('hidden');
@@ -7768,7 +7794,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       clearScoringStrip();
       populateMetaPanel(null);   // hide the processing-metadata panel on a fresh form
       populateCookPanel(null);
-      document.getElementById('scoreTabNote').textContent = '';
       syncImportTab();
       updateButtonStates();
       // An empty form has nothing at risk — rebaseline so the tab can be closed
@@ -8458,9 +8483,10 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     let _imageGenTweak = '';     // last generate tweak — saved + restored into the dialog
     const heroWell = ImageWell.mount(document.getElementById('heroWell'), {
       feedback: (msg, kind) => showFeedback(msg, kind),
+      // the expand icon in the picture opens it at window size
+      onExpand: (url) => openImageViewer(url, document.getElementById('name').value),
       onChange: (url, meta) => {
         heroImageUrl.value = url || '';
-        syncHeroView();
         if (meta !== undefined) _heroImageMeta = url ? meta : null;
         if (!url) _imageGenTweak = '';   // clearing the image clears the saved tweak
         // A programmatic .value set doesn't fire 'input', so the Save/Clear
@@ -8509,10 +8535,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // Repaint the well from the bridge input; silent so it doesn't echo back.
     function applyHeroImageFromUrl() {
       heroWell.setUrl(heroImageUrl.value || '', { silent: true });
-      syncHeroView();
-    }
-    function syncHeroView() {
-      document.getElementById('heroViewBtn').hidden = !heroImageUrl.value;
     }
 
     // The image viewer: the hero image or the page screenshot at window size.
@@ -8525,10 +8547,10 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     }
     document.getElementById('imageViewerClose').addEventListener('click', () => imageViewer.close());
     imageViewer.addEventListener('click', (e) => { if (e.target === imageViewer) imageViewer.close(); });
-    document.getElementById('heroViewBtn').addEventListener('click', () =>
-      openImageViewer(heroImageUrl.value, document.getElementById('name').value));
     document.getElementById('pageScreenshotView').addEventListener('click', () =>
       openImageViewer(document.getElementById('pageScreenshotImg').src, 'The source page'));
+
+    document.getElementById('headScore').addEventListener('click', () => recipeTabs.show('scoring'));
 
     function syncImportTab() {
       const blank = !(document.getElementById('recipe_id').value || '').trim()
