@@ -1,4 +1,4 @@
-the # bcc-state-code
+# bcc-state-code
 
 Running state log for the recipe forms project. Append-only style; prune as items complete.
 
@@ -6,6 +6,33 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 - https://claude.ai/public/artifacts/fd58ba67-876d-47fc-9610-561ada60639f — TBD context (logged 2026-05-13)
 - **[docs/harvest-and-cache-explained.md](docs/harvest-and-cache-explained.md)** — plain-language (high-school level) end-to-end walkthrough of the SEMrush harvest → page cache → recipe cache → change-detecting fingerprint → cache refresh, with a full exceptions table. The gate-by-gate detail is in [docs/recipe-candidate-pipeline.md](docs/recipe-candidate-pipeline.md).
+
+---
+
+## Session log — 2026-12-24 — one page score everywhere (OU + power vs the chapter, 70/30); power outage; SQLite removal scoped
+
+**The page score (9e0a4ed; docs/scoring-white-paper.md, complete).** A web page is judged on two figures, each 0-100 as its percentile among the book's web pages (master_recipes) in its chapter: the OU score (the book's OU, paywall-adjusted DA where measured) and the power score (DA + PA). Final = 70% OU + 30% power (`power_blend_weight`). Cut points at percentiles 1..99 are stored on `chapters.score_cuts`; chapters with fewer than `score_pct_min_chapter_n` (300) pages use the whole book. Code: `chapters.score_pages` / `page_score` / `recompute_chapter_score_cuts` / `restamp_book_scores`; `blend.rank_by_page_score`.
+- WHY: ranked within one dish's pool, power picked the top 3 (top-3 DA 74 vs pool 54). Against the chapter: top-3 DA 57 over 960 dishes, big-site share 41% → 25%.
+- One scale system-wide (curator): the harvest selector, dish cohorts (dish_run_data_points), chapter top-10s, publisher members (whole-book cut points), the recipe header ("Score" + "OU n · power n"), and the public stars, all banded server-side. New staff-only `GET /page-score`; `/public-score` takes `chapter`.
+- The nightly `chapter_rollups` job rebuilds the cut points and re-reads every stored score (a book row is rewritten only on a move ≥ 0.5).
+- RETIRED: the per-pool percentile blend (`rank_by_blend`, `percentile_ranks`), the global domain refit with its `domain_score_fit` sketches and the weekly `domain_scoring` schedule (the Rescore button remains), the "quality" sort, and the Scoring tab's hero (its figure is the header now).
+- Only exception: the harvest min-OU floor still uses the run's own fit, since it asks a different question.
+- Verified 12-24 after the restart: 25 chapters have cut points; publisher rank_score is 1.95-100 over 46,493 members; dish points max 100 over 53,627; chapter top lists carry final_score.
+- Recipe form: the source line (From, Site address, Recipe address, Dish page) moved under the name.
+
+**Power outage ~13:50-14:07.** BAILEY came back on its own: BCC, cloudflared and postgresql-x64-18 all Automatic and running, healthz ok, no stuck jobs. The page-score work was uncommitted (edited 13:26-13:47). Checked after the restart: no NUL bytes, all files compile, save_recipe_api imports, ruff counts the same as HEAD, then reviewed and committed. The reboot also restarted BCC onto 4cdc3d1's two Python fixes (the "NEEDS bcc_restart" in the entry below is done).
+
+**SQLite removal (curator 12-24: "we need to get rid of sqlite references") = Phase B of the Postgres move (memory project_native_postgres_sql).** Scope measured today, excluding archives and worktrees:
+- 91 files `import sqlite3`; 527 `sqlite3.Connection` type hints; 75 `sqlite3.Row`/error references.
+- 103 PRAGMA; 16 sqlite_master; 162 json_extract/json_set; 32 `is_pg()` branches; 63 dual-dialect `db_lib.sql(...)`; 85 `recipes.db` path strings.
+- The four root .db files (recipes, page_cache, training, media) are 0 bytes since 12-07; `PG_FILES` routes them to Postgres.
+- Biggest: save_recipe_api, pg_compat, dishes, cuisines, vector_store, review_store, backup_db, affiliate_programs, chapters, auth, domains_lib.
+- Still open: enrich/db.py (enrich.db) to Postgres, or retire it.
+
+**Open:**
+- SQLite removal: agree the plan, then do it in phases.
+- Domains form to tabs and its 10 findings (in the entry below), carried over from today.
+- Not committed and not part of this work: the SEMrush exports moved into input/semrush/_superseded plus the new exports, docs/foodnetwork-best-recipes-jobs.md, bailey_lockdown.log.
 
 ---
 
