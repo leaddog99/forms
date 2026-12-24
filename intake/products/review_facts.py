@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from urllib.parse import unquote
 
@@ -173,13 +173,13 @@ def consensus_asin(docs, keywords) -> dict:
     return {"asin": best, "sources": labels, "candidates": by_asin}
 
 
-def build_reverse_index(conn: sqlite3.Connection) -> dict:
+def build_reverse_index(conn: db_lib.Connection) -> dict:
     """{'by_asin': {asin: fact}, 'by_url': {normurl: fact}} over the review catalog. A product
     is indexed under EVERY retail identity its offers carry, so any of them can find it."""
     by_asin, by_url = {}, {}
     try:
         rows = conn.execute("SELECT data FROM products").fetchall()
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         return {"by_asin": {}, "by_url": {}}
     for (dj,) in rows:
         try:
@@ -208,7 +208,7 @@ _FACT_COLS = ("product_name", "product_class", "category", "brand", "reviewer", 
               "verdict", "capacity")
 
 
-def ensure_links_table(conn: sqlite3.Connection) -> None:
+def ensure_links_table(conn: db_lib.Connection) -> None:
     conn.execute(
         "CREATE TABLE IF NOT EXISTS product_review_links ("
         "key TEXT PRIMARY KEY, " + ", ".join(f"{c} TEXT" for c in _FACT_COLS) +
@@ -216,7 +216,7 @@ def ensure_links_table(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def refresh_review_links(conn: sqlite3.Connection) -> int:
+def refresh_review_links(conn: db_lib.Connection) -> int:
     """(Re)materialize the reverse table from the whole review catalog. Idempotent — run it
     after a mass ATK-rec scan (or any review ingest). Returns the number of keys indexed."""
     ensure_links_table(conn)
@@ -237,7 +237,7 @@ def refresh_review_links(conn: sqlite3.Connection) -> int:
     return n
 
 
-def lookup(conn: sqlite3.Connection, *, asin: str = "", url: str = "") -> list[dict]:
+def lookup(conn: db_lib.Connection, *, asin: str = "", url: str = "") -> list[dict]:
     """Review facts for a product identity (ASIN first, then normalized URL) from the
     materialized reverse table. Returns a list (usually 0 or 1) of fact dicts."""
     ensure_links_table(conn)

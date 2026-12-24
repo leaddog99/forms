@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
 
@@ -136,7 +136,7 @@ def _prune_nested(cdf: Counter, cand: set) -> set:
 _FOLD_CACHE: dict = {"key": None, "fold": {}}
 
 
-def _corpus_fold(conn: sqlite3.Connection) -> dict:
+def _corpus_fold(conn: db_lib.Connection) -> dict:
     key = conn.execute("SELECT COUNT(*) FROM master_recipes").fetchone()[0]
     if _FOLD_CACHE["key"] == key:
         return _FOLD_CACHE["fold"]
@@ -176,14 +176,13 @@ def _texts(ingredients, equipment) -> tuple[list, list]:
     return [x for x in ings if x], [x for x in eq if x]
 
 
-def _corpus_texts(conn: sqlite3.Connection):
+def _corpus_texts(conn: db_lib.Connection):
     """(cleaned ingredient lines, equipment names) for every master recipe.
 
     On Postgres only the two fields are fetched (`data->'recipeIngredient'`,
     `data->'equipment'`), not the whole document: the corpus scans run on every
     signals stamp, and shipping + parsing ~20k full documents was 7.8 s of the
     stamp against 1.9 s for the two fields (docs/postgres-optimization-log.md F2)."""
-    from input.pipeline import db as db_lib
     if not db_lib.is_pg():
         for (dj,) in conn.execute("SELECT data FROM master_recipes"):
             yield _row_texts(dj)
@@ -201,7 +200,7 @@ def _corpus_texts(conn: sqlite3.Connection):
                      eq if isinstance(eq, list) else None)
 
 
-def cohort_key(conn: sqlite3.Connection, dish_name: str) -> tuple[int, str]:
+def cohort_key(conn: db_lib.Connection, dish_name: str) -> tuple[int, str]:
     """(member count, fingerprint of WHICH recipes are members).
 
     The stamp used to be trusted whenever its `cohort_n` equalled the live row
@@ -221,7 +220,7 @@ def cohort_key(conn: sqlite3.Connection, dish_name: str) -> tuple[int, str]:
     return len(keys), hashlib.sha1("|".join(keys).encode()).hexdigest()[:16]
 
 
-def compute_signals(conn: sqlite3.Connection, dish_name: str, *,
+def compute_signals(conn: db_lib.Connection, dish_name: str, *,
                     min_df: int = 3, max_ingredients: int = 25,
                     max_equipment: int = 15, max_examples: int = 4) -> dict:
     """Measure the dish's cohort and return the signals block (no write)."""
@@ -365,7 +364,7 @@ def compute_signals(conn: sqlite3.Connection, dish_name: str, *,
     }
 
 
-def stamp_signals(conn: sqlite3.Connection, dish_name: str, **kw) -> dict:
+def stamp_signals(conn: db_lib.Connection, dish_name: str, **kw) -> dict:
     """Compute + persist on dishes.cohort_signals. Returns the signals."""
     sig = compute_signals(conn, dish_name, **kw)
     conn.execute("UPDATE dishes SET cohort_signals = ? WHERE name = ?",

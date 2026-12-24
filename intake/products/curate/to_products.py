@@ -21,7 +21,7 @@ Three rules the mapping is built around:
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 
 from intake.products import catalog_store
 
@@ -140,7 +140,7 @@ def _curation_from(picks: list, *, collection: str, product_class: str,
     }
 
 
-def _existing_row(conn: sqlite3.Connection, rows: list, asin: str, suspect: bool,
+def _existing_row(conn: db_lib.Connection, rows: list, asin: str, suspect: bool,
                   brand: str, title: str) -> str | None:
     """Which catalog row this pick already IS, strongest evidence first.
 
@@ -186,7 +186,7 @@ def _suspect(p: dict) -> bool:
     return bool(p.get("identity_warning"))
 
 
-def materialize(conn: sqlite3.Connection, *, collection: str, product_class: str,
+def materialize(conn: db_lib.Connection, *, collection: str, product_class: str,
                 picks: list, job_id: int | None = None,
                 on_result=None) -> dict:
     """Turn a run's placements into catalog rows. Returns a summary.
@@ -269,7 +269,7 @@ def materialize(conn: sqlite3.Connection, *, collection: str, product_class: str
             "distinct_products": len(groups)}
 
 
-def rematerialize(conn: sqlite3.Connection, name: str, *, job_id: int | None = None) -> dict:
+def rematerialize(conn: db_lib.Connection, name: str, *, job_id: int | None = None) -> dict:
     """Re-run materialize over a collection's STORED picks — no research, no
     network. The propagation step a fix-ASIN needs (2026-09-08): the pick row
     was corrected but the catalog row it materialized still carried the old

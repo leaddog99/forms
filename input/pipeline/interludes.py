@@ -28,7 +28,7 @@ Tables are new (never ALTERs dishes or master_recipes, which carry vec triggers)
 from __future__ import annotations
 
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 import unicodedata
 from datetime import datetime, timezone
 from typing import Optional
@@ -44,7 +44,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def ensure_tables(conn: sqlite3.Connection) -> None:
+def ensure_tables(conn: db_lib.Connection) -> None:
     have = {r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name IN (?, ?)", _TABLES)}
     if have == set(_TABLES):
@@ -96,7 +96,7 @@ def _subject_name(conn, d: dict) -> Optional[str]:
     return d.get("subject_text")
 
 
-def dishes(conn: sqlite3.Connection, key: str) -> list[dict]:
+def dishes(conn: db_lib.Connection, key: str) -> list[dict]:
     ensure_tables(conn)
     rows = conn.execute("""
         SELECT i.dish_name, d.display_name, d.chapter, i.position, i.blurb, d.preview_image,
@@ -107,7 +107,7 @@ def dishes(conn: sqlite3.Connection, key: str) -> list[dict]:
              "image": r[5], "exists": bool(r[6])} for r in rows]
 
 
-def get(conn: sqlite3.Connection, key: str) -> Optional[dict]:
+def get(conn: db_lib.Connection, key: str) -> Optional[dict]:
     ensure_tables(conn)
     r = conn.execute(f"SELECT {_COLS} FROM interludes WHERE key = ?", ((key or "").strip().lower(),)).fetchone()
     if not r:
@@ -118,7 +118,7 @@ def get(conn: sqlite3.Connection, key: str) -> Optional[dict]:
     return d
 
 
-def list_all(conn: sqlite3.Connection) -> list[dict]:
+def list_all(conn: db_lib.Connection) -> list[dict]:
     ensure_tables(conn)
     n = dict(conn.execute("SELECT interlude_key, COUNT(*) FROM interlude_dishes GROUP BY interlude_key"))
     out = []
@@ -132,7 +132,7 @@ def list_all(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def make_key(conn: sqlite3.Connection, title: str) -> str:
+def make_key(conn: db_lib.Connection, title: str) -> str:
     plain = unicodedata.normalize("NFKD", title or "")
     plain = "".join(ch for ch in plain if not unicodedata.combining(ch)).lower()
     base = re.sub(r"[^a-z0-9]+", "-", plain).strip("-")[:60].strip("-") or "interlude"
@@ -165,7 +165,7 @@ def _check_subject(conn, kind: str, cuisine_key, place_key, subject_text) -> tup
     return ck, None, st
 
 
-def upsert(conn: sqlite3.Connection, *, key: Optional[str], title: str, subject_kind: str,
+def upsert(conn: db_lib.Connection, *, key: Optional[str], title: str, subject_kind: str,
            cuisine_key: Optional[str] = None, place_key: Optional[str] = None,
            subject_text: Optional[str] = None, subtitle: Optional[str] = None, intro: Optional[str] = None,
            sidebar_title: Optional[str] = None, sidebar: Optional[str] = None, image_url: Optional[str] = None,
@@ -204,7 +204,7 @@ def upsert(conn: sqlite3.Connection, *, key: Optional[str], title: str, subject_
     return get(conn, key)
 
 
-def set_dishes(conn: sqlite3.Connection, key: str, items: list, *, commit: bool = True) -> list[dict]:
+def set_dishes(conn: db_lib.Connection, key: str, items: list, *, commit: bool = True) -> list[dict]:
     """Replace the interlude's dishes with `items` ([{dish, blurb}] or names), in order.
     A dish that is not in the dishes table is refused (the join key must be real)."""
     ensure_tables(conn)
@@ -227,7 +227,7 @@ def set_dishes(conn: sqlite3.Connection, key: str, items: list, *, commit: bool 
     return dishes(conn, key)
 
 
-def candidates(conn: sqlite3.Connection, *, subject_kind: str, cuisine_key: Optional[str] = None,
+def candidates(conn: db_lib.Connection, *, subject_kind: str, cuisine_key: Optional[str] = None,
                place_key: Optional[str] = None) -> list[dict]:
     """Dishes the subject already reaches: a cuisine's links (it and the cuisines beneath
     it), or a place's dishes (it and the places within it). Occasions and themes have none:
@@ -269,7 +269,7 @@ def candidates(conn: sqlite3.Connection, *, subject_kind: str, cuisine_key: Opti
     return []
 
 
-def delete(conn: sqlite3.Connection, key: str) -> bool:
+def delete(conn: db_lib.Connection, key: str) -> bool:
     """Remove an interlude and its dish list (the dishes stay). Once cookbooks point at
     interludes, an interlude a cookbook uses will be refused here."""
     ensure_tables(conn)

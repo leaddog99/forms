@@ -13,13 +13,13 @@ Woks→Woks (0.67). See docs/equipment-product-linking.md, memory/project_equipm
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 
 from input.pipeline.embeddings import embed_text, bytes_to_vec, cosine
 
 
-def ensure_map_table(conn: sqlite3.Connection) -> None:
+def ensure_map_table(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS product_class_ws_map (
             product_class  TEXT PRIMARY KEY,
@@ -40,7 +40,7 @@ def _load_ws(conn):
             if bytes_to_vec(r[2]) is not None]
 
 
-def relink_product_classes(conn: sqlite3.Connection, *, only_missing: bool = False) -> dict:
+def relink_product_classes(conn: db_lib.Connection, *, only_missing: bool = False) -> dict:
     """Auto-map every distinct product_class → nearest ws_category by embedding. Preserves
     curator (source='manual') mappings. `only_missing`=True skips classes already mapped.
     Returns {classes, mapped, skipped_manual}."""
@@ -82,7 +82,7 @@ def relink_product_classes(conn: sqlite3.Connection, *, only_missing: bool = Fal
     return {"classes": len(classes), "mapped": mapped, "skipped_manual": skipped}
 
 
-def set_manual_map(conn: sqlite3.Connection, product_class: str, ws_category_id: int) -> dict:
+def set_manual_map(conn: db_lib.Connection, product_class: str, ws_category_id: int) -> dict:
     """Curator override: pin a product_class to a specific ws_category (source='manual')."""
     ensure_map_table(conn)
     row = conn.execute("SELECT ws_path FROM ws_categories WHERE id = ?", (ws_category_id,)).fetchone()
@@ -103,7 +103,7 @@ def set_manual_map(conn: sqlite3.Connection, product_class: str, ws_category_id:
     return {"product_class": product_class, "ws_category_id": ws_category_id, "ws_path": row[0]}
 
 
-def products_for_class(conn: sqlite3.Connection, class_name: str, *, limit: int = 12) -> list:
+def products_for_class(conn: db_lib.Connection, class_name: str, *, limit: int = 12) -> list:
     """Catalog products IN one of our product classes (the registry grain), best first by
     rank_score. The direct hop for the class taxonomy; no WS map in between."""
     rows = conn.execute(
@@ -132,7 +132,7 @@ def _product_summary(pid, name, brand, pc, rank, data) -> dict:
             "product_class": pc, "rank_score": rank, "offer": offer}
 
 
-def products_for_ws_category(conn: sqlite3.Connection, ws_category_id: int, *, limit: int = 12) -> list:
+def products_for_ws_category(conn: db_lib.Connection, ws_category_id: int, *, limit: int = 12) -> list:
     """Catalog products linked to a ws_category (via product_class_ws_map), best first.
     Ranked by the product's rank_score (verdict tier from review ingestion)."""
     ensure_map_table(conn)

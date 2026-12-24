@@ -29,7 +29,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 import unicodedata
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -78,7 +78,7 @@ def _fold_name(t: str) -> str:
     return re.sub(r"[^\w]+", " ", s).strip()
 
 
-def name_index(conn: sqlite3.Connection) -> dict:
+def name_index(conn: db_lib.Connection) -> dict:
     """folded name -> canonical dish name, over dishes.name + display_name +
     each entry of the aliases JSON array. Exact folded equality is the ONLY
     lookup this supports, by design: token-subset matching was measured on
@@ -164,7 +164,7 @@ def qualifier_contradiction(dish_name: str, text: str,
     return sib if (sib and sib != dish_name) else None
 
 
-def build_match(conn: sqlite3.Connection, rec_vec, *, max_dist: float,
+def build_match(conn: db_lib.Connection, rec_vec, *, max_dist: float,
                 likely_dish: str = "",
                 names: Optional[dict] = None,
                 text: str = "",
@@ -307,7 +307,7 @@ def _descends_from(conn, dish: str, ancestor: str) -> bool:
     return False
 
 
-def _dish_chapter(conn: sqlite3.Connection, name: str) -> Optional[str]:
+def _dish_chapter(conn: db_lib.Connection, name: str) -> Optional[str]:
     row = conn.execute("SELECT chapter FROM dishes WHERE name = ?", (name,)).fetchone()
     return row[0] if row else None
 
@@ -337,7 +337,7 @@ def evidence_tier(share: float, median: float, n: int) -> Optional[str]:
     return None
 
 
-def coverage_evidence(conn: sqlite3.Connection, name: str) -> Optional[dict]:
+def coverage_evidence(conn: db_lib.Connection, name: str) -> Optional[dict]:
     """Is `name` already in the catalog under ANOTHER name? Asked of the recipes.
 
     Names lie: the coverage page compares WORDS, so "Boeuf" vs "Beef", "Pasta al
@@ -395,7 +395,7 @@ _GENERIC_DISH_WORDS = {"recipe", "recipes", "best", "easy", "the", "and", "with"
                        "style", "fresh", "homemade", "classic"}
 
 
-def off_dish(conn: sqlite3.Connection, rec_vec, dish_name: str, recipe: dict) -> Optional[str]:
+def off_dish(conn: db_lib.Connection, rec_vec, dish_name: str, recipe: dict) -> Optional[str]:
     """Is this recipe a STRANGER to the dish about to claim it? -> a reason, or None.
 
     A refresh trusted Google's relevance completely, and Google (or the SERP
@@ -470,7 +470,7 @@ DEFAULT_MOVE_MARGIN = 0.05
 _MOVE_MARGIN_SETTING = "dish_label_move_min_margin"
 
 
-def move_margin(conn: sqlite3.Connection) -> float:
+def move_margin(conn: db_lib.Connection) -> float:
     """How much CLOSER the challenger dish must be before a label moves.
 
     Measured 2026-09-18 on the first 50 relabels, graded by a blind judge (title
@@ -490,7 +490,7 @@ def move_margin(conn: sqlite3.Connection) -> float:
     return DEFAULT_MOVE_MARGIN
 
 
-def label_holder(conn: sqlite3.Connection, rec_vec, current: str, challenger: str,
+def label_holder(conn: db_lib.Connection, rec_vec, current: str, challenger: str,
                  *, likely_dish: str = "", names: Optional[dict] = None, title: str = "") -> dict:
     """Which of two dishes should HOLD a recipe both of them picked?
 
@@ -573,7 +573,7 @@ def _nearest(m: Optional[dict]) -> Optional[str]:
     return (((m or {}).get("candidates") or [{}])[0]).get("dish")
 
 
-def rematch_unclaimed(conn: sqlite3.Connection, *, db_path: Optional[str] = None,
+def rematch_unclaimed(conn: db_lib.Connection, *, db_path: Optional[str] = None,
                       table: str = "master_recipes",
                       limit: int = 0, dry_run: bool = False,
                       only_unmatched: bool = False,
@@ -729,7 +729,7 @@ def _cfg_int(key: str, default: int) -> int:
         return default
 
 
-def dish_info(conn: sqlite3.Connection) -> dict:
+def dish_info(conn: db_lib.Connection) -> dict:
     """{dish: {chapter, created_at, members}} in two queries, once per sweep.
     `members` = assigned or confidently matched master rows (dish_story's rule)."""
     from input.pipeline.dish_story import MEMBER_SOURCES

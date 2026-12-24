@@ -5,7 +5,7 @@
 import base64
 import logging
 import os
-import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as db_connect
 from datetime import datetime, timezone, timedelta
 from typing import Optional
@@ -708,7 +708,7 @@ def moz_http_status(url: str) -> Optional[int]:
     return _moz_lookup(url)[1]
 
 
-def ensure_metabase_url_table(conn: sqlite3.Connection) -> None:
+def ensure_metabase_url_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS metabase_url (
@@ -729,11 +729,11 @@ def ensure_metabase_url_table(conn: sqlite3.Connection) -> None:
     # which is exactly the "unverified" worklist — see moz_http_status().
     try:
         conn.execute("ALTER TABLE metabase_url ADD COLUMN moz_http_code INTEGER")
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         pass  # already present
 
 
-def _row_to_dict(row: sqlite3.Row) -> dict:
+def _row_to_dict(row: db_lib.Row) -> dict:
     return {
         "url": row["url"],
         "root_domain": row["root_domain"],
@@ -754,7 +754,7 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
     }
 
 
-def get_metabase_url(conn: sqlite3.Connection, url: str) -> Optional[dict]:
+def get_metabase_url(conn: db_lib.Connection, url: str) -> Optional[dict]:
     """Look up a metabase row for `url` (normalized). Returns None if absent.
 
     Keys on `scoring_url`, matching get_or_create_url_metadata — a reader handed
@@ -763,7 +763,7 @@ def get_metabase_url(conn: sqlite3.Connection, url: str) -> Optional[dict]:
     norm = scoring_url(url)
     if not norm:
         return None
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = db_lib.Row
     cur = conn.execute("SELECT * FROM metabase_url WHERE url = ?", (norm,))
     row = cur.fetchone()
     return _row_to_dict(row) if row else None
@@ -783,7 +783,7 @@ def _is_moz_stale(moz_last_scored: Optional[str], days: int) -> bool:
     return scored_at < (datetime.now(timezone.utc) - timedelta(days=days))
 
 
-def _apply_moz_scores(conn: sqlite3.Connection, url: str, scores: dict, now_iso: str) -> None:
+def _apply_moz_scores(conn: db_lib.Connection, url: str, scores: dict, now_iso: str) -> None:
     """Write scores onto a metabase_url row. Used by both create-new and
     refresh-stale paths so the UPDATE shape stays in one place."""
     conn.execute(
@@ -810,7 +810,7 @@ def _apply_moz_scores(conn: sqlite3.Connection, url: str, scores: dict, now_iso:
     conn.commit()
 
 
-def _record_moz_uncrawled(conn: sqlite3.Connection, url: str, code: int, now_iso: str) -> None:
+def _record_moz_uncrawled(conn: db_lib.Connection, url: str, code: int, now_iso: str) -> None:
     """Persist the MEASURED fact that Moz answered and has no data for this URL.
 
     PA/DA/OU stay NULL — absent, never a fabricated 0. What gets written is the
@@ -836,7 +836,7 @@ def _record_moz_uncrawled(conn: sqlite3.Connection, url: str, code: int, now_iso
     conn.commit()
 
 
-def _moz_score_and_record(conn: sqlite3.Connection, url: str, now_iso: str) -> None:
+def _moz_score_and_record(conn: db_lib.Connection, url: str, now_iso: str) -> None:
     """One Moz lookup, and record whichever of the two OUTCOMES came back.
 
     Both are results. The old code kept only the first — `if scores:` — so the
@@ -854,7 +854,7 @@ def _moz_score_and_record(conn: sqlite3.Connection, url: str, now_iso: str) -> N
 
 
 def get_or_create_url_metadata(
-    conn: sqlite3.Connection,
+    conn: db_lib.Connection,
     url: str,
     fallback_title: str = "",
     score_if_new: bool = True,
@@ -873,7 +873,7 @@ def get_or_create_url_metadata(
         return None
 
     ensure_metabase_url_table(conn)
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = db_lib.Row
     now = datetime.now(timezone.utc).isoformat()
 
     existing = conn.execute("SELECT * FROM metabase_url WHERE url = ?", (norm,)).fetchone()

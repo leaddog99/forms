@@ -20,7 +20,7 @@ migrates in incrementally as code touches those keys.
 from __future__ import annotations
 
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as db_connect
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -1455,7 +1455,7 @@ _SEED_BY_KEY = {d["key"]: d for d in SYSTEM_DEFAULTS}
 #  Schema + seed
 # ============================================================
 
-def ensure_system_config_table(conn: sqlite3.Connection) -> None:
+def ensure_system_config_table(conn: db_lib.Connection) -> None:
     """Create the system_config table if absent and seed any missing default
     rows. Idempotent — safe on every startup. Seeding only INSERTs keys that
     don't exist yet, so it never clobbers a curator's edited value."""
@@ -1572,7 +1572,7 @@ def public_base_url() -> str:
     return _as_origin(get_setting("public_base_url", _PUBLIC_HOST_SEED))
 
 
-def set_setting(conn: sqlite3.Connection, key: str, value: Any) -> None:
+def set_setting(conn: db_lib.Connection, key: str, value: Any) -> None:
     """Upsert a setting's value (JSON-encoded) and invalidate the cache. Carries
     the seed's type/category/label/description for a brand-new key so the admin
     UI can still render it."""
@@ -1592,7 +1592,7 @@ def set_setting(conn: sqlite3.Connection, key: str, value: Any) -> None:
     _invalidate_cache()
 
 
-def list_settings(conn: sqlite3.Connection,
+def list_settings(conn: db_lib.Connection,
                   category: Optional[str] = None) -> list[dict]:
     """All settings (optionally one category), decoded, for the admin editor.
     Ordered by category then key for stable grouping."""

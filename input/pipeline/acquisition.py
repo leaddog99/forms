@@ -25,7 +25,7 @@ import contextvars
 import json
 import os
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 import time
 from datetime import datetime, timezone
 from typing import Optional
@@ -91,7 +91,7 @@ def norm_url(url: str) -> str:
         return (url or "").split("#", 1)[0].rstrip("/")
 
 
-def _connect() -> sqlite3.Connection:
+def _connect() -> db_lib.Connection:
     # No fallback to a raw sqlite3.connect: on Postgres that wrote ledger rows into
     # the frozen recipes.db file whenever the pool hiccupped, where they were lost.
     # A connection failure must surface, not divert the write.
@@ -223,13 +223,13 @@ def _parse_doc(text: str) -> list:
     return out
 
 
-def ensure_tables(conn: sqlite3.Connection) -> None:
+def ensure_tables(conn: db_lib.Connection) -> None:
     conn.executescript(_TABLES)
     seed_techniques(conn)
     conn.commit()
 
 
-def seed_techniques(conn: sqlite3.Connection, *, force: bool = False) -> int:
+def seed_techniques(conn: db_lib.Connection, *, force: bool = False) -> int:
     """Seed/refresh the registry from the doc. A row an admin has edited in
     place (updated_at newer than the seed) is left alone unless `force`.
     Returns rows written."""
@@ -261,7 +261,7 @@ def seed_techniques(conn: sqlite3.Connection, *, force: bool = False) -> int:
     return written
 
 
-def list_techniques(conn: sqlite3.Connection) -> list:
+def list_techniques(conn: db_lib.Connection) -> list:
     ensure_tables(conn)
     cur = conn.execute("SELECT * FROM acquisition_techniques ORDER BY sort")
     cols = [c[0] for c in cur.description]
@@ -276,7 +276,7 @@ def list_techniques(conn: sqlite3.Connection) -> list:
     return out
 
 
-def update_technique(conn: sqlite3.Connection, key: str, patch: dict) -> bool:
+def update_technique(conn: db_lib.Connection, key: str, patch: dict) -> bool:
     sets, vals = [], []
     for f in ("label", "description", "cost_note", "latency_note", "enabled"):
         if f in patch:
@@ -295,7 +295,7 @@ def update_technique(conn: sqlite3.Connection, key: str, patch: dict) -> bool:
 _ensured = False
 
 
-def _ensure_once(conn: sqlite3.Connection) -> None:
+def _ensure_once(conn: db_lib.Connection) -> None:
     global _ensured
     if not _ensured:
         ensure_tables(conn)
@@ -369,7 +369,7 @@ def record_video(url: str, watch_class: str, *, admitted: bool, ms: Optional[int
         return None
 
 
-def _stamp_domain(conn: sqlite3.Connection, host: str, technique: str) -> None:
+def _stamp_domain(conn: db_lib.Connection, host: str, technique: str) -> None:
     """The domain remembers how its pages were last obtained (curator ask,
     2026-09-10: the technique must be visible on the domain record and form).
     Stored, not derived; only for a domain we already know."""
@@ -410,7 +410,7 @@ def gate(url: str, *, gate: str, score: Optional[float], usable: bool) -> None:
         print(f"[ACQ] gate back-fill skipped: {type(e).__name__}: {e}")
 
 
-def mark_saved(url: str, conn: Optional[sqlite3.Connection] = None) -> None:
+def mark_saved(url: str, conn: Optional[db_lib.Connection] = None) -> None:
     """A recipe was saved from this URL: flip `saved` on its latest OK attempt
     (within a day — a bookmarklet save hours after a harvest still counts).
 
@@ -454,7 +454,7 @@ class timed:
 
 
 # ------------------------------------------------------------------ report
-def report(conn: sqlite3.Connection, *, days: int = 90, domain: Optional[str] = None) -> dict:
+def report(conn: db_lib.Connection, *, days: int = 90, domain: Optional[str] = None) -> dict:
     """Per technique, and per domain×technique: attempts, ok rate, usable
     rate, mean cost, mean ms, cost-to-first-usable (Σcost / usable). This is
     the BEFORE measurement; phase 4 derives the policy from the same numbers."""
@@ -495,7 +495,7 @@ def report(conn: sqlite3.Connection, *, days: int = 90, domain: Optional[str] = 
             "failure_classes": [{"technique": t, "reason": r, "n": n} for t, r, n in reasons]}
 
 
-def run_summary(conn: sqlite3.Connection, job_id: int, *, max_hosts: int = 12) -> dict:
+def run_summary(conn: db_lib.Connection, job_id: int, *, max_hosts: int = 12) -> dict:
     """How ONE job got its pages — the run-level view of the ledger that the
     dish form shows under Run.
 

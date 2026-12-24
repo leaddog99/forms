@@ -33,7 +33,6 @@ from fastapi.staticfiles import StaticFiles
 from typing import Optional
 from pydantic import BaseModel, ValidationError
 import hashlib
-import sqlite3
 from input.pipeline.db import connect as db_connect
 from input.pipeline import db as db_lib
 import unicodedata
@@ -251,7 +250,7 @@ def _sort_key_fold(s):
     ).casefold()
 
 
-def _db() -> sqlite3.Connection:
+def _db() -> db_lib.Connection:
     """The ONE connection factory for the server (was 120+ sites each carrying
     their own timeout=). 30s busy_timeout so concurrent writers — the out-of-process
     harvest/cook jobs and the server — WAIT for the WAL lock instead of failing with
@@ -397,7 +396,7 @@ def _recipes_table_for(user_id: int) -> str:
     return table
 
 
-def _seed_users_from_recipes(conn: sqlite3.Connection) -> None:
+def _seed_users_from_recipes(conn: db_lib.Connection) -> None:
     """One-time bootstrap: ensure every user_id that already appears in
     recipes (or master_recipes) has a matching row in `users`, so the
     picker has something to show on first boot of an existing DB. user_id=0
@@ -1040,7 +1039,7 @@ def init_db():
                     "CREATE UNIQUE INDEX IF NOT EXISTS uniq_recipes_url_user "
                     "ON recipes(url_normalized, user_id) WHERE url_normalized != ''"
                 )
-            except sqlite3.IntegrityError as e:
+            except db_lib.IntegrityError as e:
                 print(f"[WARN] could not add unique index (existing dups?): {e}")
 
             # === master_recipes ===
@@ -1066,7 +1065,7 @@ def init_db():
                     "CREATE UNIQUE INDEX IF NOT EXISTS uniq_master_recipes_url_user "
                     "ON master_recipes(url_normalized, user_id) WHERE url_normalized != ''"
                 )
-            except sqlite3.IntegrityError as e:
+            except db_lib.IntegrityError as e:
                 print(f"[WARN] could not add master_recipes unique index: {e}")
             # Migration (2026-05-30): source-of-truth embedding BLOB on the
             # master row (mirrors dishes.embedding). recipes_master_vec is
@@ -1092,7 +1091,7 @@ def init_db():
                     conn.execute(f"ALTER TABLE master_recipes ADD COLUMN {_gc} TEXT "
                                  f"GENERATED ALWAYS AS (json_extract(data,'{_expr}')) VIRTUAL")
                     print(f"[MIGRATE] added master_recipes.{_gc} generated column")
-                except sqlite3.OperationalError:
+                except db_lib.OperationalError:
                     pass  # already present
             # EVERY recipe resolves a dish (docs/dish-product-matching.md,
             # step 1, 2026-08-28): curated membership, else the confident
@@ -1116,7 +1115,7 @@ def init_db():
                     conn.execute(f"ALTER TABLE master_recipes ADD COLUMN {_gc} TEXT "
                                  f"GENERATED ALWAYS AS ({_expr}) VIRTUAL")
                     print(f"[MIGRATE] added master_recipes.{_gc} generated column")
-                except sqlite3.OperationalError:
+                except db_lib.OperationalError:
                     pass  # already present
             conn.execute("CREATE INDEX IF NOT EXISTS idx_master_dish_effective "
                          "ON master_recipes(dish_effective)")
@@ -1140,7 +1139,7 @@ def init_db():
                         conn.execute(f"ALTER TABLE {_tbl} ADD COLUMN {_gc} TEXT "
                                      f"GENERATED ALWAYS AS ({_expr}) VIRTUAL")
                         print(f"[MIGRATE] added {_tbl}.{_gc} generated column")
-                    except sqlite3.OperationalError:
+                    except db_lib.OperationalError:
                         pass  # already present
                 conn.execute(f"CREATE INDEX IF NOT EXISTS {_idx} ON {_tbl}(dish_effective)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_master_dish_key ON master_recipes(dish_key)")
@@ -1293,7 +1292,7 @@ def init_db():
                         conn.execute(f"ALTER TABLE {_tbl} ADD COLUMN {_gc} {_type} "
                                      f"GENERATED ALWAYS AS ({_expr}) VIRTUAL")
                         print(f"[MIGRATE] added {_tbl}.{_gc} generated column")
-                    except sqlite3.OperationalError as _ge:
+                    except db_lib.OperationalError as _ge:
                         # "duplicate column" = already present, the normal case.
                         # Anything else is the ALTER re-validating this table's
                         # vec cleanup trigger on a connection without sqlite-vec
@@ -1315,7 +1314,7 @@ def init_db():
                     try:
                         conn.execute(f"CREATE INDEX IF NOT EXISTS idx_{_tbl}_{_fc} "
                                      f"ON {_tbl}(user_id, {_fc})")
-                    except sqlite3.OperationalError as _ie:
+                    except db_lib.OperationalError as _ie:
                         # source_class may be absent until the one-off has run.
                         print(f"[SETUP] index idx_{_tbl}_{_fc} skipped: {_ie}")
                 # THE HOTLIST index (2026-09-19). The hotlist sort SELECTS one
@@ -1401,7 +1400,7 @@ def init_db():
                     "CREATE UNIQUE INDEX IF NOT EXISTS uniq_users_ghost_uuid "
                     "ON users(ghost_uuid) WHERE ghost_uuid IS NOT NULL AND ghost_uuid != ''"
                 )
-            except sqlite3.IntegrityError as e:
+            except db_lib.IntegrityError as e:
                 print(f"[WARN] could not add users unique indexes: {e}")
             # Migration (2026-05-27): add `role` column to mirror Ghost's
             # staff/member identity model (owner/admin/editor/author/
@@ -1560,7 +1559,7 @@ def init_db():
                     try:
                         _have = [r[1] for r in conn.execute(f"PRAGMA table_info({_fts})")]
                         break
-                    except sqlite3.OperationalError as _fts_e:
+                    except db_lib.OperationalError as _fts_e:
                         if "vtable constructor failed" not in str(_fts_e) or _try == 7:
                             raise
                         print(f"[SETUP] {_fts}: busy at start ({_fts_e}); retry {_try + 1}")
@@ -4702,7 +4701,7 @@ async def create_user(request: Request):
             "created_at": now,
             "updated_at": now,
         }
-    except sqlite3.IntegrityError as e:
+    except db_lib.IntegrityError as e:
         # uniq_users_email collision is the only expected IntegrityError
         # here — surface as 409 so the UI can show a useful message.
         raise HTTPException(status_code=409, detail=f"User already exists: {e}") from e
@@ -4800,7 +4799,7 @@ async def update_user(user_id: int, request: Request):
         }
     except HTTPException:
         raise
-    except sqlite3.IntegrityError as e:
+    except db_lib.IntegrityError as e:
         raise HTTPException(status_code=409, detail=f"Conflict: {e}") from e
     except Exception as e:
         print(f"[ERROR] update_user({user_id}) failed: {e}")
@@ -5259,7 +5258,7 @@ def list_dishes_endpoint():
                         "SELECT dish_name, status, COUNT(*) FROM dish_product_classes "
                         "WHERE status IN ('proposed','approved') GROUP BY dish_name, status"):
                     cls_counts.setdefault(dn, {})[st] = n
-            except sqlite3.OperationalError:
+            except db_lib.OperationalError:
                 pass  # junction not created yet on a fresh install
         out = []
         for d in dishes:
@@ -6389,7 +6388,7 @@ async def create_dish_endpoint(request: Request):
             except Exception as e:
                 print(f"[CREATE-DISH] auto-rematch enqueue skipped: {e}")
             return created
-    except sqlite3.IntegrityError:
+    except db_lib.IntegrityError:
         # PRIMARY KEY COLLATE NOCASE — duplicate (case-insensitive) name.
         # `from None`: the handler is already specific to this one integrity
         # error, so the chained IntegrityError restates what the comment says.
@@ -6782,7 +6781,7 @@ def collections_list_endpoint():
         try:
             cats = [{"id": r[0], "path": r[1]} for r in conn.execute(
                 "SELECT id, ws_path FROM ws_categories ORDER BY ws_path")]
-        except sqlite3.OperationalError:
+        except db_lib.OperationalError:
             cats = []
     return {"collections": rows, "ws_categories": cats}
 
@@ -6997,7 +6996,7 @@ def curated_list_endpoint():
         try:
             cats = [{"id": r[0], "path": r[1]} for r in conn.execute(
                 "SELECT id, ws_path FROM ws_categories ORDER BY ws_path")]
-        except sqlite3.OperationalError:
+        except db_lib.OperationalError:
             cats = []
     return {"collections": rows, "ws_categories": cats}
 
@@ -13205,7 +13204,7 @@ jobs_lib.register_handler("dish_class_propose", _handle_dish_class_propose_job)
 def _class_usage(conn, name: str) -> dict:
     """Everything that references a class name — the refcounts every
     destructive action must show first."""
-    conn.row_factory = sqlite3.Row    # callers vary; dict(r) needs Row here
+    conn.row_factory = db_lib.Row    # callers vary; dict(r) needs Row here
     dishes = [dict(r) for r in conn.execute(
         "SELECT dish_name, status, tier FROM dish_product_classes "
         "WHERE class_name = ? ORDER BY status, dish_name", (name,))]
@@ -13224,7 +13223,7 @@ def product_classes_list_endpoint(request: Request):
     from intake.products import class_registry as _cr
     with _db() as conn:
         _cr.ensure_registry(conn)
-        conn.row_factory = sqlite3.Row
+        conn.row_factory = db_lib.Row
         rows = [dict(r) for r in conn.execute(
             "SELECT name, family, category, created_at, updated_at, "
             "embedding IS NOT NULL AS embedded FROM product_classes ORDER BY name")]
@@ -13282,7 +13281,7 @@ def product_class_create_endpoint(request: Request, payload: dict = Body(...)):
 def product_class_detail_endpoint(request: Request, name: str):
     _require_perm(request, "edit_master")
     with _db() as conn:
-        conn.row_factory = sqlite3.Row
+        conn.row_factory = db_lib.Row
         row = conn.execute(
             "SELECT name, family, category, criteria, buying_guide, signals, "
             "created_at, updated_at, embedding IS NOT NULL AS embedded "
@@ -13354,7 +13353,7 @@ def product_class_rename_endpoint(request: Request, name: str, payload: dict = B
         raise HTTPException(status_code=400, detail="Same name")
     now = datetime.now(timezone.utc).isoformat()
     with _db() as conn:
-        conn.row_factory = sqlite3.Row
+        conn.row_factory = db_lib.Row
         src = conn.execute("SELECT * FROM product_classes WHERE name = ?",
                            (name,)).fetchone()
         if src is None:

@@ -31,7 +31,7 @@ nothing else links).
 from __future__ import annotations
 
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 import uuid
 from datetime import datetime, timezone
 
@@ -53,7 +53,7 @@ def _now() -> str:
 # ============================================================================
 #  Tables + one-time seed/migration
 # ============================================================================
-def ensure_reviews_table(conn: sqlite3.Connection) -> None:
+def ensure_reviews_table(conn: db_lib.Connection) -> None:
     """Create both review tables (idempotent), seed review headers from
     product_classes.data.sources, and one-time-migrate legacy products.verdicts[] into
     review_products."""
@@ -132,7 +132,7 @@ def ensure_reviews_table(conn: sqlite3.Connection) -> None:
     _backfill_ws_taxonomy(conn)
 
 
-def _resolve_ws(conn: sqlite3.Connection, ws_category_id) -> tuple:
+def _resolve_ws(conn: db_lib.Connection, ws_category_id) -> tuple:
     """(ws_path, headline) for a ws_categories id, or ('', '')."""
     if not ws_category_id:
         return ("", "")
@@ -141,14 +141,14 @@ def _resolve_ws(conn: sqlite3.Connection, ws_category_id) -> tuple:
     return (row[0] or "", row[1] or "") if row else ("", "")
 
 
-def _backfill_ws_taxonomy(conn: sqlite3.Connection) -> int:
+def _backfill_ws_taxonomy(conn: db_lib.Connection) -> int:
     """One-time: give reviews with no WS pick a sensible default from product_class_ws_map (the
     recipe->product commerce bridge already maps each product_class to a ws_category). Idempotent —
     only fills NULLs, so a curator's later pick is never overwritten."""
     try:
         rows = conn.execute(
             "SELECT review_id, product_class FROM reviews WHERE ws_category_id IS NULL").fetchall()
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         return 0
     n = 0
     for rid, cls in rows:
@@ -168,7 +168,7 @@ def _backfill_ws_taxonomy(conn: sqlite3.Connection) -> int:
     return n
 
 
-def _existing_review_id(conn: sqlite3.Connection, reviewer: str, url: str,
+def _existing_review_id(conn: db_lib.Connection, reviewer: str, url: str,
                         product_class: str) -> str | None:
     """Dedup identity for a review. A review PAGE is its (reviewer, url) — product_class is no longer
     a join key (items link to products by identity), so it's excluded when a url is present. Falls
@@ -183,12 +183,12 @@ def _existing_review_id(conn: sqlite3.Connection, reviewer: str, url: str,
     return row[0] if row else None
 
 
-def _seed_from_sources(conn: sqlite3.Connection) -> int:
+def _seed_from_sources(conn: db_lib.Connection) -> int:
     """Backfill review headers from product_classes.data.sources (idempotent on the natural key).
     Seeds ONLY from recorded sources, never from verdicts, so a deleted review isn't resurrected."""
     try:
         rows = conn.execute("SELECT name, category, data FROM product_classes").fetchall()
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         return 0
     now, seeded = _now(), 0
     for cls_name, cls_cat, dj in rows:
@@ -219,7 +219,7 @@ def _seed_from_sources(conn: sqlite3.Connection) -> int:
     return seeded
 
 
-def _migrate_verdicts(conn: sqlite3.Connection) -> int:
+def _migrate_verdicts(conn: db_lib.Connection) -> int:
     """One-time lift of legacy products.verdicts[] into review_products. Per review, runs only
     when that review has 0 review_products AND products in its class still carry a raw verdict for
     its reviewer — so it never resurrects rows the curator has since deleted (delete reprojects the
@@ -293,7 +293,7 @@ def _rp_data(rp_row_data: str) -> dict:
         return {}
 
 
-def _find_product_for(conn: sqlite3.Connection, rp_ident: set) -> tuple:
+def _find_product_for(conn: db_lib.Connection, rp_ident: set) -> tuple:
     """(product_id, matched_key_kind) for the first catalog product whose identity intersects
     `rp_ident`, or (None, '')."""
     if not rp_ident:
@@ -311,7 +311,7 @@ def _find_product_for(conn: sqlite3.Connection, rp_ident: set) -> tuple:
     return (None, "")
 
 
-def resolve_links(conn: sqlite3.Connection, review_id: str | None = None,
+def resolve_links(conn: db_lib.Connection, review_id: str | None = None,
                   *, force: bool = False) -> dict:
     """(Re)compute review_products.product_id by identity match. By default only fills UNLINKED
     rows and leaves manual links; force=True re-resolves everything except manual links. Reprojects
@@ -352,7 +352,7 @@ def resolve_links(conn: sqlite3.Connection, review_id: str | None = None,
 # ============================================================================
 #  Projection: rebuild products.verdicts[] from linked review_products
 # ============================================================================
-def _reproject_product(conn: sqlite3.Connection, product_id: str) -> None:
+def _reproject_product(conn: db_lib.Connection, product_id: str) -> None:
     """Rebuild ONE product's derived verdicts[] + sources[] from the review_products currently
     linked to it. Direct data write (verdicts don't feed the embedding — no re-embed, no vec)."""
     row = conn.execute("SELECT data FROM products WHERE product_id=?", (product_id,)).fetchone()
@@ -383,7 +383,7 @@ def _reproject_product(conn: sqlite3.Connection, product_id: str) -> None:
 # ============================================================================
 #  review_products CRUD
 # ============================================================================
-def _insert_review_product(conn: sqlite3.Connection, review_id: str, item: dict,
+def _insert_review_product(conn: db_lib.Connection, review_id: str, item: dict,
                            *, product_id: str | None = None, linked_by: str = "") -> str:
     rpid, now = str(uuid.uuid4()), _now()
     asin = resolve_asin(item)
@@ -460,7 +460,7 @@ def resolve_asin(item: dict) -> str:
     return asin_from(str(item.get("url") or ""))
 
 
-def recover_asins_via_redirects(conn: sqlite3.Connection, *, limit: int = 200,
+def recover_asins_via_redirects(conn: db_lib.Connection, *, limit: int = 200,
                                 timeout: int = 25) -> dict:
     """Second pass: follow OPAQUE affiliate redirects to recover the ASIN behind them.
 
@@ -509,7 +509,7 @@ def recover_asins_via_redirects(conn: sqlite3.Connection, *, limit: int = 200,
     return {"rows_missing": len(rows), "links_followed": checked, "asins_recovered": found}
 
 
-def add_review_product(conn: sqlite3.Connection, review_id: str, item: dict) -> dict | None:
+def add_review_product(conn: db_lib.Connection, review_id: str, item: dict) -> dict | None:
     """Add one reviewed item to a review; auto-resolve its link + reproject the linked product."""
     ensure_reviews_table(conn)
     if not conn.execute("SELECT 1 FROM reviews WHERE review_id=?", (review_id,)).fetchone():
@@ -520,7 +520,7 @@ def add_review_product(conn: sqlite3.Connection, review_id: str, item: dict) -> 
     return get_review(conn, review_id)
 
 
-def upsert_review_product(conn: sqlite3.Connection, review_id: str, item: dict) -> str | None:
+def upsert_review_product(conn: db_lib.Connection, review_id: str, item: dict) -> str | None:
     """Idempotent add for INGEST: within a review, match an existing item by ASIN (strong) or
     exact name and UPDATE it, else INSERT. Lets a review page be re-ingested without duplicating
     items. Does NOT resolve/reproject — the caller does that once after the batch."""
@@ -547,7 +547,7 @@ def upsert_review_product(conn: sqlite3.Connection, review_id: str, item: dict) 
     return _insert_review_product(conn, review_id, item)
 
 
-def update_review_product(conn: sqlite3.Connection, rpid: str, patch: dict) -> bool:
+def update_review_product(conn: db_lib.Connection, rpid: str, patch: dict) -> bool:
     """Edit one review_product (verdict tier/summary/price + optional identity fields). Re-resolves
     the link if identity changed; reprojects the affected product(s)."""
     ensure_reviews_table(conn)
@@ -593,7 +593,7 @@ def update_review_product(conn: sqlite3.Connection, rpid: str, patch: dict) -> b
     return True
 
 
-def delete_review_product(conn: sqlite3.Connection, rpid: str) -> bool:
+def delete_review_product(conn: db_lib.Connection, rpid: str) -> bool:
     """Delete one reviewed item; reproject the product it was linked to."""
     ensure_reviews_table(conn)
     row = conn.execute(
@@ -608,7 +608,7 @@ def delete_review_product(conn: sqlite3.Connection, rpid: str) -> bool:
     return True
 
 
-def link_review_product(conn: sqlite3.Connection, rpid: str, product_id: str | None) -> bool:
+def link_review_product(conn: db_lib.Connection, rpid: str, product_id: str | None) -> bool:
     """Manually (re)link a reviewed item to a catalog product (product_id=None auto-resolves).
     Reprojects both the old and new products."""
     ensure_reviews_table(conn)
@@ -636,7 +636,7 @@ def link_review_product(conn: sqlite3.Connection, rpid: str, product_id: str | N
 # ============================================================================
 #  reviews (header) CRUD + read
 # ============================================================================
-def _review_products(conn: sqlite3.Connection, review_id: str) -> list:
+def _review_products(conn: db_lib.Connection, review_id: str) -> list:
     """The reviewed items under a review, each with its dynamic-link status (linked product name)."""
     out = []
     for rpid, name, brand, tier, summary, price, data, pid, linked_by in conn.execute(
@@ -662,7 +662,7 @@ def _review_products(conn: sqlite3.Connection, review_id: str) -> list:
     return out
 
 
-def list_reviews(conn: sqlite3.Connection) -> list:
+def list_reviews(conn: db_lib.Connection) -> list:
     """Roster of reviews (sidebar), each with its review_products count + linked count."""
     ensure_reviews_table(conn)
     out = []
@@ -683,7 +683,7 @@ def list_reviews(conn: sqlite3.Connection) -> list:
     return out
 
 
-def get_review(conn: sqlite3.Connection, review_id: str) -> dict | None:
+def get_review(conn: db_lib.Connection, review_id: str) -> dict | None:
     """Full review metadata + its review_products (with dynamic-link status)."""
     ensure_reviews_table(conn)
     row = conn.execute(
@@ -706,7 +706,7 @@ def get_review(conn: sqlite3.Connection, review_id: str) -> dict | None:
     return d
 
 
-def create_review(conn: sqlite3.Connection, patch: dict) -> dict:
+def create_review(conn: db_lib.Connection, patch: dict) -> dict:
     """Create a review header (Add). reviewer + product_class are the identity; items attach via
     add_review_product / ingest. Returns the existing review if the natural key already exists."""
     ensure_reviews_table(conn)
@@ -743,7 +743,7 @@ def create_review(conn: sqlite3.Connection, patch: dict) -> dict:
     return get_review(conn, rid)
 
 
-def update_review(conn: sqlite3.Connection, review_id: str, patch: dict) -> dict | None:
+def update_review(conn: db_lib.Connection, review_id: str, patch: dict) -> dict | None:
     """Edit a review header's metadata. Verdict edits are per review_product via
     `product_verdicts` = [{review_product_id, tier?, summary?, price_at_test?, ...}]."""
     ensure_reviews_table(conn)
@@ -787,7 +787,7 @@ def update_review(conn: sqlite3.Connection, review_id: str, patch: dict) -> dict
     return get_review(conn, review_id)
 
 
-def delete_review(conn: sqlite3.Connection, review_id: str) -> bool:
+def delete_review(conn: db_lib.Connection, review_id: str) -> bool:
     """Delete a review + its review_products + strip the provenance source entry. Reprojects the
     affected catalog products (empties their verdicts if nothing else links). Catalog products are
     NOT deleted (memory/feedback_no_silent_removal)."""
@@ -821,7 +821,7 @@ def delete_review(conn: sqlite3.Connection, review_id: str) -> bool:
     return True
 
 
-def distinct_reviewers(conn: sqlite3.Connection) -> list:
+def distinct_reviewers(conn: db_lib.Connection) -> list:
     """Reviewer names present (datalist source for the Add form)."""
     ensure_reviews_table(conn)
     return sorted({r[0] for r in conn.execute(

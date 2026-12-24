@@ -16,7 +16,7 @@ later HOMOGENIZATION step, not done here.
 from __future__ import annotations
 
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 import uuid
 from datetime import datetime, timezone
 
@@ -65,7 +65,7 @@ def _guess_brand(name: str) -> str:
     return name.split(" ")[0] if name else ""
 
 
-def ensure_product_tables(conn: sqlite3.Connection) -> None:
+def ensure_product_tables(conn: db_lib.Connection) -> None:
     """Create the three product tables (idempotent). Mirrors the
     ensure_* migrations for chapters/dishes."""
     conn.execute("""
@@ -158,7 +158,7 @@ def _tier_rank(product: dict) -> int:
         return len(_TIER_ORDER)
 
 
-def list_catalog(conn: sqlite3.Connection) -> dict:
+def list_catalog(conn: db_lib.Connection) -> dict:
     """Read-only catalog tree for the demo viewer: categories -> classes -> products,
     products sorted best-tier-first. Everything rich comes straight from each product's
     `data` JSON blob (the master_recipes pattern)."""
@@ -222,7 +222,7 @@ def _best_placement(d: dict) -> str:
     return f"#{best[0][0]} {sec or 'overall'}"
 
 
-def list_products(conn: sqlite3.Connection) -> list:
+def list_products(conn: db_lib.Connection) -> list:
     """Flat admin roster of every product (for the editor sidebar), grouped/sorted
     category -> class -> best-tier -> name. Lightweight per row (no embedding blob)."""
     ensure_product_tables(conn)
@@ -249,7 +249,7 @@ def list_products(conn: sqlite3.Connection) -> list:
     return out
 
 
-def get_product(conn: sqlite3.Connection, product_id: str) -> dict | None:
+def get_product(conn: db_lib.Connection, product_id: str) -> dict | None:
     """One product's full `data` blob (+ product_id/rank_score), or None."""
     ensure_product_tables(conn)
     row = conn.execute(
@@ -273,7 +273,7 @@ _EDITABLE_SCALAR = ("brand", "name", "product_class", "category", "image_url",
                     "description", "bcc_pick", "bcc_blurb", "critique")
 
 
-def update_product(conn: sqlite3.Connection, product_id: str, patch: dict) -> dict | None:
+def update_product(conn: db_lib.Connection, product_id: str, patch: dict) -> dict | None:
     """In-place edit of one product (curator ACDV). Merges `patch` into the stored
     `data` blob, re-normalizes + re-embeds, and keeps the top-level columns + vec index
     in lockstep. Returns the updated product, or None if it doesn't exist."""
@@ -329,14 +329,14 @@ def update_product(conn: sqlite3.Connection, product_id: str, patch: dict) -> di
     return d
 
 
-def _load(conn: sqlite3.Connection, product_id: str) -> dict | None:
+def _load(conn: db_lib.Connection, product_id: str) -> dict | None:
     row = conn.execute("SELECT data FROM products WHERE product_id = ?", (product_id,)).fetchone()
     if not row:
         return None
     return json.loads(row[0]) if row[0] else {}
 
 
-def replace_amazon_offer(conn: sqlite3.Connection, product_id: str, asin: str) -> int:
+def replace_amazon_offer(conn: db_lib.Connection, product_id: str, asin: str) -> int:
     """Keep exactly ONE Amazon offer on the row — the verified ASIN. Offers are
     keyed by (retailer, asin), so a corrected ASIN was being APPENDED next to
     the wrong one (ChefAlarm carried the DOT's ASIN beside its own, 2026-09-08).
@@ -360,7 +360,7 @@ def replace_amazon_offer(conn: sqlite3.Connection, product_id: str, asin: str) -
     return dropped
 
 
-def set_realrank(conn: sqlite3.Connection, product_id: str, realrank: dict) -> dict | None:
+def set_realrank(conn: db_lib.Connection, product_id: str, realrank: dict) -> dict | None:
     """Attach the computed SCORE half. Cheap and re-runnable on its own — a ratings refresh
     updates this without touching the write-up or its approval.
 
@@ -385,7 +385,7 @@ def set_realrank(conn: sqlite3.Connection, product_id: str, realrank: dict) -> d
     return d
 
 
-def set_realstory(conn: sqlite3.Connection, product_id: str, realstory: dict) -> dict | None:
+def set_realstory(conn: db_lib.Connection, product_id: str, realstory: dict) -> dict | None:
     """Attach the WRITTEN half — verdict, assessment, and the attributed findings.
 
     A re-run RESETS approval: new evidence must not silently inherit a human's sign-off on
@@ -410,7 +410,7 @@ def set_realstory(conn: sqlite3.Connection, product_id: str, realstory: dict) ->
     return d
 
 
-def find_by_asin(conn: sqlite3.Connection, asin: str) -> str | None:
+def find_by_asin(conn: db_lib.Connection, asin: str) -> str | None:
     """The product carrying this ASIN in any of its retailer offers, or None.
 
     `_mfg_key` identity is brand + GTIN/MPN/model number, none of which a review roundup
@@ -434,7 +434,7 @@ def find_by_asin(conn: sqlite3.Connection, asin: str) -> str | None:
     return None
 
 
-def find_by_name(conn: sqlite3.Connection, brand: str, name: str) -> str | None:
+def find_by_name(conn: db_lib.Connection, brand: str, name: str) -> str | None:
     """The product with exactly this brand and name, or None.
 
     The last identity resort for a pick that carries no ASIN and no manufacturer id — a
@@ -457,7 +457,7 @@ def find_by_name(conn: sqlite3.Connection, brand: str, name: str) -> str | None:
     return row[0] if row else None
 
 
-def set_curation(conn: sqlite3.Connection, product_id: str, curation: dict) -> dict | None:
+def set_curation(conn: db_lib.Connection, product_id: str, curation: dict) -> dict | None:
     """Attach/refresh the class-ranking block.
 
     Like set_realstory this RESETS approval on a re-run, and like set_realrank it does NOT
@@ -493,7 +493,7 @@ def set_curation(conn: sqlite3.Connection, product_id: str, curation: dict) -> d
     return d
 
 
-def approve_curation(conn: sqlite3.Connection, product_id: str, who: str) -> dict | None:
+def approve_curation(conn: db_lib.Connection, product_id: str, who: str) -> dict | None:
     """Staff sign-off on the placement — the same gate RealStory carries, for the same
     reason: a ranking that drives a buy link must be read by a human before it earns."""
     ensure_product_tables(conn)
@@ -509,7 +509,7 @@ def approve_curation(conn: sqlite3.Connection, product_id: str, who: str) -> dic
     return d
 
 
-def approve_realstory(conn: sqlite3.Connection, product_id: str, who: str) -> dict | None:
+def approve_realstory(conn: db_lib.Connection, product_id: str, who: str) -> dict | None:
     """Staff sign-off on the WRITE-UP: fit to earn. Nothing feeds the consumer/affiliate
     surface off an unreviewed automated assessment."""
     ensure_product_tables(conn)
@@ -525,7 +525,7 @@ def approve_realstory(conn: sqlite3.Connection, product_id: str, who: str) -> di
     return d
 
 
-def delete_product(conn: sqlite3.Connection, product_id: str) -> bool:
+def delete_product(conn: db_lib.Connection, product_id: str) -> bool:
     """Delete one product. The AFTER DELETE trigger on `products` cleans products_vec,
     so the CALLER must have loaded sqlite-vec (enable_vec) first — same contract as the
     recipe/dish delete paths (project_vec_delete_triggers)."""
@@ -535,7 +535,7 @@ def delete_product(conn: sqlite3.Connection, product_id: str) -> bool:
     return cur.rowcount > 0
 
 
-def distinct_classes(conn: sqlite3.Connection) -> list:
+def distinct_classes(conn: db_lib.Connection) -> list:
     """[(product_class, category)] actually present in the products table — powers the
     class/category datalists in the editor (the dictionary tables are under-populated)."""
     ensure_product_tables(conn)
@@ -616,7 +616,7 @@ def _fill_missing(existing: dict, incoming: dict) -> None:
             es[k] = v
 
 
-def find_matches(conn: sqlite3.Connection, product: dict, *, k: int = 3) -> dict:
+def find_matches(conn: db_lib.Connection, product: dict, *, k: int = 3) -> dict:
     """Suggest whether an incoming product is one we already have (a new vendor of it).
     Returns {'exact': product_id|None (manufacturer-key match), 'candidates': [{product_id,
     name, distance, confident}]} (embedding-nearest). The form uses this to offer
@@ -673,7 +673,7 @@ def find_matches(conn: sqlite3.Connection, product: dict, *, k: int = 3) -> dict
     return {"exact": exact, "candidates": candidates}
 
 
-def save_product(conn: sqlite3.Connection, product: dict, *,
+def save_product(conn: db_lib.Connection, product: dict, *,
                  merge_into: str = None, embed: bool = True) -> dict:
     """Match-or-create. If `merge_into` (a product_id) is given, append this vendor's offer
     to that product; else auto-merge on an exact manufacturer key; else CREATE a new product
@@ -751,7 +751,7 @@ def save_product(conn: sqlite3.Connection, product: dict, *,
             "vendors": [o.get("retailer") for o in p.get("retailer_offers", [])]}
 
 
-def persist_extraction(conn: sqlite3.Connection, ext: dict) -> dict:
+def persist_extraction(conn: db_lib.Connection, ext: dict) -> dict:
     """Write one decoded review (ProductReviewExtraction shape) to the
     catalog. Returns counts. Idempotent per (product_class, name)."""
     ensure_product_tables(conn)

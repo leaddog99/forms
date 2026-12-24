@@ -44,7 +44,7 @@ lives in a prompt is one that erodes.
 from __future__ import annotations
 
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -72,7 +72,7 @@ _STEP_CHARS = 260
 VERDICTS = ("hold", "demote", "nominate", "flag")
 
 
-def ensure_mediation_table(conn: sqlite3.Connection) -> None:
+def ensure_mediation_table(conn: db_lib.Connection) -> None:
     """One row per (run, url) the editor spoke about.
 
     `applied` is the shadow switch and the audit trail at once: 0 means the verdict
@@ -119,7 +119,7 @@ def ensure_mediation_table(conn: sqlite3.Connection) -> None:
 # --------------------------------------------------------------------------- #
 # Evidence
 # --------------------------------------------------------------------------- #
-def _kept_evidence(conn: sqlite3.Connection, url_normalized: str) -> dict:
+def _kept_evidence(conn: db_lib.Connection, url_normalized: str) -> dict:
     """What we actually hold about a kept recipe. Trimmed, not summarized — the
     model must be able to CITE from this, so every field is verbatim source data."""
     row = conn.execute(
@@ -151,10 +151,10 @@ def _kept_evidence(conn: sqlite3.Connection, url_normalized: str) -> dict:
     }
 
 
-def build_packet(conn: sqlite3.Connection, job_id: int) -> dict:
+def build_packet(conn: db_lib.Connection, job_id: int) -> dict:
     """The mediation packet: the run, its winners with evidence, and the drops the
     editor is allowed to argue about."""
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = db_lib.Row
     mt = candidate_ledger.mediatable_for_run(conn, job_id)
     if not mt["kept"] and not mt["reconsider"]:
         return {}
@@ -311,7 +311,7 @@ def _user_message(packet: dict) -> str:
 # --------------------------------------------------------------------------- #
 # Run
 # --------------------------------------------------------------------------- #
-def mediate_run(conn: sqlite3.Connection, job_id: int, *, apply: bool = False,
+def mediate_run(conn: db_lib.Connection, job_id: int, *, apply: bool = False,
                 dry_run: bool = False) -> dict:
     """Review one run. SHADOW by default: writes verdicts, changes nothing.
 
@@ -365,7 +365,7 @@ def mediate_run(conn: sqlite3.Connection, job_id: int, *, apply: bool = False,
     return _persist(conn, packet, out, job_id, cost)
 
 
-def _persist(conn: sqlite3.Connection, packet: dict, out: dict, job_id: int,
+def _persist(conn: db_lib.Connection, packet: dict, out: dict, job_id: int,
              cost: Optional[float]) -> dict:
     now = datetime.now(timezone.utc).isoformat()
     order = {u: i + 1 for i, u in enumerate(out.get("ranking") or [])}
@@ -419,8 +419,8 @@ def _persist(conn: sqlite3.Connection, packet: dict, out: dict, job_id: int,
             "summary": out.get("summary"), "cost_usd": cost, "applied": False}
 
 
-def list_for_run(conn: sqlite3.Connection, job_id: int) -> list[dict]:
-    conn.row_factory = sqlite3.Row
+def list_for_run(conn: db_lib.Connection, job_id: int) -> list[dict]:
+    conn.row_factory = db_lib.Row
     return [dict(r) for r in conn.execute(
         "SELECT * FROM run_mediations WHERE job_id = ? "
         "ORDER BY ordinal_rank IS NULL, ordinal_rank", (job_id,))]

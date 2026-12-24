@@ -9,7 +9,7 @@ the per-recipe keyword as a dish-match hint ([[project_identity_card]]). Same di
 the is-recipe corpus + the url word-lists: capture raw now, promote later
 ([[project_corpus_ml]]). Best-effort — a failure here never breaks a harvest.
 """
-import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as _connect  # WAL busy_timeout — input/pipeline/db.py
 from datetime import datetime, timezone
 from typing import Optional
@@ -26,7 +26,7 @@ def _resolve_db_path(db_path: Optional[str]) -> str:
     return _api.DB_PATH
 
 
-def ensure_table(conn: sqlite3.Connection) -> None:
+def ensure_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS dish_keywords (
@@ -44,7 +44,7 @@ def ensure_table(conn: sqlite3.Connection) -> None:
     )
     try:   # migrate pre-traffic_pct tables (ALTER is a no-op if present)
         conn.execute("ALTER TABLE dish_keywords ADD COLUMN traffic_pct REAL")
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         pass
     conn.execute("CREATE INDEX IF NOT EXISTS idx_dishkw_kw ON dish_keywords(keyword)")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_dishkw_traffic ON dish_keywords(traffic)")

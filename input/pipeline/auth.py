@@ -34,7 +34,7 @@ import hashlib
 import hmac
 import os
 import secrets
-import sqlite3
+from input.pipeline import db as db_lib
 import time
 from typing import Optional
 
@@ -237,7 +237,7 @@ def hash_api_key(key: str) -> str:
     return hashlib.sha256(key.encode("utf-8")).hexdigest()
 
 
-def ensure_api_keys_table(conn: sqlite3.Connection) -> None:
+def ensure_api_keys_table(conn: db_lib.Connection) -> None:
     """One row per DEVICE, not per user.
 
     A single key per account meant generating one for your phone silently killed
@@ -283,7 +283,7 @@ def _utc_now() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
-def create_api_key(conn: sqlite3.Connection, user_id: int, label: str) -> str:
+def create_api_key(conn: db_lib.Connection, user_id: int, label: str) -> str:
     """Mint a key for one device. Returns the plaintext ONCE — only the hash is
     stored, so a lost key is replaced, never recovered. Other devices are
     untouched, which is the entire point of this table."""
@@ -296,7 +296,7 @@ def create_api_key(conn: sqlite3.Connection, user_id: int, label: str) -> str:
     return plain
 
 
-def list_api_keys(conn: sqlite3.Connection, user_id: int) -> list[dict]:
+def list_api_keys(conn: db_lib.Connection, user_id: int) -> list[dict]:
     """Metadata only — never a hash, never anything that could be replayed."""
     ensure_api_keys_table(conn)
     return [
@@ -308,7 +308,7 @@ def list_api_keys(conn: sqlite3.Connection, user_id: int) -> list[dict]:
     ]
 
 
-def revoke_api_key(conn: sqlite3.Connection, user_id: int, key_id: int) -> bool:
+def revoke_api_key(conn: db_lib.Connection, user_id: int, key_id: int) -> bool:
     """Delete one device's key. Scoped by user_id so a key id from another
     account cannot be revoked by guessing the number."""
     ensure_api_keys_table(conn)
@@ -339,7 +339,7 @@ def parse_api_key(key: Optional[str]) -> Optional[int]:
     return uid if uid > 0 else None      # uid 0 has no key; master needs the password
 
 
-def resolve_api_key(conn: sqlite3.Connection, key: Optional[str],
+def resolve_api_key(conn: db_lib.Connection, key: Optional[str],
                     user_agent: Optional[str] = None) -> Optional[int]:
     """Verify `key` against this user's DEVICE keys. Returns the user_id or None.
 
@@ -475,7 +475,7 @@ def verify_purpose_token(token: Optional[str], purpose: str, user_id: int,
     return hmac.compare_digest(sig.encode(), want.encode())  # bytes: a non-ASCII sig refused, not a 500
 
 
-def ensure_email_verification_columns(conn: sqlite3.Connection) -> None:
+def ensure_email_verification_columns(conn: db_lib.Connection) -> None:
     """`email_verified` / `email_verified_at`. Auto-migrated like the rest.
 
     Deliberately NOT enforced anywhere yet: existing accounts predate mail
@@ -491,7 +491,7 @@ def ensure_email_verification_columns(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def mark_email_verified(conn: sqlite3.Connection, user_id: int) -> bool:
+def mark_email_verified(conn: db_lib.Connection, user_id: int) -> bool:
     ensure_email_verification_columns(conn)
     cur = conn.execute(
         "UPDATE users SET email_verified = 1, email_verified_at = ? WHERE user_id = ?",
@@ -500,7 +500,7 @@ def mark_email_verified(conn: sqlite3.Connection, user_id: int) -> bool:
     return cur.rowcount > 0
 
 
-def ensure_password_column(conn: sqlite3.Connection) -> None:
+def ensure_password_column(conn: db_lib.Connection) -> None:
     have = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
     for col in ("password_hash", "password_set_at"):
         if col not in have:
@@ -508,7 +508,7 @@ def ensure_password_column(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def set_user_password(conn: sqlite3.Connection, user_id: int, password: str) -> bool:
+def set_user_password(conn: db_lib.Connection, user_id: int, password: str) -> bool:
     ensure_password_column(conn)
     cur = conn.execute(
         "UPDATE users SET password_hash = ?, password_set_at = ? "
@@ -517,11 +517,11 @@ def set_user_password(conn: sqlite3.Connection, user_id: int, password: str) -> 
     return bool(cur.rowcount)
 
 
-def user_password_hash(conn: sqlite3.Connection, user_id: int) -> Optional[str]:
+def user_password_hash(conn: db_lib.Connection, user_id: int) -> Optional[str]:
     try:
         row = conn.execute(
             "SELECT password_hash FROM users WHERE user_id = ?", (user_id,)).fetchone()
-    except sqlite3.OperationalError:      # column not migrated yet
+    except db_lib.OperationalError:      # column not migrated yet
         return None
     return row[0] if row else None
 
@@ -541,7 +541,7 @@ MASTER_USER: dict = {
 
 # === User resolution =========================================================
 
-def ensure_api_key_columns(conn: sqlite3.Connection) -> None:
+def ensure_api_key_columns(conn: db_lib.Connection) -> None:
     """Add the api-key columns if this DB predates them. Same auto-migrate shape
     the domains/enrich columns use — no separate migration step to forget."""
     have = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
@@ -553,7 +553,7 @@ def ensure_api_key_columns(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def resolve_user(conn: sqlite3.Connection, self_user_id_header: Optional[str],
+def resolve_user(conn: db_lib.Connection, self_user_id_header: Optional[str],
                  master_token: Optional[str] = None,
                  api_key: Optional[str] = None,
                  session_token: Optional[str] = None) -> Optional[dict]:
@@ -657,7 +657,7 @@ def resolve_user(conn: sqlite3.Connection, self_user_id_header: Optional[str],
 #   totp_recovery    JSON list of recovery-code hashes (each usable once)
 #   totp_enabled_at  when it was confirmed
 
-def ensure_totp_columns(conn: sqlite3.Connection) -> None:
+def ensure_totp_columns(conn: db_lib.Connection) -> None:
     have = {r[1] for r in conn.execute("PRAGMA table_info(users)")}
     for col, decl in (("totp_sealed", "TEXT"), ("totp_pending", "TEXT"),
                       ("totp_last_step", "BIGINT"), ("totp_recovery", "TEXT"),
@@ -667,7 +667,7 @@ def ensure_totp_columns(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def totp_status(conn: sqlite3.Connection, user_id: int) -> dict:
+def totp_status(conn: db_lib.Connection, user_id: int) -> dict:
     import json
     ensure_totp_columns(conn)
     row = conn.execute("SELECT totp_sealed, totp_recovery, totp_enabled_at FROM users "
@@ -681,7 +681,7 @@ def totp_status(conn: sqlite3.Connection, user_id: int) -> dict:
     return {"enabled": bool(row[0]), "recovery_left": left, "enabled_at": row[2]}
 
 
-def totp_begin(conn: sqlite3.Connection, user_id: int, account: str,
+def totp_begin(conn: db_lib.Connection, user_id: int, account: str,
                issuer: str = "Best Cooks Club") -> Optional[dict]:
     """Start (or resume) setup. The enabled secret, if any, keeps working until
     the new one is confirmed.
@@ -708,7 +708,7 @@ def totp_begin(conn: sqlite3.Connection, user_id: int, account: str,
     return {"secret": s, "otpauth_uri": uri, "qr_svg": totp.qr_svg(uri)}
 
 
-def totp_confirm(conn: sqlite3.Connection, user_id: int, code: str) -> Optional[list[str]]:
+def totp_confirm(conn: db_lib.Connection, user_id: int, code: str) -> Optional[list[str]]:
     """The first code from the app confirms the pending secret: it becomes the
     secret, and fresh recovery codes are returned (shown once). None = wrong
     code or nothing pending."""
@@ -734,7 +734,7 @@ def totp_confirm(conn: sqlite3.Connection, user_id: int, code: str) -> Optional[
     return codes
 
 
-def totp_check(conn: sqlite3.Connection, user_id: int, code: str) -> Optional[str]:
+def totp_check(conn: db_lib.Connection, user_id: int, code: str) -> Optional[str]:
     """'code' or 'recovery' when `code` proves the second factor (and is used
     up), else None. Not enabled = None: fail closed."""
     import json
@@ -772,7 +772,7 @@ def totp_check(conn: sqlite3.Connection, user_id: int, code: str) -> Optional[st
     return "recovery" if cur.rowcount else None
 
 
-def totp_disable(conn: sqlite3.Connection, user_id: int) -> bool:
+def totp_disable(conn: db_lib.Connection, user_id: int) -> bool:
     ensure_totp_columns(conn)
     cur = conn.execute(
         "UPDATE users SET totp_sealed = NULL, totp_pending = NULL, totp_last_step = NULL, "

@@ -14,14 +14,14 @@ chapter, 960 dishes).
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 from typing import Optional
 
 
 def rank_by_page_score(
     rows: list[dict],
     chapter: Optional[str],
-    conn: sqlite3.Connection,
+    conn: db_lib.Connection,
     *,
     da_key: str = "da",
     pa_key: str = "pa",

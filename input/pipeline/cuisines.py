@@ -43,7 +43,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 import unicodedata
 from datetime import datetime, timezone
 from typing import Optional
@@ -85,7 +85,7 @@ def _now() -> str:
 _COLUMNS_OK: set = set()
 
 
-def _ensure_columns(conn: sqlite3.Connection) -> None:
+def _ensure_columns(conn: db_lib.Connection) -> None:
     """Columns added after the first release of these (new, vec-free) tables.
     `in_use` (curator 2026-12-03, "far more cuisines than I would have hoped"): the full
     Wikipedia list stays stored; only cuisines in use show in pickers, lists and books."""
@@ -101,7 +101,7 @@ def _ensure_columns(conn: sqlite3.Connection) -> None:
     _COLUMNS_OK.add(db)
 
 
-def ensure_tables(conn: sqlite3.Connection) -> None:
+def ensure_tables(conn: db_lib.Connection) -> None:
     """Idempotent; creates only its own tables (never ALTERs dishes or master_recipes,
     which carry vec triggers). Never commits when the tables already exist, so it can
     be called inside a caller's transaction (the places.py rule)."""
@@ -203,13 +203,13 @@ def _row(r) -> dict:
     return d
 
 
-def get(conn: sqlite3.Connection, key: str) -> Optional[dict]:
+def get(conn: db_lib.Connection, key: str) -> Optional[dict]:
     ensure_tables(conn)
     r = conn.execute(f"SELECT {_COLS} FROM cuisines WHERE key = ?", ((key or "").strip().lower(),)).fetchone()
     return _row(r) if r else None
 
 
-def make_key(conn: sqlite3.Connection, name: str) -> str:
+def make_key(conn: db_lib.Connection, name: str) -> str:
     """A stable slug for a NEW cuisine from its name ('Pontic Greek' -> 'pontic-greek').
     The curator never types one; a number is added if it is taken."""
     plain = unicodedata.normalize("NFKD", name or "")
@@ -228,7 +228,7 @@ def _norm_name(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "", s)
 
 
-def upsert(conn: sqlite3.Connection, *, key: str, name: str, kind: str = "cuisine",
+def upsert(conn: db_lib.Connection, *, key: str, name: str, kind: str = "cuisine",
            continent: Optional[str] = None, world_region: Optional[str] = None,
            wikipedia_title: Optional[str] = None, also_known: Optional[list] = None,
            notes: Optional[str] = None, sort_order: Optional[int] = None,
@@ -271,7 +271,7 @@ def upsert(conn: sqlite3.Connection, *, key: str, name: str, kind: str = "cuisin
     return get(conn, key)
 
 
-def write_details(conn: sqlite3.Connection, key: str, details: dict, *, source: str,
+def write_details(conn: db_lib.Connection, key: str, details: dict, *, source: str,
                   model: Optional[str] = None, revid: Optional[int] = None, commit: bool = True) -> None:
     """Store the details block. Only keys present in `details` change."""
     sets, params = [], []
@@ -301,7 +301,7 @@ def write_details(conn: sqlite3.Connection, key: str, details: dict, *, source: 
         conn.commit()
 
 
-def ensure_no_tradition(conn: sqlite3.Connection, *, commit: bool = True) -> dict:
+def ensure_no_tradition(conn: db_lib.Connection, *, commit: bool = True) -> dict:
     """The reserved kind-'none' entry (NO_TRADITION), created on first use."""
     row = get(conn, NO_TRADITION)
     if row is None:
@@ -312,7 +312,7 @@ def ensure_no_tradition(conn: sqlite3.Connection, *, commit: bool = True) -> dic
     return row
 
 
-def find(conn: sqlite3.Connection, text: str) -> Optional[dict]:
+def find(conn: db_lib.Connection, text: str) -> Optional[dict]:
     """The cuisine a name or other name stands for, compared with case, accents,
     spaces and hyphens folded ('Italian American' finds 'Italian-American'). None
     when nothing matches. Groups match too."""
@@ -329,7 +329,7 @@ def find(conn: sqlite3.Connection, text: str) -> Optional[dict]:
 # ---------------------------------------------------------------------------
 # Parents (many; one primary)
 # ---------------------------------------------------------------------------
-def parents(conn: sqlite3.Connection, key: str) -> list[dict]:
+def parents(conn: db_lib.Connection, key: str) -> list[dict]:
     ensure_tables(conn)
     rows = conn.execute(
         "SELECT p.parent_key, c.name, c.kind, p.is_primary, p.basis FROM cuisine_parents p "
@@ -338,7 +338,7 @@ def parents(conn: sqlite3.Connection, key: str) -> list[dict]:
     return [{"key": k, "name": n, "kind": kind, "primary": bool(pr), "basis": b} for k, n, kind, pr, b in rows]
 
 
-def children(conn: sqlite3.Connection, key: str) -> list[dict]:
+def children(conn: db_lib.Connection, key: str) -> list[dict]:
     ensure_tables(conn)
     rows = conn.execute(
         "SELECT p.cuisine_key, c.name, c.kind, p.is_primary FROM cuisine_parents p "
@@ -347,7 +347,7 @@ def children(conn: sqlite3.Connection, key: str) -> list[dict]:
     return [{"key": k, "name": n, "kind": kind, "primary": bool(pr)} for k, n, kind, pr in rows]
 
 
-def descendants(conn: sqlite3.Connection, key: str) -> list[str]:
+def descendants(conn: db_lib.Connection, key: str) -> list[str]:
     """`key` and every cuisine beneath it through ANY parent link (a Greek book takes
     Greek-American even though its main parent is shown elsewhere)."""
     ensure_tables(conn)
@@ -360,7 +360,7 @@ def descendants(conn: sqlite3.Connection, key: str) -> list[str]:
     return [r[0] for r in rows]
 
 
-def primary_path(conn: sqlite3.Connection, key: str) -> list[dict]:
+def primary_path(conn: db_lib.Connection, key: str) -> list[dict]:
     """The cuisine, then its primary parent, up to the top: for breadcrumbs."""
     out, seen = [], set()
     cur = get(conn, key)
@@ -389,7 +389,7 @@ def _height_below(conn, key, seen=None) -> int:
     return 1 + max((_height_below(conn, k, seen) for k in kids), default=-1) if kids else 0
 
 
-def add_parent(conn: sqlite3.Connection, key: str, parent_key: str, *, primary: Optional[bool] = None,
+def add_parent(conn: db_lib.Connection, key: str, parent_key: str, *, primary: Optional[bool] = None,
                basis: str = "curator", commit: bool = True) -> list[dict]:
     """Put a cuisine under another (or a group). A cuisine with no primary parent
     takes this one as primary unless told otherwise; a group is never primary.
@@ -428,7 +428,7 @@ def add_parent(conn: sqlite3.Connection, key: str, parent_key: str, *, primary: 
     return parents(conn, key)
 
 
-def remove_parent(conn: sqlite3.Connection, key: str, parent_key: str) -> list[dict]:
+def remove_parent(conn: db_lib.Connection, key: str, parent_key: str) -> list[dict]:
     """Take a cuisine out from under one parent. If that was its primary parent,
     another (non-group) parent becomes primary, if it has one."""
     ensure_tables(conn)
@@ -459,7 +459,7 @@ def _entity_exists(conn, etype: str, ekey: str) -> Optional[str]:
     return r[0] if r else None
 
 
-def link(conn: sqlite3.Connection, etype: str, ekey: str, cuisine_key: str, *, role: str = "main",
+def link(conn: db_lib.Connection, etype: str, ekey: str, cuisine_key: str, *, role: str = "main",
          basis: str = "curator", evidence: Optional[str] = None, confirmed: Optional[bool] = None,
          note: Optional[str] = None, check_entity: bool = True, commit: bool = True) -> dict:
     """Attach content to a cuisine, or change the existing link. A curator's link is
@@ -502,7 +502,7 @@ def link(conn: sqlite3.Connection, etype: str, ekey: str, cuisine_key: str, *, r
             "basis": basis, "evidence": evidence, "confirmed": bool(conf), "note": note}
 
 
-def update_link(conn: sqlite3.Connection, etype: str, ekey: str, cuisine_key: str, *,
+def update_link(conn: db_lib.Connection, etype: str, ekey: str, cuisine_key: str, *,
                 role: Optional[str] = None, confirmed: Optional[bool] = None,
                 note: Optional[str] = None) -> bool:
     ensure_tables(conn)
@@ -526,7 +526,7 @@ def update_link(conn: sqlite3.Connection, etype: str, ekey: str, cuisine_key: st
     return cur.rowcount > 0
 
 
-def unlink(conn: sqlite3.Connection, etype: str, ekey: str, cuisine_key: str) -> bool:
+def unlink(conn: db_lib.Connection, etype: str, ekey: str, cuisine_key: str) -> bool:
     ensure_tables(conn)
     cur = conn.execute("DELETE FROM cuisine_links WHERE entity_type = ? AND entity_key = ? COLLATE NOCASE "
                        "AND cuisine_key = ?", (etype, ekey, cuisine_key))
@@ -534,7 +534,7 @@ def unlink(conn: sqlite3.Connection, etype: str, ekey: str, cuisine_key: str) ->
     return cur.rowcount > 0
 
 
-def unlink_all_for(conn: sqlite3.Connection, etype: str, ekey: str, *, commit: bool = True) -> int:
+def unlink_all_for(conn: db_lib.Connection, etype: str, ekey: str, *, commit: bool = True) -> int:
     """When content is deleted, so no link is left pointing at nothing."""
     ensure_tables(conn)
     cur = conn.execute("DELETE FROM cuisine_links WHERE entity_type = ? AND entity_key = ? COLLATE NOCASE",
@@ -544,7 +544,7 @@ def unlink_all_for(conn: sqlite3.Connection, etype: str, ekey: str, *, commit: b
     return cur.rowcount
 
 
-def cuisines_for(conn: sqlite3.Connection, etype: str, ekey: str) -> list[dict]:
+def cuisines_for(conn: db_lib.Connection, etype: str, ekey: str) -> list[dict]:
     """The cuisines one piece of content is linked to, main first."""
     ensure_tables(conn)
     rows = conn.execute(
@@ -555,7 +555,7 @@ def cuisines_for(conn: sqlite3.Connection, etype: str, ekey: str) -> list[dict]:
             for k, n, r, b, e, cf, nt in rows]
 
 
-def links_for(conn: sqlite3.Connection, key: str, *, etype: Optional[str] = None,
+def links_for(conn: db_lib.Connection, key: str, *, etype: Optional[str] = None,
               include_descendants: bool = False, confirmed_only: bool = False) -> list[dict]:
     """Content linked to a cuisine (and, optionally, to every cuisine beneath it).
     Dishes carry their display name and chapter."""
@@ -580,7 +580,7 @@ def links_for(conn: sqlite3.Connection, key: str, *, etype: Optional[str] = None
             for t, k, ck, cn, r, b, e, cf, nt, dn, ch in rows]
 
 
-def confirm_links(conn: sqlite3.Connection, key: str, *, etype: Optional[str] = None) -> int:
+def confirm_links(conn: db_lib.Connection, key: str, *, etype: Optional[str] = None) -> int:
     """Accept every proposed link at this cuisine (optionally of one content type)."""
     ensure_tables(conn)
     extra, params = "", [_now(), key]
@@ -598,19 +598,19 @@ def confirm_links(conn: sqlite3.Connection, key: str, *, etype: Optional[str] = 
 # ---------------------------------------------------------------------------
 # Places (optional)
 # ---------------------------------------------------------------------------
-def places_for(conn: sqlite3.Connection, key: str) -> list[dict]:
+def places_for(conn: db_lib.Connection, key: str) -> list[dict]:
     ensure_tables(conn)
     try:
         rows = conn.execute("SELECT cp.place_key, p.name, p.kind FROM cuisine_places cp "
                             "LEFT JOIN places p ON p.key = cp.place_key WHERE cp.cuisine_key = ? ORDER BY p.name",
                             (key,)).fetchall()
-    except sqlite3.OperationalError:       # no places table on a bare test database
+    except db_lib.OperationalError:       # no places table on a bare test database
         rows = [(r[0], r[0], None) for r in conn.execute(
             "SELECT place_key FROM cuisine_places WHERE cuisine_key = ?", (key,))]
     return [{"place_key": k, "name": n or k, "kind": kd} for k, n, kd in rows]
 
 
-def link_place(conn: sqlite3.Connection, key: str, place_key: str) -> list[dict]:
+def link_place(conn: db_lib.Connection, key: str, place_key: str) -> list[dict]:
     ensure_tables(conn)
     if get(conn, key) is None:
         raise ValueError(f"no cuisine with key {key!r}")
@@ -622,7 +622,7 @@ def link_place(conn: sqlite3.Connection, key: str, place_key: str) -> list[dict]
     return places_for(conn, key)
 
 
-def unlink_place(conn: sqlite3.Connection, key: str, place_key: str) -> list[dict]:
+def unlink_place(conn: db_lib.Connection, key: str, place_key: str) -> list[dict]:
     ensure_tables(conn)
     conn.execute("DELETE FROM cuisine_places WHERE cuisine_key = ? AND place_key = ?", (key, place_key))
     conn.commit()
@@ -632,7 +632,7 @@ def unlink_place(conn: sqlite3.Connection, key: str, place_key: str) -> list[dic
 # ---------------------------------------------------------------------------
 # The list, deletion, merging
 # ---------------------------------------------------------------------------
-def set_in_use(conn: sqlite3.Connection, keys, on: bool, *, commit: bool = True) -> int:
+def set_in_use(conn: db_lib.Connection, keys, on: bool, *, commit: bool = True) -> int:
     """Switch cuisines in or out of use. Switching one ON also switches on its main-parent
     chain (Sichuan brings Chinese), so the tree a picker shows never has a gap."""
     ensure_tables(conn)
@@ -650,7 +650,7 @@ def set_in_use(conn: sqlite3.Connection, keys, on: bool, *, commit: bool = True)
     return n
 
 
-def list_all(conn: sqlite3.Connection) -> list[dict]:
+def list_all(conn: db_lib.Connection) -> list[dict]:
     """Every cuisine as a tree along primary parents (groups first, then top-level
     cuisines A-Z, each followed by its children), with link counts per content type:
     `n_here` (linked to exactly this cuisine) and `dishes_total` (this cuisine and
@@ -713,7 +713,7 @@ def list_all(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def blockers(conn: sqlite3.Connection, key: str) -> dict:
+def blockers(conn: db_lib.Connection, key: str) -> dict:
     ensure_tables(conn)
     kids = [r[0] for r in conn.execute("SELECT c.name FROM cuisine_parents p JOIN cuisines c "
                                        "ON c.key = p.cuisine_key WHERE p.parent_key = ? ORDER BY c.name", (key,))]
@@ -721,7 +721,7 @@ def blockers(conn: sqlite3.Connection, key: str) -> dict:
     return {"children": kids, "links": int(links)}
 
 
-def delete(conn: sqlite3.Connection, key: str) -> bool:
+def delete(conn: db_lib.Connection, key: str) -> bool:
     """Remove a cuisine nothing depends on; says what is in the way otherwise."""
     ensure_tables(conn)
     if get(conn, key) is None:
@@ -741,7 +741,7 @@ def delete(conn: sqlite3.Connection, key: str) -> bool:
     return True
 
 
-def merge(conn: sqlite3.Connection, key: str, into_key: str) -> dict:
+def merge(conn: db_lib.Connection, key: str, into_key: str) -> dict:
     """Fold one cuisine into another: its links, children, parents and places move to
     `into_key`, its name joins the other's 'also known as', then it is removed. Content
     linked to both keeps one link (the confirmed one, else the target's)."""

@@ -54,7 +54,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Any, Callable, Optional
 
@@ -80,7 +80,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def ensure_table(conn: sqlite3.Connection) -> None:
+def ensure_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS recipe_reviews (
@@ -185,9 +185,8 @@ def _numbers(d: dict, kept: int) -> list[str]:
     return out
 
 
-def recipes_for_dish(conn: sqlite3.Connection, dish: str) -> list[dict]:
+def recipes_for_dish(conn: db_lib.Connection, dish: str) -> list[dict]:
     """The dish's kept web recipes, best first, as the review reads them."""
-    from input.pipeline import db as db_lib
     rows = conn.execute(db_lib.sql(
         "SELECT url_normalized, data FROM master_recipes "
         "WHERE dish_key = ? AND json_extract(data, '$._master.kind') = 'top' "
@@ -223,7 +222,7 @@ def recipes_for_dish(conn: sqlite3.Connection, dish: str) -> list[dict]:
     return out[:_MAX_RECIPES]
 
 
-def dish_reference(conn: sqlite3.Connection, dish: str) -> str:
+def dish_reference(conn: db_lib.Connection, dish: str) -> str:
     """What we hold about the dish itself, as the yardstick a recipe is read against:
     its description, the traditional make-up and technique (identity card), its story,
     and OUR cooking notes (tips, what it turns on, where it goes wrong)."""
@@ -272,7 +271,7 @@ def dish_reference(conn: sqlite3.Connection, dish: str) -> str:
     return "\n".join(out)
 
 
-def catalog_classes(conn: sqlite3.Connection) -> dict:
+def catalog_classes(conn: db_lib.Connection) -> dict:
     """{class name, casefolded: (name, family)} for the product classes a recipe can
     call for. The catalog is the grounding for "what you may need": only something
     we rank and can point a reader to is ever suggested (docs/dish-product-matching.md:
@@ -280,18 +279,18 @@ def catalog_classes(conn: sqlite3.Connection) -> dict:
     try:
         rows = conn.execute(f"SELECT name, family FROM product_classes WHERE family IN ({', '.join('?' * len(NEED_FAMILIES))})",
                             NEED_FAMILIES).fetchall()
-    except sqlite3.Error:
+    except db_lib.Error:
         return {}
     return {str(n).casefold(): (n, f) for n, f in rows if n}
 
 
-def dish_picks(conn: sqlite3.Connection, dish: str) -> list[str]:
+def dish_picks(conn: db_lib.Connection, dish: str) -> list[str]:
     """The curator-reviewed product classes for this dish (dish_product_classes), as
     hints: 'class (why)'. Approved ones first; rejected ones never."""
     try:
         rows = conn.execute("SELECT class_name, route, status, rationale FROM dish_product_classes WHERE dish_name = ? "
                             "AND status IN ('approved', 'proposed') ORDER BY status = 'approved' DESC, tier, sort", (dish,)).fetchall()
-    except sqlite3.Error:
+    except db_lib.Error:
         return []
     return [f"{c} ({'approved' if s == 'approved' else 'proposed'}; {str(r or '').strip()[:160]})" for c, _, s, r in rows[:12]]
 
@@ -820,7 +819,7 @@ def _in_chunks(numbers, fn) -> dict:
 
 
 
-def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False, only: Optional[set] = None,
+def review_dish(conn: db_lib.Connection, dish: str, *, force: bool = False, only: Optional[set] = None,
                 create: Optional[Callable[..., Any]] = None, log: Callable[[str], None] = print) -> dict:
     """Write, check and store the reviews for one dish. Recipes whose stored review
     was written from the same recipe text are left alone unless `force`.
@@ -925,7 +924,7 @@ def review_dish(conn: sqlite3.Connection, dish: str, *, force: bool = False, onl
     return out
 
 
-def reviews_for_dish(conn: sqlite3.Connection, dish: str, *, shown_only: bool = True) -> dict:
+def reviews_for_dish(conn: db_lib.Connection, dish: str, *, shown_only: bool = True) -> dict:
     """{url_normalized: review row} for a dish. `shown_only` leaves out held-back ones."""
     ensure_table(conn)
     cols = ("url_normalized", "recipe_title") + STORED + ("status", "check_json", "method")
@@ -950,7 +949,7 @@ def _dishes(conn, chapter: Optional[str], ethnicity: Optional[str], dish: Option
     return [r[0] for r in conn.execute(q + " ORDER BY COALESCE(display_name, name) COLLATE NOCASE", p)]
 
 
-def _our_pick(conn: sqlite3.Connection, product_class: Optional[str]) -> str:
+def _our_pick(conn: db_lib.Connection, product_class: Optional[str]) -> str:
     """' Our pick: <brand> <name>.' for the top-ranked product we hold in the tool's
     class, or '' when we have ranked none. Only OUR catalog is ever named."""
     if not product_class:
@@ -970,7 +969,7 @@ def _our_pick(conn: sqlite3.Connection, product_class: Optional[str]) -> str:
 _NOTE_LABELS = (("techniques", "What the dish turns on"), ("tips", "Tips"), ("landmines", "Where it goes wrong"))
 
 
-def _dish_notes(conn: sqlite3.Connection, name: str) -> list[tuple[str, str]]:
+def _dish_notes(conn: db_lib.Connection, name: str) -> list[tuple[str, str]]:
     """OUR advice, held once for the dish (dishes.cook_notes), not pinned to any
     one cook's recipe: [(label, text)]."""
     try:
@@ -986,7 +985,7 @@ def _dish_notes(conn: sqlite3.Connection, name: str) -> list[tuple[str, str]]:
     return out
 
 
-def export_markdown(conn: sqlite3.Connection, names: list[str], title: str) -> str:
+def export_markdown(conn: db_lib.Connection, names: list[str], title: str) -> str:
     """The chapter as a reader would meet it: each dish, then our reviews of its
     recipes in rank order, each linking to the cook's page. Held-back reviews are
     left out and counted at the end."""

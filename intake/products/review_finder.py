@@ -30,7 +30,7 @@ UI walks the approved list sequentially and shows each row's outcome as it lands
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 from urllib.parse import urlparse
 
 # Search terms appended to the product name. Plain and verbatim — we want the pages a
@@ -54,12 +54,12 @@ def _host(url: str) -> str:
     return h[4:] if h.startswith("www.") else h
 
 
-def _known_hosts(conn: sqlite3.Connection) -> set:
+def _known_hosts(conn: db_lib.Connection) -> set:
     """Publishers already in the domains master — a candidate on one of these is a source we
     have a considered opinion about, rather than an unknown site the SERP happened to surface."""
     try:
         rows = conn.execute("SELECT domain, root_domain FROM domains").fetchall()
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         return set()
     out = set()
     for dom, root in rows:
@@ -69,12 +69,12 @@ def _known_hosts(conn: sqlite3.Connection) -> set:
     return out
 
 
-def _ingested_urls(conn: sqlite3.Connection) -> dict:
+def _ingested_urls(conn: db_lib.Connection) -> dict:
     """{normalized url: review_id} for reviews we already hold, so the curator isn't offered
     a page we've already got."""
     try:
         rows = conn.execute("SELECT review_id, url FROM reviews WHERE url <> ''").fetchall()
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         return {}
     return {_norm(u): rid for rid, u in rows if u}
 
@@ -85,7 +85,7 @@ def _norm(url: str) -> str:
     return url.split("?", 1)[0].split("#", 1)[0].rstrip("/").lower()
 
 
-def find_candidates(conn: sqlite3.Connection, product: str, *, want: int = 12,
+def find_candidates(conn: db_lib.Connection, product: str, *, want: int = 12,
                     extra_terms: str = "") -> dict:
     """SERP for review pages covering `product`. Costs ONE SERP call; fetches nothing and
     writes nothing. Returns {query, candidates:[…]} where each candidate carries what we know:
@@ -135,7 +135,7 @@ def find_candidates(conn: sqlite3.Connection, product: str, *, want: int = 12,
     return {"query": query, "candidates": out}
 
 
-def ingest_url(conn: sqlite3.Connection, url: str) -> dict:
+def ingest_url(conn: db_lib.Connection, url: str) -> dict:
     """Fetch ONE approved review page through the unblocker and run it down the existing
     ingest rails (decode -> review header -> review_products -> resolve links).
 

@@ -25,7 +25,7 @@ Vec0 quirks worth knowing:
     with cosine — sort order matches. We use L2 throughout to avoid
     explicit `vec_distance_cosine(...)` calls in every query.
   - The extension must be loaded on EVERY connection that touches
-    vec0 tables. sqlite3.Connection.enable_load_extension(True) is
+    vec0 tables. db_lib.Connection.enable_load_extension(True) is
     required before sqlite_vec.load().
 
 POSTGRES (DB_BACKEND=postgres, a pg_compat connection: `conn.is_postgres`).
@@ -47,7 +47,7 @@ query the base tables:
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 from typing import Optional
 
 import numpy as np
@@ -68,7 +68,7 @@ def _pg_count(conn, table: str) -> int:
     return conn.execute(Native(f"SELECT count(*) FROM {table} WHERE embedding IS NOT NULL")).fetchone()[0]
 
 
-def enable_vec(conn: sqlite3.Connection) -> None:
+def enable_vec(conn: db_lib.Connection) -> None:
     """Load sqlite-vec onto a connection. Idempotent — safe to call
     multiple times (sqlite3 short-circuits double-loads of the same
     extension). Postgres: nothing to load (pgvector is in the database)."""
@@ -79,7 +79,7 @@ def enable_vec(conn: sqlite3.Connection) -> None:
     conn.enable_load_extension(False)
 
 
-def ensure_vec_tables(conn: sqlite3.Connection) -> None:
+def ensure_vec_tables(conn: db_lib.Connection) -> None:
     """Create the vec0 virtual tables if absent. One per logical
     entity that needs KNN — currently dishes + master_recipes.
     Personal recipes (`recipes` table) get added later when the
@@ -123,7 +123,7 @@ def ensure_vec_tables(conn: sqlite3.Connection) -> None:
     ensure_vec_triggers(conn)
 
 
-def ensure_vec_triggers(conn: sqlite3.Connection) -> None:
+def ensure_vec_triggers(conn: db_lib.Connection) -> None:
     """Create the AFTER DELETE triggers that keep the vec0 index tables
     in lockstep with their base tables — recipes_master_vec↔master_recipes
     (keyed by id) and dishes_vec↔dishes (keyed by name). Without them,
@@ -161,7 +161,7 @@ def ensure_vec_triggers(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def prune_orphaned_master_vectors(conn: sqlite3.Connection) -> int:
+def prune_orphaned_master_vectors(conn: db_lib.Connection) -> int:
     """Delete any recipes_master_vec rows whose id no longer exists in
     master_recipes. The AFTER DELETE trigger prevents NEW orphans; this
     is the one-shot / safety-net sweep that cleans pre-trigger debris.
@@ -177,7 +177,7 @@ def prune_orphaned_master_vectors(conn: sqlite3.Connection) -> int:
     return cur.rowcount
 
 
-def rebuild_master_vec_from_blobs(conn: sqlite3.Connection) -> int:
+def rebuild_master_vec_from_blobs(conn: db_lib.Connection) -> int:
     """Rebuild recipes_master_vec entirely from the source-of-truth
     `master_recipes.embedding` BLOB column — the free, offline,
     API-less regeneration path (mirrors how dishes_vec rebuilds from
@@ -219,7 +219,7 @@ def rebuild_master_vec_from_blobs(conn: sqlite3.Connection) -> int:
 # === Dish vec0 helpers ======================================================
 
 
-def upsert_dish_vector(conn: sqlite3.Connection, name: str,
+def upsert_dish_vector(conn: db_lib.Connection, name: str,
                        embedding: np.ndarray) -> None:
     """Replace the vec0 row for a dish. Uses DELETE + INSERT because
     vec0 doesn't support ON CONFLICT. Idempotent. Postgres: the caller has
@@ -235,7 +235,7 @@ def upsert_dish_vector(conn: sqlite3.Connection, name: str,
     conn.commit()
 
 
-def delete_dish_vector(conn: sqlite3.Connection, name: str) -> None:
+def delete_dish_vector(conn: db_lib.Connection, name: str) -> None:
     """Drop a dish's vec0 row when the dish itself is deleted."""
     if _is_pg(conn):
         return
@@ -243,7 +243,7 @@ def delete_dish_vector(conn: sqlite3.Connection, name: str) -> None:
     conn.commit()
 
 
-def find_similar_dishes(conn: sqlite3.Connection, query_vec: np.ndarray,
+def find_similar_dishes(conn: db_lib.Connection, query_vec: np.ndarray,
                         *, k: int = 5,
                         chapter: Optional[str] = None) -> list[dict]:
     """KNN search over dishes_vec, optionally filtered to a chapter.
@@ -316,7 +316,7 @@ def _find_similar_dishes_sqlite(conn, query_vec, *, k: int, chapter: Optional[st
     return conn.execute(sql, params).fetchall()
 
 
-def rebuild_dishes_vec_from_blobs(conn: sqlite3.Connection) -> int:
+def rebuild_dishes_vec_from_blobs(conn: db_lib.Connection) -> int:
     """Rebuild dishes_vec from the source-of-truth `dishes.embedding` BLOB — the
     free, API-less regeneration path (mirrors rebuild_master_vec_from_blobs and
     rebuild_products_vec_from_blobs). Clears first, so orphans go too. Returns
@@ -355,7 +355,7 @@ def rebuild_dishes_vec_from_blobs(conn: sqlite3.Connection) -> int:
 # === Master-recipe vec0 helpers =============================================
 
 
-def upsert_recipe_vector(conn: sqlite3.Connection, recipe_id: int,
+def upsert_recipe_vector(conn: db_lib.Connection, recipe_id: int,
                          embedding: np.ndarray, *,
                          chapter: Optional[str] = None,
                          dish: Optional[str] = None) -> None:
@@ -380,7 +380,7 @@ def upsert_recipe_vector(conn: sqlite3.Connection, recipe_id: int,
     conn.commit()
 
 
-def delete_recipe_vector(conn: sqlite3.Connection, recipe_id: int) -> None:
+def delete_recipe_vector(conn: db_lib.Connection, recipe_id: int) -> None:
     """Drop a master recipe's vec0 row when the row is deleted."""
     if _is_pg(conn):
         return
@@ -388,7 +388,7 @@ def delete_recipe_vector(conn: sqlite3.Connection, recipe_id: int) -> None:
     conn.commit()
 
 
-def find_similar_master_recipes(conn: sqlite3.Connection,
+def find_similar_master_recipes(conn: db_lib.Connection,
                                  query_vec: np.ndarray, *,
                                  k: int = 5,
                                  chapter: Optional[str] = None,
@@ -488,7 +488,7 @@ def find_similar_master_recipes(conn: sqlite3.Connection,
 # (source of truth) live in intake/products/catalog_store.py.
 
 
-def ensure_product_vec_tables(conn: sqlite3.Connection) -> None:
+def ensure_product_vec_tables(conn: db_lib.Connection) -> None:
     """Create products_vec + its AFTER DELETE trigger (idempotent). Call AFTER the
     `products` table exists (catalog_store.ensure_product_tables). The trigger body
     deletes from products_vec, so any connection deleting from `products` must have
@@ -517,7 +517,7 @@ def ensure_product_vec_tables(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def upsert_product_vector(conn: sqlite3.Connection, product_id: str,
+def upsert_product_vector(conn: db_lib.Connection, product_id: str,
                           embedding: np.ndarray, *,
                           product_class: Optional[str] = None,
                           category: Optional[str] = None) -> None:
@@ -537,7 +537,7 @@ def upsert_product_vector(conn: sqlite3.Connection, product_id: str,
     conn.commit()
 
 
-def delete_product_vector(conn: sqlite3.Connection, product_id: str) -> None:
+def delete_product_vector(conn: db_lib.Connection, product_id: str) -> None:
     """Drop a product's vec0 row (the trigger covers base-table deletes; this is the
     explicit path)."""
     if _is_pg(conn):
@@ -546,7 +546,7 @@ def delete_product_vector(conn: sqlite3.Connection, product_id: str) -> None:
     conn.commit()
 
 
-def find_similar_products(conn: sqlite3.Connection, query_vec: np.ndarray, *,
+def find_similar_products(conn: db_lib.Connection, query_vec: np.ndarray, *,
                           k: int = 5,
                           product_class: Optional[str] = None,
                           category: Optional[str] = None,
@@ -607,7 +607,7 @@ def find_similar_products(conn: sqlite3.Connection, query_vec: np.ndarray, *,
     ]
 
 
-def rebuild_products_vec_from_blobs(conn: sqlite3.Connection) -> int:
+def rebuild_products_vec_from_blobs(conn: db_lib.Connection) -> int:
     """Rebuild products_vec from the source-of-truth `products.embedding` BLOB — the
     free, API-less regeneration path (mirrors rebuild_master_vec_from_blobs). Clears
     first (drops orphans too). Returns vectors written."""

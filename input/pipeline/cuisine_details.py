@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 import urllib.parse
 import urllib.request
 from typing import Optional
@@ -151,7 +151,7 @@ def _lines(v) -> list[str]:
     return out
 
 
-def draft(conn: sqlite3.Connection, key: str) -> dict:
+def draft(conn: db_lib.Connection, key: str) -> dict:
     """Run the call; -> {details: {...}, source: {title, revid, url}, model}. Saves nothing.
     Raises LookupError (no cuisine / no article) or RuntimeError (unusable reply)."""
     import llm
@@ -187,7 +187,7 @@ def draft(conn: sqlite3.Connection, key: str) -> dict:
             "source": {"title": article["title"], "revid": article["revid"], "url": article["url"]}}
 
 
-def fill(conn: sqlite3.Connection, key: str, *, force: bool = False) -> str:
+def fill(conn: db_lib.Connection, key: str, *, force: bool = False) -> str:
     """Draft and store with source 'enrich'. Never replaces details a curator saved.
     `force` redrafts details this module wrote. -> 'written' | 'kept-curator' | 'kept'."""
     c = C.get(conn, key)
@@ -205,7 +205,7 @@ def fill(conn: sqlite3.Connection, key: str, *, force: bool = False) -> str:
     return "written"
 
 
-def with_dishes(conn: sqlite3.Connection) -> list[str]:
+def with_dishes(conn: db_lib.Connection) -> list[str]:
     """Every cuisine some dish is linked to, plus its primary ancestors and its sub-cuisines:
     the ones a cookbook can use today."""
     C.ensure_tables(conn)

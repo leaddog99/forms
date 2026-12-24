@@ -16,7 +16,7 @@ curator owns the value.
 from __future__ import annotations
 
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 
 import numpy as np
@@ -38,7 +38,7 @@ def guess_family(name: str) -> str:
     return "equipment"
 
 
-def ensure_registry(conn: sqlite3.Connection) -> None:
+def ensure_registry(conn: db_lib.Connection) -> None:
     cols = {r[1] for r in conn.execute("PRAGMA table_info(product_classes)")}
     if "family" not in cols:
         conn.execute("ALTER TABLE product_classes ADD COLUMN family TEXT NOT NULL DEFAULT 'equipment'")
@@ -56,7 +56,7 @@ def ensure_registry(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def seed_from_catalog(conn: sqlite3.Connection) -> dict:
+def seed_from_catalog(conn: db_lib.Connection) -> dict:
     """Register every class name already in use (products + curated
     collections). Variants and junk names are seeded TOO — they are real join
     values today; canonicalization is a curator pass, aided by snap
@@ -79,7 +79,7 @@ def seed_from_catalog(conn: sqlite3.Connection) -> dict:
     return {"added": added, "total": len(have) + len(added)}
 
 
-def ensure_embeddings(conn: sqlite3.Connection) -> int:
+def ensure_embeddings(conn: db_lib.Connection) -> int:
     """Embed every registry row whose embedding is missing or whose embed
     text drifted (content-addressed, same discipline as dishes)."""
     from input.pipeline.embeddings import embed_text, vec_to_bytes
@@ -99,7 +99,7 @@ def ensure_embeddings(conn: sqlite3.Connection) -> int:
     return done
 
 
-def snap(conn: sqlite3.Connection, candidate: str, *, max_dist: float = 0.60) -> dict:
+def snap(conn: db_lib.Connection, candidate: str, *, max_dist: float = 0.60) -> dict:
     """Nearest registered class for a candidate name.
 
     Returns {name, family, distance, snapped} — `snapped` False when nothing

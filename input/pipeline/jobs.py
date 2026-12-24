@@ -26,7 +26,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as _connect  # WAL busy_timeout — input/pipeline/db.py
 import sys
 import traceback
@@ -39,7 +39,7 @@ from typing import Awaitable, Callable, Optional
 #  Schema
 # ============================================================
 
-def ensure_jobs_table(conn: sqlite3.Connection) -> None:
+def ensure_jobs_table(conn: db_lib.Connection) -> None:
     """Create the jobs table and indexes if absent. Idempotent."""
     conn.execute(
         """
@@ -93,7 +93,7 @@ class JobCancelled(Exception):
     records the job as 'cancelled' rather than 'error'."""
 
 
-def request_cancel(conn: sqlite3.Connection, job_id: int) -> bool:
+def request_cancel(conn: db_lib.Connection, job_id: int) -> bool:
     """Flag a queued/running job for COOPERATIVE cancellation (jobs run out-of-
     process, so we can't kill them — the handler polls the flag and aborts between
     work units). Returns True if a live job was flagged."""
@@ -105,7 +105,7 @@ def request_cancel(conn: sqlite3.Connection, job_id: int) -> bool:
     return cur.rowcount > 0
 
 
-def is_cancel_requested(conn: sqlite3.Connection, job_id: int) -> bool:
+def is_cancel_requested(conn: db_lib.Connection, job_id: int) -> bool:
     """Has a cancel been requested? Polled by long handlers from their own process
     (WAL makes the cross-process read see the server's flag)."""
     row = conn.execute("SELECT cancel_requested FROM jobs WHERE id = ?", (job_id,)).fetchone()
@@ -153,7 +153,7 @@ def pid_alive(pid: Optional[int]) -> bool:
         return True          # can't tell → assume alive; never wipe on ignorance
 
 
-def reset_interrupted_jobs(conn: sqlite3.Connection) -> int:
+def reset_interrupted_jobs(conn: db_lib.Connection) -> int:
     """Called at startup. A job left as 'running' whose OWNING PROCESS IS GONE is
     interrupted — mark it error so it stops blocking new enqueues for its entity.
     Returns the count reset, for logging.
@@ -229,7 +229,7 @@ def _row_to_dict(row: tuple) -> dict:
     }
 
 
-def enqueue_job(conn: sqlite3.Connection, *,
+def enqueue_job(conn: db_lib.Connection, *,
                 type: str,
                 params: Optional[dict] = None,
                 entity_ref: Optional[str] = None,
@@ -246,14 +246,14 @@ def enqueue_job(conn: sqlite3.Connection, *,
     return cur.lastrowid
 
 
-def get_job(conn: sqlite3.Connection, job_id: int) -> Optional[dict]:
+def get_job(conn: db_lib.Connection, job_id: int) -> Optional[dict]:
     row = conn.execute(
         f"SELECT {_SELECT_COLS} FROM jobs WHERE id = ?", (job_id,)
     ).fetchone()
     return _row_to_dict(row) if row else None
 
 
-def list_jobs(conn: sqlite3.Connection, *,
+def list_jobs(conn: db_lib.Connection, *,
               type: Optional[str] = None,
               entity_ref: Optional[str] = None,
               status: Optional[str] = None,
@@ -274,7 +274,7 @@ def list_jobs(conn: sqlite3.Connection, *,
     return [_row_to_dict(r) for r in conn.execute(sql, args).fetchall()]
 
 
-def find_next_ready(conn: sqlite3.Connection) -> Optional[dict]:
+def find_next_ready(conn: db_lib.Connection) -> Optional[dict]:
     """Pick the oldest queued job whose scheduled_at has elapsed (or is
     null). Used by the runner each tick."""
     now = datetime.now(timezone.utc).isoformat()
@@ -292,7 +292,7 @@ class JobAlreadyClaimed(RuntimeError):
     """A second executor tried to run a job another live process owns."""
 
 
-def mark_running(conn: sqlite3.Connection, job_id: int, log_filename: str) -> None:
+def mark_running(conn: db_lib.Connection, job_id: int, log_filename: str) -> None:
     """ATOMICALLY claim the job, or raise JobAlreadyClaimed.
 
     2026-09-03, the Guacamole incident: job #1350 executed TWICE, concurrently
@@ -342,7 +342,7 @@ def mark_running(conn: sqlite3.Connection, job_id: int, log_filename: str) -> No
             f"job #{job_id}: another executor claimed it first")
 
 
-def mark_finished(conn: sqlite3.Connection, job_id: int, *,
+def mark_finished(conn: db_lib.Connection, job_id: int, *,
                   status: str,
                   result: Optional[dict] = None,
                   error_detail: Optional[str] = None) -> None:
@@ -357,7 +357,7 @@ def mark_finished(conn: sqlite3.Connection, job_id: int, *,
     conn.commit()
 
 
-def find_in_flight_for_entity(conn: sqlite3.Connection,
+def find_in_flight_for_entity(conn: db_lib.Connection,
                               entity_ref: str) -> Optional[dict]:
     """Is there a queued-or-running job for this entity? Used by Run
     handlers to refuse double-enqueue."""

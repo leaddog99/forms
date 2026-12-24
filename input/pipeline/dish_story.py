@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -84,7 +84,7 @@ def _blank(v) -> bool:
     return not v
 
 
-def build_prompt(conn: sqlite3.Connection, dish: dict) -> str:
+def build_prompt(conn: db_lib.Connection, dish: dict) -> str:
     """The grounded prompt — verbatim the ✨ endpoint's, now shared."""
     from intake.products.dish_class_proposals import _winner_methods
     name = dish["name"]
@@ -162,7 +162,7 @@ Each note is prose: no bullets, numbering, line breaks or tags; nothing the stor
 already says; nothing another note already says."""
 
 
-def draft(conn: sqlite3.Connection, name: str) -> dict:
+def draft(conn: db_lib.Connection, name: str) -> dict:
     """Run the call and return {story, ethnicity, origin_region, cook_notes}.
     Saves nothing. Raises LookupError for an unknown dish and RuntimeError when
     the reply is unusable (the caller decides whether to retry)."""
@@ -241,7 +241,7 @@ def _as_list(v) -> list[str]:
     return out
 
 
-def _ensure_signals(conn: sqlite3.Connection, name: str) -> Optional[int]:
+def _ensure_signals(conn: db_lib.Connection, name: str) -> Optional[int]:
     """The prompt is only as grounded as the signals. Stamp them when the dish
     has none yet — or when the stored stamp no longer describes the cohort
     (no LLM, one corpus scan, ~2-4 s).
@@ -277,7 +277,7 @@ def _ensure_signals(conn: sqlite3.Connection, name: str) -> Optional[int]:
     return sig.get("cohort_n")
 
 
-def member_count(conn: sqlite3.Connection, name: str) -> int:
+def member_count(conn: db_lib.Connection, name: str) -> int:
     """Recipes that ARE the dish: assigned, or confidently matched. A dish needs
     `dish_story_min_members` of them (system_config, default 1) before the
     automatic fill writes about it.
@@ -304,7 +304,7 @@ def _min_members() -> int:
     return max(1, n)
 
 
-def blank_fields(conn: sqlite3.Connection, name: str) -> list[str]:
+def blank_fields(conn: db_lib.Connection, name: str) -> list[str]:
     """The editorial fields the AUTOMATIC fill owes this dish: blank, not the
     curator's, and not already declined by the model. Cheap (one row read, no
     model) — the save path and the rematch sweep ask this before they spend a
@@ -348,7 +348,7 @@ def _blanks_in_row(row) -> list[str]:
     return out
 
 
-def fill_where_blank(conn: sqlite3.Connection, *, log=print) -> dict:
+def fill_where_blank(conn: db_lib.Connection, *, log=print) -> dict:
     """Fill every dish that has a cohort AND something blank. The automatic
     half of the editorial: the refresh fills its own dish inline, the save path
     queues one dish when a recipe joins a cohort, and the rematch sweep (where
@@ -380,7 +380,7 @@ def fill_where_blank(conn: sqlite3.Connection, *, log=print) -> dict:
     return out
 
 
-def fill(conn: sqlite3.Connection, name: str, *, force: bool = False,
+def fill(conn: db_lib.Connection, name: str, *, force: bool = False,
          log=print) -> dict:
     """Fill the dish's blank editorial fields from one grounded call.
 

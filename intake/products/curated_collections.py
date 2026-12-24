@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 
 
@@ -39,11 +39,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _dicts(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list:
+def _dicts(conn: db_lib.Connection, sql: str, args: tuple = ()) -> list:
     """Rows as dicts without mutating the caller's connection (the server's `_db()` hands out
     a bare connection with no row_factory, and a store has no business changing it)."""
     cur = conn.cursor()
-    cur.row_factory = sqlite3.Row
+    cur.row_factory = db_lib.Row
     return [dict(r) for r in cur.execute(sql, args).fetchall()]
 
 
@@ -55,7 +55,7 @@ EDITABLE = ("display_name", "product_class", "categories", "ws_category_id", "ws
 _JSON_PICK_FIELDS = ("source_links", "offers", "owner_histogram", "owner_themes")
 
 
-def ensure_tables(conn: sqlite3.Connection) -> None:
+def ensure_tables(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS curated_collections (
             name            TEXT PRIMARY KEY,   -- identity/join key, immutable
@@ -209,7 +209,7 @@ def _decode(c: dict) -> dict:
     return c
 
 
-def list_collections(conn: sqlite3.Connection) -> list:
+def list_collections(conn: db_lib.Connection) -> list:
     ensure_tables(conn)
     rows = _dicts(conn,
         "SELECT c.name, c.display_name, c.product_class, c.categories, c.ws_path, "
@@ -224,13 +224,13 @@ def list_collections(conn: sqlite3.Connection) -> list:
     return [_decode(r) for r in rows]
 
 
-def get_collection(conn: sqlite3.Connection, name: str) -> dict | None:
+def get_collection(conn: db_lib.Connection, name: str) -> dict | None:
     ensure_tables(conn)
     rows = _dicts(conn, "SELECT * FROM curated_collections WHERE name = ?", (name,))
     return _decode(rows[0]) if rows else None
 
 
-def create_collection(conn: sqlite3.Connection, patch: dict) -> dict:
+def create_collection(conn: db_lib.Connection, patch: dict) -> dict:
     """`name` is the immutable join key; `product_class` is what actually gets researched.
 
     They default to each other so the common case is one field: typing "Loaf pans" gives the
@@ -291,7 +291,7 @@ def _clean_search_terms(value) -> list:
     return out
 
 
-def update_collection(conn: sqlite3.Connection, name: str, patch: dict) -> dict | None:
+def update_collection(conn: db_lib.Connection, name: str, patch: dict) -> dict | None:
     ensure_tables(conn)
     if not get_collection(conn, name):
         return None
@@ -328,7 +328,7 @@ def update_collection(conn: sqlite3.Connection, name: str, patch: dict) -> dict 
     return get_collection(conn, name)
 
 
-def delete_collection(conn: sqlite3.Connection, name: str) -> bool:
+def delete_collection(conn: db_lib.Connection, name: str) -> bool:
     """Removes the collection and its picks. Catalog products created by a run are NOT
     deleted — they are their own records by then, referenced elsewhere, and a selection run
     is not their owner."""
@@ -339,7 +339,7 @@ def delete_collection(conn: sqlite3.Connection, name: str) -> bool:
     return cur.rowcount > 0
 
 
-def set_run_result(conn: sqlite3.Connection, name: str, *, record: dict | None,
+def set_run_result(conn: db_lib.Connection, name: str, *, record: dict | None,
                    report: dict | None, brief_text: str, job_id: int | None,
                    pick_count: int) -> None:
     """Store what a completed run produced. A re-run RESETS approval — new evidence must not
@@ -355,7 +355,7 @@ def set_run_result(conn: sqlite3.Connection, name: str, *, record: dict | None,
     conn.commit()
 
 
-def set_run_error(conn: sqlite3.Connection, name: str, message: str,
+def set_run_error(conn: db_lib.Connection, name: str, message: str,
                   job_id: int | None = None) -> None:
     """A failed run leaves a RECORD, not a shrug. The previous result stays put: a failure
     says nothing about the picks that were already verified."""
@@ -366,7 +366,7 @@ def set_run_error(conn: sqlite3.Connection, name: str, message: str,
     conn.commit()
 
 
-def approve(conn: sqlite3.Connection, name: str, who: str) -> dict | None:
+def approve(conn: db_lib.Connection, name: str, who: str) -> dict | None:
     """Staff sign-off on the brief. The gate between an automated ranking and anything that
     earns affiliate revenue off it."""
     ensure_tables(conn)
@@ -382,7 +382,7 @@ def approve(conn: sqlite3.Connection, name: str, who: str) -> dict | None:
 #  Picks
 # --------------------------------------------------------------------------- #
 
-def replace_picks(conn: sqlite3.Connection, name: str, picks: list) -> int:
+def replace_picks(conn: db_lib.Connection, name: str, picks: list) -> int:
     """Store a run's placements. Delete-and-replace: a run re-ranks the whole class, so the
     previous placements are superseded rather than merged.
 
@@ -488,7 +488,7 @@ def _num(v):
         return None
 
 
-def list_picks(conn: sqlite3.Connection, name: str) -> list:
+def list_picks(conn: db_lib.Connection, name: str) -> list:
     """Every placement, overall first then categories — publication order."""
     ensure_tables(conn)
     rows = _dicts(conn,
@@ -508,7 +508,7 @@ def list_picks(conn: sqlite3.Connection, name: str) -> list:
     return rows
 
 
-def set_pick_excluded(conn: sqlite3.Connection, name: str, slot: str,
+def set_pick_excluded(conn: db_lib.Connection, name: str, slot: str,
                       excluded: bool) -> bool:
     """Curator rejection of ONE pick — a persistent per-product ban, not a row
     delete. The row stays flagged (its research/reasoning kept for the record);
@@ -524,7 +524,7 @@ def set_pick_excluded(conn: sqlite3.Connection, name: str, slot: str,
     return cur.rowcount > 0
 
 
-def set_pick_warning_ack(conn: sqlite3.Connection, name: str, slot: str,
+def set_pick_warning_ack(conn: db_lib.Connection, name: str, slot: str,
                          ack: bool) -> bool:
     """Curator acknowledged ONE pick's identity_warning as reviewed-and-fine.
     The warning text stays on the row (audit trail); the UI drops the alarm
@@ -538,7 +538,7 @@ def set_pick_warning_ack(conn: sqlite3.Connection, name: str, slot: str,
     return cur.rowcount > 0
 
 
-def apply_pick_asin(conn: sqlite3.Connection, name: str, slot: str, r: dict) -> bool:
+def apply_pick_asin(conn: db_lib.Connection, name: str, slot: str, r: dict) -> bool:
     """Write a curator ASIN override + its fresh enrichment onto ONE pick (the
     Cheese Knife loaf-pan case, 2026-09-05: corpus token-match filled a wrong
     ASIN and the only remedy was a paid re-run). `r` is the row dict enrich_one
@@ -564,7 +564,7 @@ def apply_pick_asin(conn: sqlite3.Connection, name: str, slot: str, r: dict) -> 
     return cur.rowcount > 0
 
 
-def set_pick_product(conn: sqlite3.Connection, name: str, slot: str, product_id: str,
+def set_pick_product(conn: db_lib.Connection, name: str, slot: str, product_id: str,
                      action: str = "") -> None:
     """Link a placement to the catalog row it materialized."""
     ensure_tables(conn)

@@ -28,7 +28,7 @@ import hmac
 import json
 import re
 import secrets
-import sqlite3
+from input.pipeline import db as db_lib
 import time
 from datetime import datetime, timezone
 from urllib.parse import quote, urlparse
@@ -43,7 +43,7 @@ _DEFAULT_SCANNERS = [
 _DEDUPE_SECONDS = 30
 
 
-def ensure_tables(conn: sqlite3.Connection) -> None:
+def ensure_tables(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS affiliate_clicks (
             click_id      TEXT PRIMARY KEY,
@@ -92,7 +92,7 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
         old = conn.execute("SELECT COUNT(*) FROM affiliate_conversions").fetchone()
         if old and old[0] == 0:
             conn.execute("DROP TABLE affiliate_conversions")
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         pass
     conn.execute("""
         CREATE TABLE IF NOT EXISTS affiliate_conversion_events (
@@ -135,7 +135,7 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def _secret(conn: sqlite3.Connection) -> bytes:
+def _secret(conn: db_lib.Connection) -> bytes:
     """Server-side HMAC secret, generated once and stored in system_config."""
     from input.pipeline.system_config import get_setting, set_setting
     s = get_setting(_SECRET_KEY, "")
@@ -154,7 +154,7 @@ def new_click_id() -> str:
     return f"{int(time.time() * 1000):x}{secrets.token_hex(6)}"
 
 
-def mint(conn: sqlite3.Connection, dest: str, *, surface: str = "",
+def mint(conn: db_lib.Connection, dest: str, *, surface: str = "",
          product_id: str = "", collection: str = "", slot: str = "") -> str:
     """The href a render surface embeds. Writes NOTHING — the row appears
     only if the link is followed."""
@@ -167,7 +167,7 @@ def mint(conn: sqlite3.Connection, dest: str, *, surface: str = "",
     return f"/go/{cid}?" + "&".join(q)
 
 
-def _scanners(conn: sqlite3.Connection) -> list:
+def _scanners(conn: db_lib.Connection) -> list:
     from input.pipeline.system_config import get_setting
     try:
         v = get_setting(_SCANNER_KEY, None)
@@ -178,7 +178,7 @@ def _scanners(conn: sqlite3.Connection) -> list:
     return _DEFAULT_SCANNERS
 
 
-def record_click(conn: sqlite3.Connection, click_id: str, params: dict, *,
+def record_click(conn: db_lib.Connection, click_id: str, params: dict, *,
                  method: str = "GET", headers: dict | None = None,
                  client_ip: str = "", session_id: str = "") -> str | None:
     """Verify, classify, record, and return the URL to redirect to —
@@ -259,7 +259,7 @@ def record_click(conn: sqlite3.Connection, click_id: str, params: dict, *,
     return final or dest
 
 
-def log_impressions(conn: sqlite3.Connection, *, surface: str, page_url: str,
+def log_impressions(conn: db_lib.Connection, *, surface: str, page_url: str,
                     session_id: str, items: list) -> int:
     """Batch-insert what a block render actually showed. Capped defensively."""
     ensure_tables(conn)

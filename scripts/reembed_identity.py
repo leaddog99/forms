@@ -37,7 +37,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 import sys
 import time
 from collections import Counter
@@ -76,7 +76,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def ensure_provenance_columns(conn: sqlite3.Connection, table: str) -> None:
+def ensure_provenance_columns(conn: db_lib.Connection, table: str) -> None:
     """Add embedding provenance columns if absent. Additive only — never
     touches existing data, and safe against the generated columns on the
     recipe tables."""
@@ -88,7 +88,7 @@ def ensure_provenance_columns(conn: sqlite3.Connection, table: str) -> None:
     conn.commit()
 
 
-def _process_recipe_table(conn: sqlite3.Connection, table: str, *,
+def _process_recipe_table(conn: db_lib.Connection, table: str, *,
                           dry_run: bool, limit: int, force: bool,
                           verbose: bool) -> Counter:
     is_master = (table == "master_recipes")
@@ -190,7 +190,7 @@ def _process_recipe_table(conn: sqlite3.Connection, table: str, *,
     return counts
 
 
-def _process_products(conn: sqlite3.Connection, *, dry_run: bool,
+def _process_products(conn: db_lib.Connection, *, dry_run: bool,
                       limit: int, force: bool) -> Counter:
     from intake.products.catalog_store import compose_product_text
     counts: Counter = Counter()

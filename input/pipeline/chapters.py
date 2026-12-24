@@ -25,7 +25,6 @@ query the DB and do polyfit on a few hundred points.
 from __future__ import annotations
 
 import json
-import sqlite3
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -45,7 +44,7 @@ EXC_BASE = 75.0
 EXC_SIGMA_MULT = 10.0
 
 
-def ensure_chapters_table(conn: sqlite3.Connection) -> None:
+def ensure_chapters_table(conn: db_lib.Connection) -> None:
     """Create the chapters table if absent. Idempotent. One row per
     chapter; we don't pre-seed — rows get inserted lazily by
     compute_and_store_chapter_fit when first computed.
@@ -108,7 +107,7 @@ def ensure_chapters_table(conn: sqlite3.Connection) -> None:
 
 
 def replace_data_points_for_dish(
-    conn: sqlite3.Connection,
+    conn: db_lib.Connection,
     dish_name: str,
     points: list[tuple[str, float | None, float | None]],
     model_version: Optional[int] = None,
@@ -163,7 +162,7 @@ def _cohort_status_for_reason(reason: str) -> str:
     return "rejected"
 
 
-def _score_dish_points(conn: sqlite3.Connection, dish_name: str,
+def _score_dish_points(conn: db_lib.Connection, dish_name: str,
                        chapter: Optional[str] = None, adjustments: Optional[dict] = None) -> int:
     """Fill ou / power / ou_percentile / power_percentile / rank_score on one
     dish's dish_run_data_points with the page score (chapters.score_pages): the
@@ -199,7 +198,7 @@ def _score_dish_points(conn: sqlite3.Connection, dish_name: str,
 
 
 def score_data_points_for_dish(
-    conn: sqlite3.Connection,
+    conn: db_lib.Connection,
     dish_name: str,
     selected_urls: "list[str] | tuple[str, ...]" = (),
     reject_reasons: "dict[str, str] | None" = None,
@@ -245,7 +244,7 @@ def score_data_points_for_dish(
     return n
 
 
-def backfill_data_points_from_corpus(conn: sqlite3.Connection) -> dict:
+def backfill_data_points_from_corpus(conn: db_lib.Connection) -> dict:
     """One-shot seed of dish_run_data_points from the data we ALREADY
     have: master_recipes (saved winners) + dish_rejects (URLs that
     made it past Moz but failed extract / save / save-gate). The
@@ -403,7 +402,7 @@ def _fit_da_pa(da_arr: np.ndarray, pa_arr: np.ndarray) -> dict:
 
 
 def compute_chapter_top_recipes(
-    conn: sqlite3.Connection, chapter: str, limit: int = 10,
+    conn: db_lib.Connection, chapter: str, limit: int = 10,
 ) -> list[dict]:
     """The chapter's `limit` top master_recipes across all its dishes
     (joined via _master.dish → dishes.chapter), ranked by the OU/power
@@ -466,7 +465,7 @@ def compute_chapter_top_recipes(
     return rank_by_page_score(cand, chapter, conn, da_eff_key="da_eff")[:limit]
 
 
-def get_chapter_top_recipes(conn: sqlite3.Connection, name: str) -> list[dict]:
+def get_chapter_top_recipes(conn: db_lib.Connection, name: str) -> list[dict]:
     """Parsed top-recipes snapshot stored on the chapter row (or [])."""
     row = conn.execute(
         "SELECT top_recipes FROM chapters WHERE name = ?", (name,),
@@ -479,7 +478,7 @@ def get_chapter_top_recipes(conn: sqlite3.Connection, name: str) -> list[dict]:
         return []
 
 
-def compute_and_store_chapter_fit(conn: sqlite3.Connection, chapter: str) -> dict:
+def compute_and_store_chapter_fit(conn: db_lib.Connection, chapter: str) -> dict:
     """Pull every saved master_recipe in `chapter`, fit the chapter-wide
     OU regression, store on the chapters row. Returns the fit dict (used
     field tells caller whether the fit succeeded).
@@ -569,7 +568,7 @@ def _cut_points(values: list[float]) -> list[float]:
     return [round(float(x), 3) for x in np.percentile(arr, range(1, 100))]
 
 
-def recompute_chapter_score_cuts(conn: sqlite3.Connection) -> dict:
+def recompute_chapter_score_cuts(conn: db_lib.Connection) -> dict:
     """Rebuild every chapter's OU and power cut points (chapters.score_cuts).
     Each row also carries the whole book's, for a page with no chapter."""
     from input.pipeline.system_config import get_setting
@@ -632,7 +631,7 @@ def _pct_from_cuts(cuts: list[float], x: float) -> float:
     return i + (x - lo) / (hi - lo) if hi > lo else float(i + 1)
 
 
-def load_score_cuts(conn: sqlite3.Connection, chapter: Optional[str]) -> Optional[dict]:
+def load_score_cuts(conn: db_lib.Connection, chapter: Optional[str]) -> Optional[dict]:
     """The cut points a page in `chapter` is scored against: the chapter's own,
     or the whole book's for a thin, unknown or missing chapter. None until the
     first chapter rollup has run."""
@@ -665,7 +664,7 @@ def _final(ou_s: float, pw_s: float) -> float:
     return (1 - w) * ou_s + w * pw_s
 
 
-def score_pages(conn: sqlite3.Connection, rows: list[dict], chapter: Optional[str], *,
+def score_pages(conn: db_lib.Connection, rows: list[dict], chapter: Optional[str], *,
                 da_key: str = "da", pa_key: str = "pa",
                 da_eff_key: Optional[str] = None) -> Optional[dict]:
     """Stamp each row with `book_ou`, `power`, `ou_score`, `power_score` and
@@ -697,7 +696,7 @@ def score_pages(conn: sqlite3.Connection, rows: list[dict], chapter: Optional[st
     return ref
 
 
-def page_score(conn: sqlite3.Connection, ou: Optional[float], da: Optional[float],
+def page_score(conn: db_lib.Connection, ou: Optional[float], da: Optional[float],
                pa: Optional[float], chapter: Optional[str]) -> dict:
     """One page's three 0-100 scores from its stored OU (paywall-adjusted where
     measured), DA and PA, read off its chapter's cut points. {} when a figure
@@ -721,7 +720,7 @@ def page_score(conn: sqlite3.Connection, ou: Optional[float], da: Optional[float
     }
 
 
-def restamp_book_scores(conn: sqlite3.Connection, *, tolerance: float = 0.5) -> dict:
+def restamp_book_scores(conn: db_lib.Connection, *, tolerance: float = 0.5) -> dict:
     """Re-read every stored page score off the current cut points, so every
     display shows one set of numbers (curator 2026-12-24): each dish's stored
     cohort (dish_run_data_points), each chapter's top-10 snapshot, the book's
@@ -780,7 +779,7 @@ def restamp_book_scores(conn: sqlite3.Connection, *, tolerance: float = 0.5) -> 
     return out
 
 
-def get_chapter_fit(conn: sqlite3.Connection, chapter: str) -> Optional[dict]:
+def get_chapter_fit(conn: db_lib.Connection, chapter: str) -> Optional[dict]:
     """Return the stored fit dict for a chapter (or None if no row yet).
     Caller checks `fit['used']` before using; below_min_n fits won't
     grade anything."""
@@ -796,7 +795,7 @@ def get_chapter_fit(conn: sqlite3.Connection, chapter: str) -> Optional[dict]:
 
 
 def list_chapters_with_status(
-    conn: sqlite3.Connection,
+    conn: db_lib.Connection,
     canonical_names: list[str],
 ) -> list[dict]:
     """For the chapters admin page sidebar. Returns one entry per
@@ -876,7 +875,7 @@ def list_chapters_with_status(
     return out
 
 
-def get_chapter_detail(conn: sqlite3.Connection, name: str) -> Optional[dict]:
+def get_chapter_detail(conn: db_lib.Connection, name: str) -> Optional[dict]:
     """Full detail blob for one chapter, used by the detail panel."""
     fit_row = conn.execute(
         "SELECT name, last_ou_fit, fit_recipe_count, fit_updated_at, notes "
@@ -918,7 +917,7 @@ def get_chapter_detail(conn: sqlite3.Connection, name: str) -> Optional[dict]:
 
 
 def update_chapter_notes(
-    conn: sqlite3.Connection, name: str, notes: Optional[str],
+    conn: db_lib.Connection, name: str, notes: Optional[str],
 ) -> None:
     """Set or clear the curator's notes on a chapter row. Creates the
     row with a no-fit stub if it doesn't exist (so notes survive even
@@ -932,7 +931,7 @@ def update_chapter_notes(
     conn.commit()
 
 
-def chapter_exists(conn: sqlite3.Connection, name: str) -> bool:
+def chapter_exists(conn: db_lib.Connection, name: str) -> bool:
     """True if a row for this chapter exists in the chapters table (the
     source of truth for which chapters exist)."""
     return bool(conn.execute(
@@ -941,7 +940,7 @@ def chapter_exists(conn: sqlite3.Connection, name: str) -> bool:
 
 
 def create_chapter(
-    conn: sqlite3.Connection, name: str, notes: Optional[str] = None,
+    conn: db_lib.Connection, name: str, notes: Optional[str] = None,
 ) -> None:
     """Insert a new curator-created chapter row. Raises ValueError on a
     blank name or a duplicate. A fresh chapter starts unfit (no recipes
@@ -960,7 +959,7 @@ def create_chapter(
     conn.commit()
 
 
-def delete_chapter(conn: sqlite3.Connection, name: str) -> None:
+def delete_chapter(conn: db_lib.Connection, name: str) -> None:
     """Delete a curator-created chapter row. GUARD: refuse if any dish still
     points to it — that would orphan those dishes and their recipes. The caller
     separately blocks built-in taxonomy chapters (a code-constant chapter would
@@ -981,7 +980,7 @@ def delete_chapter(conn: sqlite3.Connection, name: str) -> None:
     conn.commit()
 
 
-def backfill_all_chapters(conn: sqlite3.Connection, chapter_names: list[str]) -> dict:
+def backfill_all_chapters(conn: db_lib.Connection, chapter_names: list[str]) -> dict:
     """One-pass recompute of every chapter's fit. Returns a summary
     dict {chapter: {n, used, reason?}} — caller can log it or stash on
     the per-job result blob.

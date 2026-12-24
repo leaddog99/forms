@@ -25,14 +25,13 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from input.pipeline import db as db_lib
 
 
-def _enable_vec_best_effort(conn: sqlite3.Connection) -> None:
+def _enable_vec_best_effort(conn: db_lib.Connection) -> None:
     """Load sqlite-vec on `conn` so the vec-cleanup AFTER DELETE triggers
     can run. Lazy import keeps dishes.py importable without the extension
     (tests, tooling); swallow failures — if vec is truly absent there's
@@ -44,7 +43,7 @@ def _enable_vec_best_effort(conn: sqlite3.Connection) -> None:
         print(f"[VEC] enable_vec (dishes delete) skipped: {e}")
 
 
-def ensure_dishes_table(conn: sqlite3.Connection) -> None:
+def ensure_dishes_table(conn: db_lib.Connection) -> None:
     """Create the dishes table and its indexes if absent. Idempotent —
     safe to call on every startup. Also runs lightweight ALTER TABLE
     migrations for columns added after the initial schema."""
@@ -263,7 +262,7 @@ def ensure_dishes_table(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def ensure_dish_rejects_table(conn: sqlite3.Connection) -> None:
+def ensure_dish_rejects_table(conn: db_lib.Connection) -> None:
     """Create the dish_rejects table if absent. One row per URL that
     made it past the batch's front-end (filter_disallowed +
     is_recipe + Moz scoring) but then failed extract / save / thin-
@@ -333,7 +332,7 @@ def ensure_dish_rejects_table(conn: sqlite3.Connection) -> None:
 # --------------------------------------------------------------------------- #
 # Editor's Choice — curator pins (junction-style membership)
 # --------------------------------------------------------------------------- #
-def ensure_editors_choice_table(conn: sqlite3.Connection) -> None:
+def ensure_editors_choice_table(conn: db_lib.Connection) -> None:
     """Curator pins: a (dish, url) membership an admin adds by hand. Each refresh
     INCLUDES these URLs in the dish's candidate pool, so they're scored into the
     ledger like any SerpAPI result and surface in the top-N IF they rank. This is
@@ -369,7 +368,7 @@ def _ec_row(row) -> Optional[dict]:
     return dict(zip(_EC_COLS, row)) if row else None
 
 
-def add_editors_choice(conn: sqlite3.Connection, dish_name: str, url: str,
+def add_editors_choice(conn: db_lib.Connection, dish_name: str, url: str,
                        note: Optional[str] = None) -> dict:
     """Pin a URL to a dish. Idempotent on (dish, normalized url)."""
     from input.pipeline.url_utils import normalize_url
@@ -389,20 +388,20 @@ def add_editors_choice(conn: sqlite3.Connection, dish_name: str, url: str,
     return get_editors_choice(conn, dish_name, norm)
 
 
-def get_editors_choice(conn: sqlite3.Connection, dish_name: str,
+def get_editors_choice(conn: db_lib.Connection, dish_name: str,
                        url_normalized: str) -> Optional[dict]:
     return _ec_row(conn.execute(
         _EC_SELECT + " WHERE dish_name = ? AND url_normalized = ?",
         (dish_name, url_normalized)).fetchone())
 
 
-def list_editors_choice(conn: sqlite3.Connection, dish_name: str) -> list[dict]:
+def list_editors_choice(conn: db_lib.Connection, dish_name: str) -> list[dict]:
     """All pins for a dish, newest first."""
     return [_ec_row(r) for r in conn.execute(
         _EC_SELECT + " WHERE dish_name = ? ORDER BY added_at DESC", (dish_name,))]
 
 
-def remove_editors_choice(conn: sqlite3.Connection, dish_name: str,
+def remove_editors_choice(conn: db_lib.Connection, dish_name: str,
                           url_normalized: str) -> int:
     """Unpin. Returns rows deleted (0 or 1)."""
     n = conn.execute(
@@ -412,14 +411,14 @@ def remove_editors_choice(conn: sqlite3.Connection, dish_name: str,
     return n
 
 
-def editors_choice_urls(conn: sqlite3.Connection, dish_name: str) -> list[str]:
+def editors_choice_urls(conn: db_lib.Connection, dish_name: str) -> list[str]:
     """The pinned URLs (original form) for a dish — added to the batch candidate
     pool on refresh so they're scored alongside the SerpAPI results."""
     return [r[0] for r in conn.execute(
         "SELECT url FROM dish_editors_choice WHERE dish_name = ?", (dish_name,))]
 
 
-def replace_rejects_for_dish(conn: sqlite3.Connection, dish_name: str,
+def replace_rejects_for_dish(conn: db_lib.Connection, dish_name: str,
                               rejects: list[dict],
                               run_started_at: Optional[str] = None) -> int:
     """Merge the new run's rejects into dish_rejects, preserving user
@@ -503,7 +502,7 @@ def replace_rejects_for_dish(conn: sqlite3.Connection, dish_name: str,
     return count
 
 
-def update_reject_status(conn: sqlite3.Connection, reject_id: int,
+def update_reject_status(conn: db_lib.Connection, reject_id: int,
                          status: str, notes: Optional[str] = None) -> Optional[dict]:
     """Update a single reject's user-status + notes. Returns the
     updated row dict, or None if reject_id doesn't exist. Raises
@@ -536,7 +535,7 @@ def update_reject_status(conn: sqlite3.Connection, reject_id: int,
     }
 
 
-def list_rejects_for_dish(conn: sqlite3.Connection, dish_name: str) -> list[dict]:
+def list_rejects_for_dish(conn: db_lib.Connection, dish_name: str) -> list[dict]:
     """Return all rejects for a dish, ordered status-then-OU:
     'new' rows first (actionable), then marked rows (recovered /
     skipped / unreachable) so user-decided items don't crowd the
@@ -946,7 +945,7 @@ _SELECT_ALL_COLS = (
 )
 
 
-def recompute_competitiveness(conn: sqlite3.Connection) -> dict:
+def recompute_competitiveness(conn: db_lib.Connection) -> dict:
     """Nightly chapter rollup: for every chapter, rank its dishes by field clout
     (avg DA+PA of their kind=top winners) and store each dish's in-chapter
     percentile (0-100) on dishes.competitiveness_pct. high = a popular/contested
@@ -1028,7 +1027,7 @@ def recompute_competitiveness(conn: sqlite3.Connection) -> dict:
     return {"chapters": chapters_done, "dishes_updated": dishes_updated, "dishes_cleared": len(stale)}
 
 
-def list_dishes(conn: sqlite3.Connection) -> list[dict]:
+def list_dishes(conn: db_lib.Connection) -> list[dict]:
     """Return all dishes, newest first by created_at."""
     rows = conn.execute(
         f"SELECT {_SELECT_ALL_COLS} FROM dishes ORDER BY created_at DESC"
@@ -1064,7 +1063,7 @@ def _best_images_sql(one_dish: bool):
         """)
 
 
-def representative_images(conn: sqlite3.Connection) -> dict:
+def representative_images(conn: db_lib.Connection) -> dict:
     """{dish_name: image_url} — each dish's card image DERIVED from its recipes (the
     recipe table), not a stored column. For each dish, picks the best-RANKED master
     recipe (`_master.rank`) that actually HAS an image, preferring the cooped og-thumb
@@ -1090,7 +1089,7 @@ def representative_images(conn: sqlite3.Connection) -> dict:
         return {}
 
 
-def refresh_preview_images(conn: sqlite3.Connection, only_dish: str | None = None,
+def refresh_preview_images(conn: db_lib.Connection, only_dish: str | None = None,
                            log=print) -> int:
     """MATERIALIZE the derived card thumbnail into dishes.preview_image.
 
@@ -1130,7 +1129,7 @@ def refresh_preview_images(conn: sqlite3.Connection, only_dish: str | None = Non
     return changed
 
 
-def get_dish(conn: sqlite3.Connection, name: str) -> Optional[dict]:
+def get_dish(conn: db_lib.Connection, name: str) -> Optional[dict]:
     """Look up by name (case-insensitive — table uses COLLATE NOCASE)."""
     row = conn.execute(
         f"SELECT {_SELECT_ALL_COLS} FROM dishes WHERE name = ?",
@@ -1222,7 +1221,7 @@ def validate_create_payload(payload: dict) -> tuple[str, list[str], int, int, Op
     return name, queries, top_n_serpapi, top_n_final, ttl, notes, description
 
 
-def create_dish(conn: sqlite3.Connection, *,
+def create_dish(conn: db_lib.Connection, *,
                 name: str,
                 queries: list[str],
                 top_n_serpapi: int = 25,
@@ -1230,7 +1229,7 @@ def create_dish(conn: sqlite3.Connection, *,
                 refresh_ttl_days: Optional[int] = -1,
                 notes: Optional[str] = None,
                 description: Optional[str] = None) -> dict:
-    """Insert a new dish. Raises sqlite3.IntegrityError on name
+    """Insert a new dish. Raises db_lib.IntegrityError on name
     collision (caller maps to 409). Returns the created dict.
 
     `queries` accepts either shape — the validator hands us canonical rows,
@@ -1262,7 +1261,7 @@ def create_dish(conn: sqlite3.Connection, *,
     return created
 
 
-def _refresh_dish_embedding(conn: sqlite3.Connection, dish_row: Optional[dict]) -> None:
+def _refresh_dish_embedding(conn: db_lib.Connection, dish_row: Optional[dict]) -> None:
     """Bring the dish's vector back in step with the row that was just written.
 
     This lives HERE, at the write, and not in the HTTP endpoints where it used
@@ -1326,7 +1325,7 @@ def _source_langs() -> set:
 _SOURCE_LANGS = _source_langs()
 
 
-def update_dish(conn: sqlite3.Connection, name: str, patch: dict) -> Optional[dict]:
+def update_dish(conn: db_lib.Connection, name: str, patch: dict) -> Optional[dict]:
     """Apply a partial update to a dish row. Returns the updated dict, or
     None if the row doesn't exist. Raises ValueError on field-validation
     failures."""
@@ -1581,7 +1580,7 @@ def update_dish(conn: sqlite3.Connection, name: str, patch: dict) -> Optional[di
     return updated
 
 
-def delete_dish(conn: sqlite3.Connection, name: str) -> bool:
+def delete_dish(conn: db_lib.Connection, name: str) -> bool:
     """Delete a dish row + its dish_rejects rows. Returns True if the
     dish row was removed.
 
@@ -1658,7 +1657,7 @@ def next_run_at(refresh_ttl_days: Optional[int],
     return (last + timedelta(days=refresh_ttl_days)).isoformat()
 
 
-def find_due_dishes(conn: sqlite3.Connection) -> list[dict]:
+def find_due_dishes(conn: db_lib.Connection) -> list[dict]:
     """Return all dishes whose auto-refresh is due. Used by the cron-fired
     refresh_due_dishes.py agent. Filters out refresh_ttl_days IS NULL
     (manual-only) at the SQL layer; final due check is in Python."""
@@ -1675,7 +1674,7 @@ def find_due_dishes(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def retire_master_membership(conn: sqlite3.Connection, *, marker: str, value: str,
+def retire_master_membership(conn: db_lib.Connection, *, marker: str, value: str,
                              other_marker: str, remove_fields: list,
                              also_match: tuple = None,
                              url_normalized: str = None) -> tuple:
@@ -1750,7 +1749,7 @@ def retire_master_membership(conn: sqlite3.Connection, *, marker: str, value: st
     return cleared, deleted
 
 
-def delete_master_rows_for_dish(conn: sqlite3.Connection, dish_name: str,
+def delete_master_rows_for_dish(conn: db_lib.Connection, dish_name: str,
                                 kind: str = "top") -> int:
     """Retire a dish's master rows (clear the dish block; drop the row only if no
     domain block remains). Spares editors_choice/legacy via the kind filter. Thin
@@ -1761,7 +1760,7 @@ def delete_master_rows_for_dish(conn: sqlite3.Connection, dish_name: str,
     return deleted
 
 
-def orphan_master_rows_for_dish(conn: sqlite3.Connection, dish_name: str,
+def orphan_master_rows_for_dish(conn: db_lib.Connection, dish_name: str,
                                 kind: str = "top",
                                 url_normalized: Optional[str] = None) -> tuple:
     """Release a deleted dish's master rows instead of deleting them
@@ -1837,7 +1836,7 @@ def orphan_master_rows_for_dish(conn: sqlite3.Connection, dish_name: str,
     return kept, orphaned
 
 
-def record_run_result(conn: sqlite3.Connection, name: str, *,
+def record_run_result(conn: db_lib.Connection, name: str, *,
                       status: str, count: Optional[int] = None,
                       log_filename: Optional[str] = None,
                       ou_fit: Optional[dict] = None,

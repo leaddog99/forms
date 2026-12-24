@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from urllib.parse import urlparse, urlunparse, parse_qsl, urlencode, unquote
 
 # Host -> display name. Reuses the map the product extractor already maintains rather than
@@ -204,7 +204,7 @@ def amazon_affiliate_url(url: str, *, subtag: str = "", tag: str = "") -> str:
 
 
 def affiliate_url(url: str, *, subtag: str = "", click_id: str = "",
-                  conn: sqlite3.Connection | None = None) -> str:
+                  conn: db_lib.Connection | None = None) -> str:
     """Affiliate link for ANY retailer, from the `affiliate_programs` table.
 
     Was hard-wired to Amazon, which meant 60% of the offers we hold earned nothing (35 of
@@ -250,7 +250,7 @@ def retailer_name(url: str) -> str:
     return host
 
 
-def offers_from_reviews(conn: sqlite3.Connection, *, asins: set | None = None,
+def offers_from_reviews(conn: db_lib.Connection, *, asins: set | None = None,
                         name_like: str = "") -> list:
     """Every distinct place to buy this product, gathered from the reviews we hold.
 

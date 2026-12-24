@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 
 MODEL = "claude-sonnet-5"
@@ -50,7 +50,7 @@ TIER_BY_PATTERN = {"direct": 1, "functional": 2, "inferred": 2, "affinity": 3,
                    "identity": 1, "implication": 2, "passthrough": 3}
 
 
-def ensure_junction(conn: sqlite3.Connection) -> None:
+def ensure_junction(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS dish_product_classes (
             dish_name   TEXT NOT NULL,
@@ -86,7 +86,7 @@ def _flatten_instructions(ri) -> list:
     return out
 
 
-def _winner_methods(conn: sqlite3.Connection, dish_name: str,
+def _winner_methods(conn: db_lib.Connection, dish_name: str,
                     k: int = 3, cap: int = 1200) -> list:
     """Method text of the dish's k strongest cohort recipes — the implication
     surface (peel/core/strain/pan) the ingredient-line miner doesn't see."""
@@ -249,7 +249,7 @@ def _prompt(dish: dict, sig: dict, registry: list, recipes: list) -> str:
     return template
 
 
-def _gather_recipes(conn: sqlite3.Connection, dish_name: str,
+def _gather_recipes(conn: db_lib.Connection, dish_name: str,
                     k: int = 15, cap: int = 1600) -> list:
     """The k strongest cohort recipes with ingredients + method + their own
     provenance tags — the call's primary evidence.
@@ -299,7 +299,7 @@ def _parse_reply(raw: str, dish_name: str) -> dict:
     return json.loads(fixed)
 
 
-def propose_for_dish(conn: sqlite3.Connection, dish_name: str) -> dict:
+def propose_for_dish(conn: db_lib.Connection, dish_name: str) -> dict:
     from intake.products import class_registry as cr
     import llm
     ensure_junction(conn)
@@ -448,10 +448,10 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def list_for_dish(conn: sqlite3.Connection, dish_name: str) -> list:
+def list_for_dish(conn: db_lib.Connection, dish_name: str) -> list:
     """Every junction row for the dish, evidence decoded, proposed first."""
     ensure_junction(conn)
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = db_lib.Row
     rows = [dict(r) for r in conn.execute(
         "SELECT * FROM dish_product_classes WHERE dish_name = ? "
         "ORDER BY CASE status WHEN 'proposed' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END, "
@@ -476,7 +476,7 @@ def list_for_dish(conn: sqlite3.Connection, dish_name: str) -> list:
     return rows
 
 
-def set_status(conn: sqlite3.Connection, dish_name: str, class_name: str,
+def set_status(conn: db_lib.Connection, dish_name: str, class_name: str,
                status: str, who: str = "staff") -> bool:
     """The curator's gate on the money join. approved stamps who/when;
     anything else clears the stamp (a revoked approval must not keep
@@ -513,7 +513,7 @@ def set_status(conn: sqlite3.Connection, dish_name: str, class_name: str,
     return cur.rowcount > 0
 
 
-def delete_rejected(conn: sqlite3.Connection, dish_name: str, class_name: str) -> bool:
+def delete_rejected(conn: db_lib.Connection, dish_name: str, class_name: str) -> bool:
     """Hard-delete ONE junction row — REJECTED rows only. A rejection is a
     standing ban (it survives re-proposal), so deleting it means 'forget my
     rejection': the clutter goes, but the next ✨ Propose may seat the class
@@ -528,7 +528,7 @@ def delete_rejected(conn: sqlite3.Connection, dish_name: str, class_name: str) -
     return cur.rowcount > 0
 
 
-def set_tier(conn: sqlite3.Connection, dish_name: str, class_name: str, tier: int) -> bool:
+def set_tier(conn: db_lib.Connection, dish_name: str, class_name: str, tier: int) -> bool:
     if tier not in (1, 2, 3):
         raise ValueError("tier must be 1, 2 or 3")
     ensure_junction(conn)

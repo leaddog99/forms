@@ -38,7 +38,7 @@ module is imported by the buy-link layer, never by curate/pipeline.
 from __future__ import annotations
 
 import os
-import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as db_connect
 import threading
 from datetime import datetime, timezone
@@ -91,11 +91,11 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _dicts(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list:
+def _dicts(conn: db_lib.Connection, sql: str, args: tuple = ()) -> list:
     """Rows as dicts without mutating the caller's connection (the server's `_db()` hands
     out a bare connection with no row_factory, and a store must not change it)."""
     cur = conn.cursor()
-    cur.row_factory = sqlite3.Row
+    cur.row_factory = db_lib.Row
     return [dict(r) for r in cur.execute(sql, args).fetchall()]
 
 
@@ -103,7 +103,7 @@ def _dicts(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list:
 #  Schema
 # --------------------------------------------------------------------------- #
 
-def ensure_tables(conn: sqlite3.Connection) -> None:
+def ensure_tables(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS affiliate_programs (
             name            TEXT PRIMARY KEY,   -- immutable join key: 'walmart'
@@ -204,7 +204,7 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
     _seed_amazon(conn)
 
 
-def _migrate_to_stores(conn: sqlite3.Connection) -> None:
+def _migrate_to_stores(conn: db_lib.Connection) -> None:
     """One-time: flat programs -> stores + connections + re-keyed hosts.
 
     - Every program row gets a STORE row (slug from name, merchant carried).
@@ -221,13 +221,13 @@ def _migrate_to_stores(conn: sqlite3.Connection) -> None:
     try:
         shopify_hosts = {r[0] for r in conn.execute(
             "SELECT host FROM retailer_hosts WHERE is_shopify = 1")}
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         pass
     progs = _dicts(conn, "SELECT * FROM affiliate_programs")
     hosts = []
     try:
         hosts = _dicts(conn, "SELECT * FROM affiliate_program_hosts")
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         pass
     hosts_by_prog: dict = {}
     for h in hosts:
@@ -272,13 +272,13 @@ def _migrate_to_stores(conn: sqlite3.Connection) -> None:
             conn.execute("UPDATE affiliate_programs SET store=? WHERE name=?", (slug, slug))
     try:
         conn.execute("DROP TABLE affiliate_program_hosts")
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         pass
     conn.commit()
     _invalidate()
 
 
-def _seed_amazon(conn: sqlite3.Connection) -> None:
+def _seed_amazon(conn: db_lib.Connection) -> None:
     """Bootstrap the Amazon row from the system record, once.
 
     The Associates ids lived in `system_config` (Affiliate section) because there was no
@@ -335,7 +335,7 @@ def _invalidate() -> None:
         _host_cache = None
 
 
-def _open() -> sqlite3.Connection:
+def _open() -> db_lib.Connection:
     return db_connect(DB_PATH, timeout=10)
 
 
@@ -361,7 +361,7 @@ def _merge_program(p: dict, connections: dict, networks: dict, store: dict) -> d
     return out
 
 
-def _load_cache(conn: sqlite3.Connection | None = None) -> dict:
+def _load_cache(conn: db_lib.Connection | None = None) -> dict:
     """host -> merged program dict (host -> STORE -> best program by status
     ladder then priority, joined with its connection + network metadata).
     A store with no program at all resolves to nothing — clean link.
@@ -409,7 +409,7 @@ def _load_cache(conn: sqlite3.Connection | None = None) -> dict:
     return cache
 
 
-def program_named(name: str, conn: sqlite3.Connection | None = None) -> dict | None:
+def program_named(name: str, conn: db_lib.Connection | None = None) -> dict | None:
     """Look a program up by NAME off the same cache the URL resolver uses.
 
     The cache is keyed by host, so `cache.get('amazon')` silently misses and the caller
@@ -426,7 +426,7 @@ def program_named(name: str, conn: sqlite3.Connection | None = None) -> dict | N
     return None
 
 
-def program_for_url(url: str, conn: sqlite3.Connection | None = None) -> dict | None:
+def program_for_url(url: str, conn: db_lib.Connection | None = None) -> dict | None:
     """The program that pays us for this destination, or None.
 
     Matches on host or any parent domain (`shop.walmart.com` -> `walmart.com`), so a
@@ -531,7 +531,7 @@ def build_link(program: dict, dest: str, *, subtag: str = "", click_id: str = ""
 #  CRUD
 # --------------------------------------------------------------------------- #
 
-def list_programs(conn: sqlite3.Connection) -> list:
+def list_programs(conn: db_lib.Connection) -> list:
     ensure_tables(conn)
     rows = _dicts(conn,
         "SELECT p.*, (SELECT COUNT(*) FROM affiliate_store_hosts h "
@@ -544,7 +544,7 @@ def list_programs(conn: sqlite3.Connection) -> list:
     return rows
 
 
-def get_program(conn: sqlite3.Connection, name: str) -> dict | None:
+def get_program(conn: db_lib.Connection, name: str) -> dict | None:
     ensure_tables(conn)
     rows = _dicts(conn, "SELECT * FROM affiliate_programs WHERE name = ?", (name,))
     if not rows:
@@ -555,7 +555,7 @@ def get_program(conn: sqlite3.Connection, name: str) -> dict | None:
     return p
 
 
-def create_program(conn: sqlite3.Connection, patch: dict) -> dict:
+def create_program(conn: db_lib.Connection, patch: dict) -> dict:
     ensure_tables(conn)
     merchant = (patch.get("merchant") or patch.get("name") or "").strip()
     name = (patch.get("name") or "").strip() or merchant.lower().replace(" ", "-")
@@ -605,7 +605,7 @@ def _validate(patch: dict) -> None:
         raise ValueError(f"link_strategy must be one of {', '.join(STRATEGIES)}")
 
 
-def update_program(conn: sqlite3.Connection, name: str, patch: dict) -> dict | None:
+def update_program(conn: db_lib.Connection, name: str, patch: dict) -> dict | None:
     ensure_tables(conn)
     if not get_program(conn, name):
         return None
@@ -642,7 +642,7 @@ def update_program(conn: sqlite3.Connection, name: str, patch: dict) -> dict | N
     return get_program(conn, name)
 
 
-def delete_program(conn: sqlite3.Connection, name: str) -> bool:
+def delete_program(conn: db_lib.Connection, name: str) -> bool:
     """Deletes the RELATIONSHIP only — the store, its hosts and its click
     history all survive (release, don't destroy)."""
     ensure_tables(conn)
@@ -652,7 +652,7 @@ def delete_program(conn: sqlite3.Connection, name: str) -> bool:
     return cur.rowcount > 0
 
 
-def set_hosts(conn: sqlite3.Connection, name: str, hosts) -> int:
+def set_hosts(conn: db_lib.Connection, name: str, hosts) -> int:
     """Replace the hosts of the STORE behind this program (or store name
     directly). Accepts ['walmart.com'] or [{host, kind}] or a delimited
     string, so the editor and a direct call converge on one shape."""
@@ -689,7 +689,7 @@ def set_hosts(conn: sqlite3.Connection, name: str, hosts) -> int:
 #  Stores / networks / connections CRUD
 # --------------------------------------------------------------------------- #
 
-def list_stores(conn: sqlite3.Connection) -> list:
+def list_stores(conn: db_lib.Connection) -> list:
     """Every store, with hosts and program coverage — a store with no program
     is a PROSPECT by definition."""
     ensure_tables(conn)
@@ -706,7 +706,7 @@ def list_stores(conn: sqlite3.Connection) -> list:
     return rows
 
 
-def create_store(conn: sqlite3.Connection, patch: dict) -> dict:
+def create_store(conn: db_lib.Connection, patch: dict) -> dict:
     ensure_tables(conn)
     merchant = (patch.get("merchant") or patch.get("name") or "").strip()
     name = (patch.get("name") or "").strip() or merchant.lower().replace(" ", "-")
@@ -730,7 +730,7 @@ def create_store(conn: sqlite3.Connection, patch: dict) -> dict:
     return next((s for s in list_stores(conn) if s["name"] == name), None)
 
 
-def update_store(conn: sqlite3.Connection, name: str, patch: dict) -> dict | None:
+def update_store(conn: db_lib.Connection, name: str, patch: dict) -> dict | None:
     ensure_tables(conn)
     if not conn.execute("SELECT 1 FROM affiliate_stores WHERE name=?", (name,)).fetchone():
         return None
@@ -750,7 +750,7 @@ def update_store(conn: sqlite3.Connection, name: str, patch: dict) -> dict | Non
     return next((s for s in list_stores(conn) if s["name"] == name), None)
 
 
-def delete_store(conn: sqlite3.Connection, name: str) -> bool:
+def delete_store(conn: db_lib.Connection, name: str) -> bool:
     """Guarded: a store with programs cannot be deleted (delete the programs
     first — an approval-carrying relationship must never vanish as a cascade)."""
     ensure_tables(conn)
@@ -765,7 +765,7 @@ def delete_store(conn: sqlite3.Connection, name: str) -> bool:
     return cur.rowcount > 0
 
 
-def list_networks(conn: sqlite3.Connection) -> list:
+def list_networks(conn: db_lib.Connection) -> list:
     """Networks with their connections nested — the small fixed roster."""
     ensure_tables(conn)
     nets = _dicts(conn, "SELECT * FROM affiliate_networks ORDER BY name")
@@ -775,7 +775,7 @@ def list_networks(conn: sqlite3.Connection) -> list:
     return nets
 
 
-def upsert_connection(conn: sqlite3.Connection, patch: dict) -> dict:
+def upsert_connection(conn: db_lib.Connection, patch: dict) -> dict:
     ensure_tables(conn)
     name = (patch.get("name") or "").strip()
     network = (patch.get("network") or "").strip()

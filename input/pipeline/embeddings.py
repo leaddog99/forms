@@ -23,7 +23,7 @@ dish once (and re-embed when the query list changes).
 from __future__ import annotations
 
 import hashlib
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -251,7 +251,7 @@ def bytes_to_vec(b: Optional[bytes]) -> Optional[np.ndarray]:
 # === Dish embedding cache ====================================================
 
 
-def ensure_dish_description(conn: sqlite3.Connection, dish_row: dict) -> Optional[str]:
+def ensure_dish_description(conn: db_lib.Connection, dish_row: dict) -> Optional[str]:
     """Make sure the dish has a description + chapter + identity card,
     auto-generating any missing piece via Haiku. Returns the
     description value (or None when name is missing). Mutates
@@ -363,7 +363,7 @@ def ensure_dish_description(conn: sqlite3.Connection, dish_row: dict) -> Optiona
     return signal
 
 
-def ensure_dish_embedding(conn: sqlite3.Connection, dish_row: dict,
+def ensure_dish_embedding(conn: db_lib.Connection, dish_row: dict,
                           *, force: bool = False,
                           auto_describe: bool = True) -> Optional[np.ndarray]:
     """Compute + cache the dish's embedding if missing or stale, return
@@ -435,7 +435,7 @@ def _l2_to_cosine_sim(l2_dist: float) -> float:
     return 1.0 - (l2_dist * l2_dist) / 2.0
 
 
-def find_best_dish_match(conn: sqlite3.Connection, recipe: dict, *,
+def find_best_dish_match(conn: db_lib.Connection, recipe: dict, *,
                          threshold: float = DEFAULT_MATCH_THRESHOLD
                          ) -> Optional[dict]:
     """Embed the recipe, KNN-search dishes via sqlite-vec, return the

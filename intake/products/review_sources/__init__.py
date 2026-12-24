@@ -9,7 +9,7 @@ many source styles, one canonical form ([[feedback_single_path]]).
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 
 from . import atk, bestreviews, seriouseats, wirecutter, williams_sonoma, wsj, base  # noqa: F401
 
@@ -68,7 +68,7 @@ def extract_review(md: str, *, url: str = "", captured_at: str = "") -> dict:
     return ext
 
 
-def ingest_review(conn: sqlite3.Connection, md: str, *, url: str = "",
+def ingest_review(conn: db_lib.Connection, md: str, *, url: str = "",
                   captured_at: str = "") -> dict:
     """Full bookmarklet -> catalog path: decode the page (deterministic-first + LLM fallback),
     create/lookup the review header, SELECT its WS taxonomy from the list (the same matcher the

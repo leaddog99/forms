@@ -30,7 +30,7 @@ After a refresh has gathered the dish's recipes:
 from __future__ import annotations
 
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 from urllib.parse import urlsplit
@@ -100,7 +100,7 @@ def search_evidence(dish_row: dict, *, search=None, log=print) -> list:
     return out
 
 
-def recipes_evidence(conn: sqlite3.Connection, dish_name: str, limit: int = 12) -> list:
+def recipes_evidence(conn: db_lib.Connection, dish_name: str, limit: int = 12) -> list:
     """[{name, cuisine, ingredients, method}] from the recipes filed under the dish."""
     def text(x) -> str:
         if isinstance(x, dict):
@@ -139,7 +139,7 @@ def describe(dish_row: dict, *, recipes: Optional[list] = None, notes: Optional[
 
 # --- the after-refresh check -------------------------------------------------
 
-def ensure_table(conn: sqlite3.Connection) -> None:
+def ensure_table(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS dish_description_suggestions (
             dish_name   TEXT PRIMARY KEY COLLATE NOCASE,
@@ -154,18 +154,18 @@ def ensure_table(conn: sqlite3.Connection) -> None:
         )""")
 
 
-def _stored(conn: sqlite3.Connection, dish_name: str) -> Optional[tuple]:
+def _stored(conn: db_lib.Connection, dish_name: str) -> Optional[tuple]:
     """(basis, suggestion, why, recipes, created_at, status), or None. A missing
     table reads as no row, so a page load never has to create it."""
     try:
         return conn.execute(
             "SELECT basis, suggestion, why, recipes, created_at, status "
             "FROM dish_description_suggestions WHERE dish_name = ?", (dish_name,)).fetchone()
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         return None
 
 
-def get_suggestion(conn: sqlite3.Connection, dish_row: dict) -> Optional[dict]:
+def get_suggestion(conn: db_lib.Connection, dish_row: dict) -> Optional[dict]:
     """The open suggestion for this dish, only while it still refers to the
     description the dish has now."""
     row = _stored(conn, dish_row.get("name") or "")
@@ -175,7 +175,7 @@ def get_suggestion(conn: sqlite3.Connection, dish_row: dict) -> Optional[dict]:
     return {"suggestion": row[1], "why": row[2], "recipes": row[3], "created_at": row[4]}
 
 
-def dismiss(conn: sqlite3.Connection, dish_name: str) -> bool:
+def dismiss(conn: db_lib.Connection, dish_name: str) -> bool:
     """The curator kept their wording. It is not judged again until it changes."""
     ensure_table(conn)
     cur = conn.execute("UPDATE dish_description_suggestions SET status = 'dismissed' "
@@ -184,7 +184,7 @@ def dismiss(conn: sqlite3.Connection, dish_name: str) -> bool:
     return cur.rowcount > 0
 
 
-def check_after_refresh(conn: sqlite3.Connection, dish_name: str, *, create=None,
+def check_after_refresh(conn: db_lib.Connection, dish_name: str, *, create=None,
                         log=print) -> Optional[dict]:
     """Judge the dish's stored description against the recipes it now holds.
     A material disagreement is filed (or refreshed) as an open suggestion; an

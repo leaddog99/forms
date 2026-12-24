@@ -25,7 +25,6 @@ memory/feedback_absent_not_zero).
 from __future__ import annotations
 
 import re
-import sqlite3
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -85,7 +84,7 @@ def channel_url(channel_id: str, handle: str = "", platform: str = "youtube") ->
     return ""
 
 
-def ensure_channels_table(conn: sqlite3.Connection) -> None:
+def ensure_channels_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS channels (
@@ -121,7 +120,7 @@ def ensure_channels_table(conn: sqlite3.Connection) -> None:
 
 # --- live counts ----------------------------------------------------------
 
-def _live_counts(conn: sqlite3.Connection, table: str) -> dict:
+def _live_counts(conn: db_lib.Connection, table: str) -> dict:
     """{channel_id: n} for one recipe table. The generated `source_class`
     column is indexed, so the JSON extract runs over the video rows only."""
     try:
@@ -132,22 +131,22 @@ def _live_counts(conn: sqlite3.Connection, table: str) -> dict:
             f"SELECT {_CAPTURE_CHANNEL_PG}, COUNT(*) FROM {table} "
             f"WHERE source_class = 'video' AND {_CAPTURE_CHANNEL_PG} IS NOT NULL "
             f"GROUP BY 1")))
-    except sqlite3.OperationalError:
+    except db_lib.OperationalError:
         # A database without the source_class column yet (pre-step-1 copy).
         return dict(conn.execute(
             f"SELECT {_CAPTURE_CHANNEL}, COUNT(*) FROM {table} "
             f"WHERE {_CAPTURE_CHANNEL} IS NOT NULL GROUP BY 1"))
 
 
-def _rows(conn: sqlite3.Connection):
+def _rows(conn: db_lib.Connection):
     """A cursor that yields dict-able rows WITHOUT changing the caller's
     connection: the save chokepoint hands us its own connection mid-save."""
     cur = conn.cursor()
-    cur.row_factory = sqlite3.Row
+    cur.row_factory = db_lib.Row
     return cur
 
 
-def list_channels(conn: sqlite3.Connection) -> list[dict]:
+def list_channels(conn: db_lib.Connection) -> list[dict]:
     ensure_channels_table(conn)
     rows = [dict(r) for r in _rows(conn).execute(
         "SELECT * FROM channels ORDER BY display_name COLLATE NOCASE, handle COLLATE NOCASE"
@@ -160,14 +159,14 @@ def list_channels(conn: sqlite3.Connection) -> list[dict]:
     return rows
 
 
-def get_channel(conn: sqlite3.Connection, channel_id: str) -> Optional[dict]:
+def get_channel(conn: db_lib.Connection, channel_id: str) -> Optional[dict]:
     ensure_channels_table(conn)
     row = _rows(conn).execute("SELECT * FROM channels WHERE channel_id = ?",
                               (canon_channel_id(channel_id),)).fetchone()
     return dict(row) if row else None
 
 
-def channel_exists(conn: sqlite3.Connection, channel_id: str) -> bool:
+def channel_exists(conn: db_lib.Connection, channel_id: str) -> bool:
     ensure_channels_table(conn)
     return bool(conn.execute("SELECT 1 FROM channels WHERE channel_id = ?",
                              (canon_channel_id(channel_id),)).fetchone())
@@ -186,7 +185,7 @@ def _clean_fields(fields: dict) -> dict:
     return out
 
 
-def create_channel(conn: sqlite3.Connection, channel_id: str, fields: dict) -> dict:
+def create_channel(conn: db_lib.Connection, channel_id: str, fields: dict) -> dict:
     """A curator-created row. Raises ValueError on a blank, malformed or
     duplicate id. Unknown keys are ignored."""
     cid = canon_channel_id(channel_id)
@@ -213,7 +212,7 @@ def create_channel(conn: sqlite3.Connection, channel_id: str, fields: dict) -> d
     return get_channel(conn, cid)
 
 
-def update_channel(conn: sqlite3.Connection, channel_id: str, fields: dict) -> dict:
+def update_channel(conn: db_lib.Connection, channel_id: str, fields: dict) -> dict:
     """Patch an existing row. Only EDITABLE_FIELDS are written."""
     cid = canon_channel_id(channel_id)
     if not channel_exists(conn, cid):
@@ -228,7 +227,7 @@ def update_channel(conn: sqlite3.Connection, channel_id: str, fields: dict) -> d
     return get_channel(conn, cid)
 
 
-def delete_channel(conn: sqlite3.Connection, channel_id: str) -> bool:
+def delete_channel(conn: db_lib.Connection, channel_id: str) -> bool:
     """Removes the channel's master record only. Its recipes keep their
     capture stamp; the row comes back on the next save from the channel."""
     ensure_channels_table(conn)
@@ -237,7 +236,7 @@ def delete_channel(conn: sqlite3.Connection, channel_id: str) -> bool:
     return bool(cur.rowcount)
 
 
-def touch_channel(conn: sqlite3.Connection, *, channel_id: str, name: str = "",
+def touch_channel(conn: db_lib.Connection, *, channel_id: str, name: str = "",
                   handle: str = "", platform: str = "youtube") -> Optional[dict]:
     """A video recipe from this channel was just saved: make sure the channel
     row exists and refresh what the watch page said about it. Creates the row
@@ -274,7 +273,7 @@ def touch_channel(conn: sqlite3.Connection, *, channel_id: str, name: str = "",
     return get_channel(conn, cid)
 
 
-def recipes_for_channel(conn: sqlite3.Connection, channel_id: str) -> dict:
+def recipes_for_channel(conn: db_lib.Connection, channel_id: str) -> dict:
     """Live lookup of the recipes saved from this channel, master vs user —
     the same shape `domains_lib.recipes_for_domain` returns, so the editor's
     browse pickers are the same component. Stores the two counts back on the
@@ -288,7 +287,7 @@ def recipes_for_channel(conn: sqlite3.Connection, channel_id: str) -> dict:
                 f"FROM {tbl} WHERE {_CAPTURE_CHANNEL} = ?",
                 f"SELECT recipe_id, card #>> '{{name}}', data #>> '{{_source,capture,rung}}' "
                 f"FROM {tbl} WHERE {_CAPTURE_CHANNEL_PG} = %s"), (cid,)).fetchall()
-        except sqlite3.OperationalError:
+        except db_lib.OperationalError:
             continue
         items = [{"recipe_id": r[0], "name": r[1] or "(no title)", "rung": r[2]} for r in rows]
         items.sort(key=lambda x: x["name"].lower())
@@ -306,7 +305,7 @@ def recipes_for_channel(conn: sqlite3.Connection, channel_id: str) -> dict:
     return result
 
 
-def recount_channels(conn: sqlite3.Connection) -> int:
+def recount_channels(conn: db_lib.Connection) -> int:
     """Stamp the stored counts on every row from the recipe tables (the
     backfill's closing step). Returns the number of rows updated."""
     ensure_channels_table(conn)

@@ -21,7 +21,7 @@ domains page's Rescore button (job type domain_scoring).
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 from typing import Optional
 
 from input.pipeline.db import connect as _connect  # WAL busy_timeout — input/pipeline/db.py
@@ -54,7 +54,7 @@ def _adjusted_da(url: str, da, adjustments: dict):
 
 
 def score_members(members: list[dict], *,
-                  conn: Optional[sqlite3.Connection] = None,
+                  conn: Optional[db_lib.Connection] = None,
                   db_path: str = _DEFAULT_DB) -> list[dict]:
     """Stamp each member dict (needs `url`, `da`, `pa`) with `adjusted_da`,
     `ou` (the book's OU), `power`, `ou_pct` / `power_pct` (the OU and power
@@ -91,7 +91,7 @@ def score_members(members: list[dict], *,
     return members
 
 
-def rescore_all_members(conn: sqlite3.Connection) -> dict:
+def rescore_all_members(conn: db_lib.Connection) -> dict:
     """Rescore EVERY publisher member with the current cut points and re-rank
     within each publisher. `selected` is left untouched: within a publisher the
     score rises with PA, so the winner set does not change; the rank_score value
@@ -121,7 +121,6 @@ def rescore_all_members(conn: sqlite3.Connection) -> dict:
         for i, m in enumerate(members, 1):
             updates.append((m.get("adjusted_pa"), m.get("rank_score"), m.get("ou"), i, ct, ck, m["url"]))
 
-    from input.pipeline import db as db_lib
     written = None
     if db_lib.is_pg():
         # One statement, and only the rows whose values moved. The per-row

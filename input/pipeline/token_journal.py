@@ -27,12 +27,12 @@ recipe is saved, so we can log token cost even for extractions the user
 abandons.
 """
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
 
-def ensure_bcc_token_journal_table(conn: sqlite3.Connection) -> None:
+def ensure_bcc_token_journal_table(conn: db_lib.Connection) -> None:
     # Create-if-missing ONLY. Never drop: a type check that dropped this table
     # when its id was not "INTEGER" (a one-off SQLite clean-up) read Postgres's
     # "BIGINT" as wrong and emptied the journal on EVERY write from the 12-05
@@ -59,7 +59,7 @@ def ensure_bcc_token_journal_table(conn: sqlite3.Connection) -> None:
 
 
 def write_usage_entries(
-    conn: sqlite3.Connection,
+    conn: db_lib.Connection,
     *,
     user_id: int,
     recipe_id: Optional[str],

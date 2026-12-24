@@ -29,7 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 
 CATEGORIES = ["produce", "meat & seafood", "dairy & eggs", "bakery", "pantry",
@@ -50,7 +50,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def ensure_tables(conn: sqlite3.Connection) -> None:
+def ensure_tables(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS menus (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,7 +104,7 @@ def ensure_tables(conn: sqlite3.Connection) -> None:
 #  Menus + membership
 # --------------------------------------------------------------------------- #
 
-def list_menus(conn: sqlite3.Connection, user_id: int) -> list:
+def list_menus(conn: db_lib.Connection, user_id: int) -> list:
     ensure_tables(conn)
     rows = conn.execute(
         "SELECT m.id, m.name, m.menu_date, m.serve_at, m.notes, m.updated_at, "
@@ -125,7 +125,7 @@ def _table(recipes_table: str) -> str:
     return recipes_table if recipes_table in ("recipes", "master_recipes") else "recipes"
 
 
-def get_menu(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def get_menu(conn: db_lib.Connection, user_id: int, menu_id: int,
              recipes_table: str = "recipes") -> dict | None:
     ensure_tables(conn)
     row = conn.execute("SELECT id, name, menu_date, serve_at, notes, created_at, "
@@ -140,7 +140,7 @@ def get_menu(conn: sqlite3.Connection, user_id: int, menu_id: int,
     return m
 
 
-def _menu_recipes(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def _menu_recipes(conn: db_lib.Connection, user_id: int, menu_id: int,
                   recipes_table: str = "recipes") -> list:
     """Membership joined to the user's recipe rows for display facts. Reads the
     intrinsic content only — title, image, yield, ingredient count."""
@@ -172,7 +172,7 @@ def _menu_recipes(conn: sqlite3.Connection, user_id: int, menu_id: int,
     return out
 
 
-def create_menu(conn: sqlite3.Connection, user_id: int, patch: dict) -> dict:
+def create_menu(conn: db_lib.Connection, user_id: int, patch: dict) -> dict:
     ensure_tables(conn)
     name = (patch.get("name") or "").strip()
     if not name:
@@ -188,7 +188,7 @@ def create_menu(conn: sqlite3.Connection, user_id: int, patch: dict) -> dict:
     return get_menu(conn, user_id, cur.lastrowid)
 
 
-def update_menu(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def update_menu(conn: db_lib.Connection, user_id: int, menu_id: int,
                 patch: dict) -> dict | None:
     ensure_tables(conn)
     if not get_menu(conn, user_id, menu_id):
@@ -210,7 +210,7 @@ def update_menu(conn: sqlite3.Connection, user_id: int, menu_id: int,
     return get_menu(conn, user_id, menu_id)
 
 
-def delete_menu(conn: sqlite3.Connection, user_id: int, menu_id: int) -> bool:
+def delete_menu(conn: db_lib.Connection, user_id: int, menu_id: int) -> bool:
     ensure_tables(conn)
     cur = conn.execute("DELETE FROM menus WHERE id = ? AND user_id = ?",
                        (menu_id, user_id))
@@ -220,7 +220,7 @@ def delete_menu(conn: sqlite3.Connection, user_id: int, menu_id: int) -> bool:
     return cur.rowcount > 0
 
 
-def add_recipe(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def add_recipe(conn: db_lib.Connection, user_id: int, menu_id: int,
                recipe_id: str, recipes_table: str = "recipes") -> bool:
     ensure_tables(conn)
     if not conn.execute("SELECT 1 FROM menus WHERE id = ? AND user_id = ?",
@@ -239,7 +239,7 @@ def add_recipe(conn: sqlite3.Connection, user_id: int, menu_id: int,
     return True
 
 
-def remove_recipe(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def remove_recipe(conn: db_lib.Connection, user_id: int, menu_id: int,
                   recipe_id: str) -> bool:
     ensure_tables(conn)
     if not conn.execute("SELECT 1 FROM menus WHERE id = ? AND user_id = ?",
@@ -251,7 +251,7 @@ def remove_recipe(conn: sqlite3.Connection, user_id: int, menu_id: int,
     return cur.rowcount > 0
 
 
-def set_multiplier(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def set_multiplier(conn: db_lib.Connection, user_id: int, menu_id: int,
                    recipe_id: str, multiplier: float) -> bool:
     ensure_tables(conn)
     if not conn.execute("SELECT 1 FROM menus WHERE id = ? AND user_id = ?",
@@ -299,7 +299,7 @@ def _parse_prompt(batch: dict) -> str:
         "in order... ]}}\n\n" + "\n".join(listing))
 
 
-def _parse_uncached(conn: sqlite3.Connection, user_id: int, need: dict) -> None:
+def _parse_uncached(conn: db_lib.Connection, user_id: int, need: dict) -> None:
     """One LLM call parses every uncached recipe's lines; results cached per
     recipe keyed by a hash of the lines (stale lines re-parse)."""
     if not need:
@@ -328,7 +328,7 @@ def _parse_uncached(conn: sqlite3.Connection, user_id: int, need: dict) -> None:
     conn.commit()
 
 
-def _parsed_for(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def _parsed_for(conn: db_lib.Connection, user_id: int, menu_id: int,
                 recipes_table: str = "recipes") -> dict:
     """{recipe_id: (multiplier, [parsed items])} for the menu, parsing what the
     cache lacks in one batched call."""
@@ -410,7 +410,7 @@ def _display_weight(g: float) -> str:
     return f"{_nice_qty(g)} g"
 
 
-def build_shopping_list(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def build_shopping_list(conn: db_lib.Connection, user_id: int, menu_id: int,
                         recipes_table: str = "recipes") -> dict:
     """(Re)build the generated rows. Manual rows are never touched; have/checked
     carry over by canonical name."""
@@ -473,7 +473,7 @@ def build_shopping_list(conn: sqlite3.Connection, user_id: int, menu_id: int,
             "recipes_parsed": len(parsed), "items": list_items(conn, menu_id)}
 
 
-def list_items(conn: sqlite3.Connection, menu_id: int) -> list:
+def list_items(conn: db_lib.Connection, menu_id: int) -> list:
     rows = conn.execute(
         "SELECT id, canonical, display, category, have, checked, manual, sources, "
         "position FROM menu_shopping_items WHERE menu_id = ? "
@@ -491,7 +491,7 @@ def list_items(conn: sqlite3.Connection, menu_id: int) -> list:
     return out
 
 
-def add_item(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def add_item(conn: db_lib.Connection, user_id: int, menu_id: int,
              display: str, category: str = "other") -> dict | None:
     ensure_tables(conn)
     if not conn.execute("SELECT 1 FROM menus WHERE id = ? AND user_id = ?",
@@ -510,7 +510,7 @@ def add_item(conn: sqlite3.Connection, user_id: int, menu_id: int,
     return {"added": display}
 
 
-def set_item_state(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def set_item_state(conn: db_lib.Connection, user_id: int, menu_id: int,
                    item_id: int, patch: dict) -> bool:
     ensure_tables(conn)
     if not conn.execute("SELECT 1 FROM menus WHERE id = ? AND user_id = ?",
@@ -530,7 +530,7 @@ def set_item_state(conn: sqlite3.Connection, user_id: int, menu_id: int,
     return cur.rowcount > 0
 
 
-def delete_item(conn: sqlite3.Connection, user_id: int, menu_id: int,
+def delete_item(conn: db_lib.Connection, user_id: int, menu_id: int,
                 item_id: int) -> bool:
     ensure_tables(conn)
     if not conn.execute("SELECT 1 FROM menus WHERE id = ? AND user_id = ?",

@@ -10,7 +10,7 @@ side; `python -m input.pipeline.search_usage [days]` prints it.
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 import sys
 import threading
 import time
@@ -41,7 +41,7 @@ _ensured: set = set()
 _lock = threading.Lock()
 
 
-def ensure_table(conn: sqlite3.Connection, db_path: str = "recipes.db") -> None:
+def ensure_table(conn: db_lib.Connection, db_path: str = "recipes.db") -> None:
     with _lock:
         if db_path in _ensured:
             return

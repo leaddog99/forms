@@ -30,7 +30,6 @@ import contextvars
 import gzip
 import json
 import os
-import sqlite3
 from input.pipeline import db as db_lib
 from input.pipeline.db import connect as db_connect
 from datetime import datetime, timedelta, timezone
@@ -81,7 +80,7 @@ def _ttl_days() -> float:
         return 5.0
 
 
-def _connect() -> sqlite3.Connection:
+def _connect() -> db_lib.Connection:
     conn = db_connect(_DB_PATH, timeout=30)
     if db_lib.is_pg():
         return conn                  # pgmigrate's schema; no file pragmas

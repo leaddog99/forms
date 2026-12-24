@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import math
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 
 
@@ -37,7 +37,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _dicts(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list:
+def _dicts(conn: db_lib.Connection, sql: str, args: tuple = ()) -> list:
     """Rows as dicts WITHOUT touching the caller's connection.
 
     The server's `_db()` deliberately returns a bare connection with no row_factory, and a
@@ -46,7 +46,7 @@ def _dicts(conn: sqlite3.Connection, sql: str, args: tuple = ()) -> list:
     on a plain tuple.)
     """
     cur = conn.cursor()
-    cur.row_factory = sqlite3.Row
+    cur.row_factory = db_lib.Row
     return [dict(r) for r in cur.execute(sql, args).fetchall()]
 
 
@@ -175,7 +175,7 @@ def pool_shortlist(cohort: list, rows: list, target: int) -> set:
     return set(seats)
 
 
-def ensure_tables(conn: sqlite3.Connection) -> None:
+def ensure_tables(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS product_collections (
             name            TEXT PRIMARY KEY,   -- identity/join key, immutable
@@ -266,7 +266,7 @@ def wilson_from_mean(mean, n, z: float = 1.96) -> float:
 #  Collections
 # --------------------------------------------------------------------------- #
 
-def list_collections(conn: sqlite3.Connection) -> list:
+def list_collections(conn: db_lib.Connection) -> list:
     ensure_tables(conn)
     return [_materialize(c) for c in _dicts(conn,
         "SELECT c.*, "
@@ -277,7 +277,7 @@ def list_collections(conn: sqlite3.Connection) -> list:
         "FROM product_collections c ORDER BY c.name")]
 
 
-def get_collection(conn: sqlite3.Connection, name: str) -> dict | None:
+def get_collection(conn: db_lib.Connection, name: str) -> dict | None:
     ensure_tables(conn)
     rows = _dicts(conn, "SELECT * FROM product_collections WHERE name = ?", (name,))
     return _materialize(rows[0]) if rows else None
@@ -297,7 +297,7 @@ def _rows_and_url(patch: dict, *, fallback_url: str = "") -> tuple:
     return json.dumps(rows), row_search_url(rows[0]["q"])
 
 
-def create_collection(conn: sqlite3.Connection, patch: dict) -> dict:
+def create_collection(conn: db_lib.Connection, patch: dict) -> dict:
     ensure_tables(conn)
     from intake.products.naming import clean_key_name
     name = clean_key_name(patch.get("name"))
@@ -319,7 +319,7 @@ def create_collection(conn: sqlite3.Connection, patch: dict) -> dict:
     return get_collection(conn, name)
 
 
-def update_collection(conn: sqlite3.Connection, name: str, patch: dict) -> dict | None:
+def update_collection(conn: db_lib.Connection, name: str, patch: dict) -> dict | None:
     """Edit the editable fields. `name` is the immutable join key — candidates hang off it."""
     ensure_tables(conn)
     if not get_collection(conn, name):
@@ -347,7 +347,7 @@ def update_collection(conn: sqlite3.Connection, name: str, patch: dict) -> dict 
     return get_collection(conn, name)
 
 
-def delete_collection(conn: sqlite3.Connection, name: str) -> bool:
+def delete_collection(conn: db_lib.Connection, name: str) -> bool:
     ensure_tables(conn)
     cur = conn.execute("DELETE FROM product_collections WHERE name = ?", (name,))
     conn.execute("DELETE FROM product_collection_candidates WHERE collection = ?", (name,))
@@ -359,7 +359,7 @@ def delete_collection(conn: sqlite3.Connection, name: str) -> bool:
 #  Candidates (the cohort)
 # --------------------------------------------------------------------------- #
 
-def replace_candidates(conn: sqlite3.Connection, name: str, items: list) -> int:
+def replace_candidates(conn: db_lib.Connection, name: str, items: list) -> int:
     """Store a run's cohort. Delete-and-replace per run: the collection's URL defines the
     pool, so a refreshed pool IS the answer — but a candidate's curator-set `medal` and its
     `product_id` are carried over, because those are human decisions and a catalog link,
@@ -400,7 +400,7 @@ def replace_candidates(conn: sqlite3.Connection, name: str, items: list) -> int:
     return kept_n
 
 
-def set_screen_result(conn: sqlite3.Connection, name: str, asin: str, *,
+def set_screen_result(conn: db_lib.Connection, name: str, asin: str, *,
                       histogram: list | None, realrank_score: float | None,
                       polarization: str = "", selected: bool = True) -> None:
     """Record a stage-2 rescore for one candidate. `screened` marks that we spent a fetch on
@@ -414,7 +414,7 @@ def set_screen_result(conn: sqlite3.Connection, name: str, asin: str, *,
     conn.commit()
 
 
-def list_candidates(conn: sqlite3.Connection, name: str, *, order: str = "wilson") -> list:
+def list_candidates(conn: db_lib.Connection, name: str, *, order: str = "wilson") -> list:
     """The whole cohort — screened winners AND the also-rans we didn't spend on."""
     ensure_tables(conn)
     col = {"wilson": "wilson_score DESC", "realrank": "realrank_score DESC, wilson_score DESC",
@@ -438,7 +438,7 @@ def list_candidates(conn: sqlite3.Connection, name: str, *, order: str = "wilson
     return out
 
 
-def set_excluded(conn: sqlite3.Connection, name: str, asin: str, excluded: bool) -> bool:
+def set_excluded(conn: db_lib.Connection, name: str, asin: str, excluded: bool) -> bool:
     """Curator removal of one candidate — a persistent exclusion, not a row
     delete (the cohort is delete-and-replace; the search would just return
     the ASIN again). Excluding also clears the medal and shortlist flag: an
@@ -458,7 +458,7 @@ def set_excluded(conn: sqlite3.Connection, name: str, asin: str, excluded: bool)
     return cur.rowcount > 0
 
 
-def set_medal(conn: sqlite3.Connection, name: str, asin: str, medal: str) -> bool:
+def set_medal(conn: db_lib.Connection, name: str, asin: str, medal: str) -> bool:
     """Curator-confirmed gold/silver/bronze. Survives a refresh (see replace_candidates)."""
     ensure_tables(conn)
     medal = (medal or "").strip().lower()
@@ -472,7 +472,7 @@ def set_medal(conn: sqlite3.Connection, name: str, asin: str, medal: str) -> boo
     return cur.rowcount > 0
 
 
-def materialize_medals(conn: sqlite3.Connection, name: str) -> dict:
+def materialize_medals(conn: db_lib.Connection, name: str) -> dict:
     """Medaled candidates -> catalog product rows. The missing half of the
     Amazon-search path (built 2026-08-28): the run screens and the curator
     medals, but until this, nothing ever became a `products` row — even Best

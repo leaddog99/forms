@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import os
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from urllib.parse import urlparse, urlsplit
 
@@ -31,7 +31,7 @@ from input.pipeline.url_utils import normalize_url, root_domain
 
 
 
-def ensure_collection_members_table(conn: sqlite3.Connection) -> None:
+def ensure_collection_members_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS collection_members (

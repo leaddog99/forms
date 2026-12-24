@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -66,7 +66,7 @@ _ALL_COLS = ("id, kind, title, technique_tags, trigger_signals, ingredient_class
 _SEED_FILE = os.path.join(os.path.dirname(__file__), "cook_kb_seed.json")
 
 
-def ensure_cook_kb_table(conn: sqlite3.Connection) -> None:
+def ensure_cook_kb_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS cook_tips_kb (
@@ -109,7 +109,7 @@ def ensure_cook_kb_table(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def _seed_from_file(conn: sqlite3.Connection) -> int:
+def _seed_from_file(conn: db_lib.Connection) -> int:
     """Import cook_kb_seed.json into a fresh table. Each entry seeds with its own
     `status` (default 'draft'); source_note maps to editor_note. Missing/empty -> 0."""
     try:
@@ -131,7 +131,7 @@ def _seed_from_file(conn: sqlite3.Connection) -> int:
     return n
 
 
-def _insert(conn: sqlite3.Connection, e: dict, now: str) -> None:
+def _insert(conn: db_lib.Connection, e: dict, now: str) -> None:
     conn.execute(
         f"INSERT INTO cook_tips_kb ({_ALL_COLS}) VALUES "
         f"({','.join(['?'] * len(_ALL_COLS.split(',')))})",
@@ -163,7 +163,7 @@ def _row_to_dict(row: tuple) -> dict:
     return d
 
 
-def list_kb(conn: sqlite3.Connection, status: Optional[str] = None) -> list[dict]:
+def list_kb(conn: db_lib.Connection, status: Optional[str] = None) -> list[dict]:
     if status:
         rows = conn.execute(f"SELECT {_ALL_COLS} FROM cook_tips_kb WHERE status = ? "
                             f"ORDER BY kind, id", (status,)).fetchall()
@@ -172,12 +172,12 @@ def list_kb(conn: sqlite3.Connection, status: Optional[str] = None) -> list[dict
     return [_row_to_dict(r) for r in rows]
 
 
-def get_kb(conn: sqlite3.Connection, kb_id: str) -> Optional[dict]:
+def get_kb(conn: db_lib.Connection, kb_id: str) -> Optional[dict]:
     row = conn.execute(f"SELECT {_ALL_COLS} FROM cook_tips_kb WHERE id = ?", (kb_id,)).fetchone()
     return _row_to_dict(row) if row else None
 
 
-def upsert_kb(conn: sqlite3.Connection, kb_id: str, fields: dict) -> dict:
+def upsert_kb(conn: db_lib.Connection, kb_id: str, fields: dict) -> dict:
     if (fields.get("kind") or "tip") not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}")
     if (fields.get("scope") or "step") not in SCOPES:
@@ -204,13 +204,13 @@ def upsert_kb(conn: sqlite3.Connection, kb_id: str, fields: dict) -> dict:
     return get_kb(conn, kb_id)
 
 
-def delete_kb(conn: sqlite3.Connection, kb_id: str) -> bool:
+def delete_kb(conn: db_lib.Connection, kb_id: str) -> bool:
     cur = conn.execute("DELETE FROM cook_tips_kb WHERE id = ?", (kb_id,))
     conn.commit()
     return cur.rowcount > 0
 
 
-def set_status(conn: sqlite3.Connection, kb_id: str, status: str) -> Optional[dict]:
+def set_status(conn: db_lib.Connection, kb_id: str, status: str) -> Optional[dict]:
     if status not in STATUSES:
         raise ValueError(f"status must be one of {STATUSES}")
     conn.execute("UPDATE cook_tips_kb SET status = ?, updated_at = ? WHERE id = ?",
@@ -219,7 +219,7 @@ def set_status(conn: sqlite3.Connection, kb_id: str, status: str) -> Optional[di
     return get_kb(conn, kb_id)
 
 
-def import_drafts(conn: sqlite3.Connection, entries: list[dict],
+def import_drafts(conn: db_lib.Connection, entries: list[dict],
                   overwrite: bool = False) -> dict:
     """Bulk-import authored entries as DRAFTS (the KB is the moat; entries get
     reviewed before publish). Default is IDEMPOTENT: an existing id is SKIPPED.
@@ -249,7 +249,7 @@ def import_drafts(conn: sqlite3.Connection, entries: list[dict],
     return {"imported": imported, "updated": updated, "skipped": skipped}
 
 
-def project_published(conn: sqlite3.Connection) -> list[dict]:
+def project_published(conn: db_lib.Connection) -> list[dict]:
     """The runtime view for the augment pass (3c-b): PUBLISHED entries only, with
     just the selection + generation fields — editor_note / confidence /
     exemplar_recipes / media are DROPPED before the model ever sees them (media is
@@ -274,7 +274,7 @@ def project_published(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def published_media_by_id(conn: sqlite3.Connection) -> dict:
+def published_media_by_id(conn: db_lib.Connection) -> dict:
     """{kb_id: media[]} for PUBLISHED entries that actually carry media. The augment
     pass uses this to stamp curated media onto an attachment AFTER the model selects
     a kb_id — media is CODE-sourced, never model-emitted (a URL can't be invented).

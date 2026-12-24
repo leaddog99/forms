@@ -15,7 +15,7 @@ dish's own TTL; this registry is for singleton recurring jobs.
 from __future__ import annotations
 
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -122,7 +122,7 @@ SCHEDULED_DEFAULTS: list[dict] = [
 ]
 
 
-def ensure_scheduled_jobs_table(conn: sqlite3.Connection) -> None:
+def ensure_scheduled_jobs_table(conn: db_lib.Connection) -> None:
     """Create + seed the table. Idempotent; safe on every startup."""
     conn.execute(
         """
@@ -182,17 +182,17 @@ _COLS = ("name, job_type, purpose, interval_hours, params, enabled, "
          "last_run_at, last_status, last_job_id, created_at, updated_at")
 
 
-def list_scheduled_jobs(conn: sqlite3.Connection) -> list[dict]:
+def list_scheduled_jobs(conn: db_lib.Connection) -> list[dict]:
     rows = conn.execute(f"SELECT {_COLS} FROM scheduled_jobs ORDER BY name").fetchall()
     return [_row_to_dict(r) for r in rows]
 
 
-def get_scheduled_job(conn: sqlite3.Connection, name: str) -> Optional[dict]:
+def get_scheduled_job(conn: db_lib.Connection, name: str) -> Optional[dict]:
     row = conn.execute(f"SELECT {_COLS} FROM scheduled_jobs WHERE name = ?", (name,)).fetchone()
     return _row_to_dict(row) if row else None
 
 
-def upsert_scheduled_job(conn: sqlite3.Connection, name: str, fields: dict) -> dict:
+def upsert_scheduled_job(conn: db_lib.Connection, name: str, fields: dict) -> dict:
     """Create or update a row. Only the editable columns are touched
     (job_type/purpose/interval_hours/params/enabled). Returns the row."""
     now = datetime.now(timezone.utc).isoformat()
@@ -225,13 +225,13 @@ def upsert_scheduled_job(conn: sqlite3.Connection, name: str, fields: dict) -> d
     return get_scheduled_job(conn, name)
 
 
-def delete_scheduled_job(conn: sqlite3.Connection, name: str) -> bool:
+def delete_scheduled_job(conn: db_lib.Connection, name: str) -> bool:
     cur = conn.execute("DELETE FROM scheduled_jobs WHERE name = ?", (name,))
     conn.commit()
     return cur.rowcount > 0
 
 
-def record_run(conn: sqlite3.Connection, name: str, *, status: str,
+def record_run(conn: db_lib.Connection, name: str, *, status: str,
                job_id: Optional[int] = None) -> None:
     """Stamp last_run_at/status/job_id after the scheduler runs a row."""
     conn.execute(
@@ -241,7 +241,7 @@ def record_run(conn: sqlite3.Connection, name: str, *, status: str,
     conn.commit()
 
 
-def find_due_scheduled_jobs(conn: sqlite3.Connection) -> list[dict]:
+def find_due_scheduled_jobs(conn: db_lib.Connection) -> list[dict]:
     """Enabled rows whose interval_hours have elapsed since last_run_at
     (never-run rows are always due)."""
     now = datetime.now(timezone.utc)

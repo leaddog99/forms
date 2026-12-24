@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import os
-import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as db_connect
 from datetime import datetime, timezone
 from typing import Optional, Tuple
@@ -80,7 +80,7 @@ def tts_key(text: str) -> str:
     return h.hexdigest()[:24]
 
 
-def ensure_tts_audio_table(conn: sqlite3.Connection) -> None:
+def ensure_tts_audio_table(conn: db_lib.Connection) -> None:
     if getattr(conn, "is_postgres", False):
         return                       # Postgres (db.PG_FILES): pgmigrate's schema
     conn.execute(

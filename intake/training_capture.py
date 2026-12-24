@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import json
 import os
-import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as db_connect
 from datetime import datetime, timezone
 from pathlib import Path
@@ -74,7 +74,7 @@ _COLUMNS = (
 )
 
 
-def _connect() -> sqlite3.Connection:
+def _connect() -> db_lib.Connection:
     conn = db_connect(TRAINING_DB_PATH, timeout=5.0)
     if getattr(conn, "is_postgres", False):
         return conn                  # Postgres (db.PG_FILES): pgmigrate's schema
@@ -89,7 +89,7 @@ def _connect() -> sqlite3.Connection:
     ):
         try:
             conn.execute(ddl)
-        except sqlite3.OperationalError:
+        except db_lib.OperationalError:
             pass
     return conn
 
@@ -393,7 +393,7 @@ def list_samples(*, limit=50, offset=0, search=None, decision=None,
         else:
             order_by = "ORDER BY sample_id DESC"
         conn = _connect()
-        conn.row_factory = sqlite3.Row
+        conn.row_factory = db_lib.Row
         try:
             # CAPPED count (postgres log F8): an exact COUNT of a common search
             # term ("chicken" matches 80k of 142k rows) re-reads ~1 GB of page
@@ -436,7 +436,7 @@ def set_human_label(sample_id, label, note=None) -> dict:
         if label not in (None, "recipe", "not_recipe", "poor_quality"):
             return {"error": f"invalid label {label!r} (recipe|not_recipe|poor_quality|null)"}
         conn = _connect()
-        conn.row_factory = sqlite3.Row
+        conn.row_factory = db_lib.Row
         try:
             if label is None:
                 conn.execute(

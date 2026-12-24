@@ -18,7 +18,6 @@ reading against those pages, and shown only when `bio_status = 'ok'`.
 from __future__ import annotations
 
 import json
-import sqlite3
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -57,7 +56,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def ensure_chefs_table(conn: sqlite3.Connection) -> None:
+def ensure_chefs_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS chefs (
@@ -103,7 +102,7 @@ def _aliases(raw) -> list[str]:
         return []
 
 
-def get_chef(conn: sqlite3.Connection, name: str) -> Optional[dict]:
+def get_chef(conn: db_lib.Connection, name: str) -> Optional[dict]:
     cur = conn.execute("SELECT * FROM chefs WHERE name = ?", (name,))
     row = cur.fetchone()
     if not row:
@@ -118,7 +117,7 @@ def get_chef(conn: sqlite3.Connection, name: str) -> Optional[dict]:
     return d
 
 
-def upsert_chef(conn: sqlite3.Connection, name: str, *, commit: bool = True, **fields) -> dict:
+def upsert_chef(conn: db_lib.Connection, name: str, *, commit: bool = True, **fields) -> dict:
     """Create the chef, or update the fields given. `name` never changes. Lists
     (aliases, bio_sources, queries) are stored as JSON."""
     name = (name or "").strip()
@@ -147,7 +146,7 @@ def upsert_chef(conn: sqlite3.Connection, name: str, *, commit: bool = True, **f
     return get_chef(conn, name)
 
 
-def author_index(conn: sqlite3.Connection) -> dict:
+def author_index(conn: db_lib.Connection) -> dict:
     """{credited spelling, casefolded: chef name} over every name and alias."""
     out = {}
     for name, aliases in conn.execute("SELECT name, aliases FROM chefs"):
@@ -157,7 +156,7 @@ def author_index(conn: sqlite3.Connection) -> dict:
     return out
 
 
-def chef_for_author(conn: sqlite3.Connection, author: str, index: Optional[dict] = None) -> Optional[dict]:
+def chef_for_author(conn: db_lib.Connection, author: str, index: Optional[dict] = None) -> Optional[dict]:
     """The chef a recipe's author string belongs to, or None."""
     key = credit_key(author)
     if not key:
@@ -186,7 +185,7 @@ def shown_bio(chef: Optional[dict]) -> dict:
 _NOT_A_PORTRAIT = ("gravatar.com/avatar", "/avatar/", "placeholder", "default-user", "blank-profile")
 
 
-def set_photo(conn: sqlite3.Connection, name: str, original_url: str, source_page: str, *,
+def set_photo(conn: db_lib.Connection, name: str, original_url: str, source_page: str, *,
               store=None, commit: bool = True, replace_confirmed: bool = False) -> Optional[dict]:
     """Take a collected photo into OUR image store and put it to use, unconfirmed.
     Returns the chef, or None when nothing was stored: an address that is plainly a
@@ -214,7 +213,7 @@ def set_photo(conn: sqlite3.Connection, name: str, original_url: str, source_pag
                        photo_confirmed=0, commit=commit)
 
 
-def confirm_photo(conn: sqlite3.Connection, name: str, ok: bool) -> dict:
+def confirm_photo(conn: db_lib.Connection, name: str, ok: bool) -> dict:
     """The curator's look: keep the photo, or reject it (it stops being shown, and
     the same address is never collected for this cook again)."""
     chef = get_chef(conn, name)
@@ -242,7 +241,7 @@ _AUTHOR_SQL = "COALESCE(json_extract(data, '$.author.name'), json_extract(data, 
 _AUTHOR_PG = "author_name"
 
 
-def credit_counts(conn: sqlite3.Connection) -> dict:
+def credit_counts(conn: db_lib.Connection) -> dict:
     """{credit_key: recipes} over the whole master library, in one pass. Spellings
     that differ only in case or surrounding space are ADDED together."""
     out: dict = {}
@@ -255,7 +254,7 @@ def credit_counts(conn: sqlite3.Connection) -> dict:
     return out
 
 
-def recipes_for_chef(conn: sqlite3.Connection, name: str, limit: int = 200) -> list[dict]:
+def recipes_for_chef(conn: db_lib.Connection, name: str, limit: int = 200) -> list[dict]:
     """The master recipes credited to this cook under any of their spellings."""
     chef = get_chef(conn, name)
     if not chef:
@@ -290,7 +289,7 @@ def recipes_for_chef(conn: sqlite3.Connection, name: str, limit: int = 200) -> l
     return out[:int(limit)]
 
 
-def count_recipes(conn: sqlite3.Connection, name: str, counts: Optional[dict] = None) -> int:
+def count_recipes(conn: db_lib.Connection, name: str, counts: Optional[dict] = None) -> int:
     chef = get_chef(conn, name)
     if not chef:
         return 0
@@ -298,7 +297,7 @@ def count_recipes(conn: sqlite3.Connection, name: str, counts: Optional[dict] = 
     return sum(counts.get(k, 0) for k in {credit_key(s) for s in _credits(chef)})
 
 
-def list_chefs(conn: sqlite3.Connection) -> list[dict]:
+def list_chefs(conn: db_lib.Connection) -> list[dict]:
     """Every cook, most recipes first, with the flags the editor filters on:
     `photo_to_confirm`, `bio_held` (written but failed its check), `bio_missing`."""
     cur = conn.execute(
@@ -308,7 +307,7 @@ def list_chefs(conn: sqlite3.Connection) -> list[dict]:
     # was true when the author was added
     try:
         credited = credit_counts(conn)
-    except sqlite3.Error:
+    except db_lib.Error:
         credited = None
     out = []
     for r in cur.fetchall():
@@ -324,7 +323,7 @@ def list_chefs(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def delete_chef(conn: sqlite3.Connection, name: str) -> None:
+def delete_chef(conn: db_lib.Connection, name: str) -> None:
     """Remove a cook. Refused while recipes are credited to them: those recipes would
     lose their biography with no trace of why. Merge the cook into another instead."""
     chef = get_chef(conn, name)
@@ -338,7 +337,7 @@ def delete_chef(conn: sqlite3.Connection, name: str) -> None:
     conn.commit()
 
 
-def merge_chef(conn: sqlite3.Connection, name: str, into: str) -> dict:
+def merge_chef(conn: db_lib.Connection, name: str, into: str) -> dict:
     """Fold one cook into another: `name` and all its spellings become spellings of
     `into`, which keeps its own biography and photo (taking the other's only where
     it has none). One transaction."""

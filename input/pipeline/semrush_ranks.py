@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import os
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -78,7 +78,7 @@ def lookup_keys(host: str) -> list[str]:
     return [h] if root == h else [h, root]
 
 
-def ensure_semrush_ranks_table(conn: sqlite3.Connection) -> None:
+def ensure_semrush_ranks_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS semrush_ranks (
@@ -143,7 +143,7 @@ def find_newest_ranks_file(extra_dirs: Optional[list[str]] = None) -> Optional[s
     return max(hits, key=os.path.getmtime) if hits else None
 
 
-def import_ranks_file(conn: sqlite3.Connection, path: str,
+def import_ranks_file(conn: db_lib.Connection, path: str,
                       region: Optional[str] = None) -> dict:
     """Ingest a SEMrush Rank export (.xlsx) into ``semrush_ranks``, delete-and-
     replace for its region. Returns {region, file_date, rows, path}."""
@@ -209,7 +209,7 @@ def import_ranks_file(conn: sqlite3.Connection, path: str,
     return {"region": region, "file_date": file_date, "rows": len(rows), "path": path}
 
 
-def get_rank(conn: sqlite3.Connection, host: str,
+def get_rank(conn: db_lib.Connection, host: str,
              region: str = "us") -> Optional[dict]:
     """Look up a host's SEMrush rank row (most-specific match wins). Returns the
     row dict or None when the domain isn't in the (top-N) file."""
@@ -217,7 +217,7 @@ def get_rank(conn: sqlite3.Connection, host: str,
     if not keys:
         return None
     ensure_semrush_ranks_table(conn)
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = db_lib.Row
     placeholders = ",".join("?" * len(keys))
     rows = {
         r["domain"]: dict(r)
@@ -232,7 +232,7 @@ def get_rank(conn: sqlite3.Connection, host: str,
     return None
 
 
-def region_stats(conn: sqlite3.Connection) -> list[dict]:
+def region_stats(conn: db_lib.Connection) -> list[dict]:
     """Per-region summary for the admin UI: row count, file date, last import."""
     ensure_semrush_ranks_table(conn)
     rows = conn.execute(

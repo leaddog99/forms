@@ -17,7 +17,7 @@ this module is pure SQL helpers, no path knowledge.
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import List
 
@@ -26,7 +26,7 @@ from typing import List
 HISTORY_EXCHANGES = 5
 
 
-def ensure_table(conn: sqlite3.Connection) -> None:
+def ensure_table(conn: db_lib.Connection) -> None:
     """Idempotent DDL — called from init_db() alongside the other tables."""
     conn.execute("""
         CREATE TABLE IF NOT EXISTS cook_chat (
@@ -45,7 +45,7 @@ def ensure_table(conn: sqlite3.Connection) -> None:
     """)
 
 
-def record_exchange(conn: sqlite3.Connection, *, recipe_id: str, user_id: int,
+def record_exchange(conn: db_lib.Connection, *, recipe_id: str, user_id: int,
                     surface: str, question: str, answer: str) -> None:
     """Persist one Q/A pair. Caller commits (or relies on its context manager)."""
     now = datetime.now(timezone.utc).isoformat()
@@ -57,7 +57,7 @@ def record_exchange(conn: sqlite3.Connection, *, recipe_id: str, user_id: int,
     )
 
 
-def recent_history(conn: sqlite3.Connection, *, recipe_id: str, user_id: int,
+def recent_history(conn: db_lib.Connection, *, recipe_id: str, user_id: int,
                    exchanges: int = HISTORY_EXCHANGES) -> List[dict]:
     """The last `exchanges` Q/A pairs for this recipe+user, OLDEST FIRST, as
     [{'role': 'user'|'assistant', 'content': text}, …] ready for the messages

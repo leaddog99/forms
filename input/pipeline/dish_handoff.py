@@ -49,7 +49,7 @@ Setting `dish_sibling_handoff`: off | report | drop (default drop).
 from __future__ import annotations
 
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -62,7 +62,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def ensure_table(conn: sqlite3.Connection) -> None:
+def ensure_table(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS dish_handoffs (
             id              INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -97,7 +97,7 @@ def _words(name: str) -> set:
             if w not in dish_match._GENERIC_DISH_WORDS}
 
 
-def name_word_dishes(conn: sqlite3.Connection, dish_name: str) -> list[str]:
+def name_word_dishes(conn: db_lib.Connection, dish_name: str) -> list[str]:
     """Catalog dishes whose name holds every distinctive word of `dish_name`, and
     more. Roasted Cauliflower and Cauliflower Soup for Cauliflower. A GUESS from
     wording; dish_parents uses it to raise family proposals."""
@@ -113,12 +113,12 @@ def name_word_dishes(conn: sqlite3.Connection, dish_name: str) -> list[str]:
     return out
 
 
-def _family(conn: sqlite3.Connection) -> dict:
+def _family(conn: db_lib.Connection) -> dict:
     """{dish: parent} over the curator's links (dishes.parent)."""
     return {n: p for n, p in conn.execute("SELECT name, parent FROM dishes WHERE parent IS NOT NULL")}
 
 
-def descendants(conn: sqlite3.Connection, dish_name: str, *, links: Optional[dict] = None) -> set:
+def descendants(conn: db_lib.Connection, dish_name: str, *, links: Optional[dict] = None) -> set:
     """Every dish under `dish_name` by the parent links, at any depth."""
     links = links if links is not None else _family(conn)
     kids: dict = {}
@@ -133,7 +133,7 @@ def descendants(conn: sqlite3.Connection, dish_name: str, *, links: Optional[dic
     return out
 
 
-def ancestors(conn: sqlite3.Connection, dish_name: str, *, links: Optional[dict] = None) -> set:
+def ancestors(conn: db_lib.Connection, dish_name: str, *, links: Optional[dict] = None) -> set:
     links = links if links is not None else _family(conn)
     out, n = set(), dish_name
     while links.get(n) and links[n] not in out:
@@ -142,7 +142,7 @@ def ancestors(conn: sqlite3.Connection, dish_name: str, *, links: Optional[dict]
     return out
 
 
-def more_specific_dishes(conn: sqlite3.Connection, dish_name: str) -> list[str]:
+def more_specific_dishes(conn: db_lib.Connection, dish_name: str) -> list[str]:
     """The dishes a page found by `dish_name`'s refresh may be handed on to.
 
     DISH PARENTS STEP 4 (2026-12-17). The curator's parent links come first: every
@@ -161,7 +161,7 @@ def more_specific_dishes(conn: sqlite3.Connection, dish_name: str) -> list[str]:
     return sorted(down) + guess
 
 
-def better_home(conn: sqlite3.Connection, rec_vec, dish_name: str, *,
+def better_home(conn: db_lib.Connection, rec_vec, dish_name: str, *,
                 likely_dish: str = "", siblings: Optional[list] = None) -> Optional[dict]:
     """The more specific dish this recipe's own likelyDish names, or None.
     -> that label_holder verdict (with both distances) plus {"to": name}.
@@ -182,7 +182,7 @@ def better_home(conn: sqlite3.Connection, rec_vec, dish_name: str, *,
     return dict(v, to=hit)
 
 
-def record(conn: sqlite3.Connection, *, to_dish: str, from_dish: str, url: str,
+def record(conn: db_lib.Connection, *, to_dish: str, from_dish: str, url: str,
            url_normalized: str, title: str, verdict: dict) -> None:
     ensure_table(conn)
     conn.execute(
@@ -197,7 +197,7 @@ def record(conn: sqlite3.Connection, *, to_dish: str, from_dish: str, url: str,
     conn.commit()
 
 
-def pending(conn: sqlite3.Connection, dish_name: str) -> list[dict]:
+def pending(conn: db_lib.Connection, dish_name: str) -> list[dict]:
     """Pages handed to `dish_name` that no refresh of it has taken yet."""
     ensure_table(conn)
     return [{"url": r[0], "url_normalized": r[1], "title": r[2], "from_dish": r[3]}
@@ -207,7 +207,7 @@ def pending(conn: sqlite3.Connection, dish_name: str) -> list[dict]:
                 (dish_name,))]
 
 
-def mark_used(conn: sqlite3.Connection, dish_name: str, urls_normalized: list,
+def mark_used(conn: db_lib.Connection, dish_name: str, urls_normalized: list,
               job_id: Optional[int] = None) -> int:
     if not urls_normalized:
         return 0

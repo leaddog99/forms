@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -101,7 +101,7 @@ def _host(url: str) -> str:
         return ""
 
 
-def _domain_row(conn: sqlite3.Connection, host: str, cache: dict) -> dict:
+def _domain_row(conn: db_lib.Connection, host: str, cache: dict) -> dict:
     """The `domains` row for a host: the full host first (that is the table's
     grain), then each parent (cooking.nytimes.com -> nytimes.com)."""
     if host in cache:
@@ -197,7 +197,7 @@ def _key_tools(raw) -> list[dict]:
             for t in tools if isinstance(t, dict) and (t.get("name") or t.get("product_class"))]
 
 
-def _neighbours(conn: sqlite3.Connection, dish: dict) -> dict:
+def _neighbours(conn: db_lib.Connection, dish: dict) -> dict:
     """Previous and next dish in the same chapter of the same book (ethnicity).
     The book has no stored running order yet, so this is alphabetical by the
     name a reader sees."""
@@ -222,7 +222,7 @@ def _neighbours(conn: sqlite3.Connection, dish: dict) -> dict:
 
 # --------------------------------------------------------------------- build
 
-def build(conn: sqlite3.Connection, dish: dict, ranked: list[dict], *, full: bool) -> dict:
+def build(conn: db_lib.Connection, dish: dict, ranked: list[dict], *, full: bool) -> dict:
     """The page's JSON. `dish` is the dishes row (dict), `ranked` the list
     /dishes/{name}/top-recipes returns. `full` False = the teaser cut."""
     name = dish["name"]

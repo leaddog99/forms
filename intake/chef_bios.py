@@ -24,7 +24,7 @@ from __future__ import annotations
 import collections
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from typing import Any, Callable, Optional
 from urllib.parse import urljoin, urlparse
 
@@ -58,7 +58,7 @@ def _host(d: dict) -> str:
         return ""
 
 
-def credited_authors(conn: sqlite3.Connection, ethnicity: Optional[str] = None) -> list[dict]:
+def credited_authors(conn: db_lib.Connection, ethnicity: Optional[str] = None) -> list[dict]:
     """Every credited author in the master library (optionally only under dishes of
     one ethnicity), most recipes first: [{name, count, home_domain, sample_url}]."""
     dishes = None
@@ -68,7 +68,6 @@ def credited_authors(conn: sqlite3.Connection, ethnicity: Optional[str] = None) 
     count, hosts, sample = collections.Counter(), collections.defaultdict(collections.Counter), {}
     # On Postgres only the three fields read below, not whole documents
     # (docs/postgres-optimization-log.md F2).
-    from input.pipeline import db as db_lib
     for (data,) in conn.execute(db_lib.sql(
             "SELECT data FROM master_recipes",
             "SELECT jsonb_build_object('author', data->'author', '_source', data->'_source', "
@@ -95,7 +94,7 @@ def credited_authors(conn: sqlite3.Connection, ethnicity: Optional[str] = None) 
     return out
 
 
-def seed(conn: sqlite3.Connection, ethnicity: Optional[str], top: int, log: Callable[[str], None] = print) -> list[str]:
+def seed(conn: db_lib.Connection, ethnicity: Optional[str], top: int, log: Callable[[str], None] = print) -> list[str]:
     """Create a chef row for each of the `top` most-credited authors that has none.
     Add-only: an existing chef is left exactly as it is."""
     _chefs.ensure_chefs_table(conn)
@@ -232,7 +231,7 @@ def wikipedia_page(name: str) -> Optional[dict]:
     return None
 
 
-def site_record_page(conn: sqlite3.Connection, home_domain: str) -> Optional[dict]:
+def site_record_page(conn: db_lib.Connection, home_domain: str) -> Optional[dict]:
     """What we already hold about the cook's home site (`domains.story` and what it
     is known for), as a source. It describes the SITE; the writer may use it for a
     cook only where it names them."""
@@ -250,7 +249,7 @@ def site_record_page(conn: sqlite3.Connection, home_domain: str) -> Optional[dic
             "text": f"SITE: {row[0] or home_domain}\n{row[1].strip()}" + (f"\n{extra}" if extra else "")}
 
 
-def gather_pages(conn: sqlite3.Connection, chef: dict) -> list[dict]:
+def gather_pages(conn: db_lib.Connection, chef: dict) -> list[dict]:
     """Every source for one cook, best first: their own pages, Wikipedia, our site record."""
     sample = (chef.get("sample_url") or "").strip() or None
     pages = find_pages(chef.get("home_domain") or "", sample if sample and sample.startswith("http") else None, chef["name"])
@@ -317,7 +316,7 @@ def _call(create, **kw):
     return next((b.input for b in resp.content if getattr(b, "type", None) == "tool_use"), None) or {}
 
 
-def write_bio(conn: sqlite3.Connection, name: str, *, create: Optional[Callable[..., Any]] = None,
+def write_bio(conn: db_lib.Connection, name: str, *, create: Optional[Callable[..., Any]] = None,
               pages: Optional[list[dict]] = None, force: bool = False, log: Callable[[str], None] = print,
               photo_store: Optional[Callable[[str], Optional[str]]] = None, strict: bool = False) -> dict:
     """Find the pages, write, check and store one chef's biography. -> the chef row,

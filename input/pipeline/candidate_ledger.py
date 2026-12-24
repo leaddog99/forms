@@ -37,7 +37,7 @@ with, since it is a proxy and we have watched it fail.
 from __future__ import annotations
 
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Any, Iterable, Optional
 
@@ -96,7 +96,7 @@ def classify(reason: Optional[str]) -> tuple[str, bool]:
     return "is_recipe", False
 
 
-def ensure_candidate_ledger_table(conn: sqlite3.Connection) -> None:
+def ensure_candidate_ledger_table(conn: db_lib.Connection) -> None:
     """Create the ledger. `collection_type` is 'dish' or 'publisher' so a domain
     harvest lands in the same table as a dish refresh — the curator asked for the
     audit on every run, not only dish ones."""
@@ -286,7 +286,7 @@ def build_publisher_rows(harvest: dict, *, collection_key: str,
     return rows
 
 
-def record_run(conn: sqlite3.Connection, rows: Iterable[dict]) -> int:
+def record_run(conn: db_lib.Connection, rows: Iterable[dict]) -> int:
     """Persist ledger rows. Idempotent per (job_id, url_normalized) so a retried
     save cannot double-write a run."""
     rows = list(rows)
@@ -310,19 +310,19 @@ def record_run(conn: sqlite3.Connection, rows: Iterable[dict]) -> int:
 _SELECT = "SELECT * FROM run_candidates"
 
 
-def list_for_run(conn: sqlite3.Connection, job_id: int) -> list[dict]:
+def list_for_run(conn: db_lib.Connection, job_id: int) -> list[dict]:
     """Every candidate of one run, winners first then nearest-miss outward."""
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = db_lib.Row
     return [dict(r) for r in conn.execute(
         _SELECT + " WHERE job_id = ? ORDER BY outcome DESC, final_rank, ou DESC",
         (job_id,))]
 
 
-def mediatable_for_run(conn: sqlite3.Connection, job_id: int) -> dict:
+def mediatable_for_run(conn: db_lib.Connection, job_id: int) -> dict:
     """The mediation packet: what was kept, and what the editor is ALLOWED to
     argue for. Facts are excluded here rather than in the prompt — a boundary
     that lives in a prompt is a boundary that erodes."""
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = db_lib.Row
     kept = [dict(r) for r in conn.execute(
         _SELECT + " WHERE job_id = ? AND outcome = 'kept' ORDER BY final_rank",
         (job_id,))]
@@ -336,9 +336,9 @@ def mediatable_for_run(conn: sqlite3.Connection, job_id: int) -> dict:
             "excluded_as_fact": excluded}
 
 
-def run_summary(conn: sqlite3.Connection, job_id: int) -> dict:
+def run_summary(conn: db_lib.Connection, job_id: int) -> dict:
     """Counts by stage — the funnel, reconstructable from the ledger alone."""
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = db_lib.Row
     return {r["stage"]: r["n"] for r in conn.execute(
         "SELECT stage, COUNT(*) AS n FROM run_candidates WHERE job_id = ? "
         "GROUP BY stage", (job_id,))}

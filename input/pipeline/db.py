@@ -20,6 +20,23 @@ import sqlite3
 from pathlib import Path
 from typing import Optional
 
+# The database names the app uses: type hints (Connection, Cursor), the row
+# factory (Row) and the errors it catches. App code names these and never
+# sqlite3, so leaving SQLite (curator 2026-12-24, Phase B of the Postgres move)
+# changes this block only. Today they are sqlite3's own classes: pg_compat
+# raises subclasses of these errors, and it recognises `row_factory = Row`,
+# so catching and row access behave the same on either backend.
+Connection = sqlite3.Connection
+Cursor = sqlite3.Cursor
+Row = sqlite3.Row
+Error = sqlite3.Error
+DatabaseError = sqlite3.DatabaseError
+OperationalError = sqlite3.OperationalError
+IntegrityError = sqlite3.IntegrityError
+ProgrammingError = sqlite3.ProgrammingError
+DataError = sqlite3.DataError
+NotSupportedError = sqlite3.NotSupportedError
+
 DEFAULT_DB = "recipes.db"
 # 30s: comfortably longer than any single write transaction (the slow part of a
 # save — fetch + LLM — happens OUTSIDE the transaction), so concurrent writers

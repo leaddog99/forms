@@ -15,7 +15,7 @@ See docs/equipment-product-linking.md, memory/project_equipment_standardization.
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 from typing import Optional
 
 from input.pipeline.embeddings import embed_text, bytes_to_vec, cosine
@@ -44,7 +44,7 @@ _CLASSIFY_SYSTEM = (
 # --------------------------------------------------------------------------- #
 # Embedding side (fallback + candidates)
 # --------------------------------------------------------------------------- #
-def load_ws_categories(conn: sqlite3.Connection) -> list:
+def load_ws_categories(conn: db_lib.Connection) -> list:
     """[(id, headline, subcategory, ws_path, products_sample, vector)] for embedded rows."""
     rows = conn.execute(
         "SELECT id, headline, subcategory, ws_path, products_sample, embedding "
@@ -80,7 +80,7 @@ def _none_row(name, size, method) -> dict:
 # --------------------------------------------------------------------------- #
 # Term cache + LLM classification (primary)
 # --------------------------------------------------------------------------- #
-def ensure_term_cache(conn: sqlite3.Connection) -> None:
+def ensure_term_cache(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS tool_term_map (
             term           TEXT PRIMARY KEY,   -- lowercased equipment term
@@ -92,7 +92,7 @@ def ensure_term_cache(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def clear_term_cache(conn: sqlite3.Connection) -> int:
+def clear_term_cache(conn: db_lib.Connection) -> int:
     """Drop all cached classifications — call whenever the taxonomy changes so added /
     edited / deleted categories (and curator leaves) are reconsidered on the next match."""
     ensure_term_cache(conn)
@@ -137,7 +137,7 @@ def classify_terms_llm(terms: list, paths: list) -> dict:
     return out
 
 
-def _resolve_terms(term_keys: list, conn: sqlite3.Connection, cats: list) -> dict:
+def _resolve_terms(term_keys: list, conn: db_lib.Connection, cats: list) -> dict:
     """{key: {ws_category_id, ws_path, method}} for the given lowercased terms. Cache hits
     come free; misses are classified in BATCHED LLM calls (taxonomy sent once per batch),
     with per-term embedding fallback on any off-list / failed answer. Results are cached."""
@@ -191,7 +191,7 @@ def _resolve_terms(term_keys: list, conn: sqlite3.Connection, cats: list) -> dic
     return resolved
 
 
-def classify_term(term: str, conn: sqlite3.Connection, *, cats: Optional[list] = None) -> dict:
+def classify_term(term: str, conn: db_lib.Connection, *, cats: Optional[list] = None) -> dict:
     """Single-term classify (cache-aware) — thin wrapper over the batched resolver."""
     if cats is None:
         cats = load_ws_categories(conn)
@@ -211,7 +211,7 @@ def _row_from_classify(name, size, cls, cats) -> dict:
     return _cat_row(name, size, cat, method=cls.get("method", "llm"))
 
 
-def match_equipment_name(name: str, conn: sqlite3.Connection, *, k: int = 5) -> dict:
+def match_equipment_name(name: str, conn: db_lib.Connection, *, k: int = 5) -> dict:
     """Classify one term (LLM, cached) AND return the embedding candidate shortlist — for
     the taxonomy 'Test a term' box. {classification: {...}|None, candidates: [rows]}."""
     cats = load_ws_categories(conn)
@@ -224,7 +224,7 @@ def match_equipment_name(name: str, conn: sqlite3.Connection, *, k: int = 5) -> 
             "candidates": candidates}
 
 
-def match_recipe_equipment(recipe: dict, conn: sqlite3.Connection) -> list:
+def match_recipe_equipment(recipe: dict, conn: db_lib.Connection) -> list:
     """Each equipment item → its best WS category. ALL of the recipe's uncached terms are
     classified in ONE batched LLM call (the taxonomy is sent once), then cached. Preserves
     order; a repeated tool is classified once."""
@@ -267,7 +267,7 @@ _CLASSIFY_CLASS_SYSTEM = (
 )
 
 
-def ensure_class_term_cache(conn: sqlite3.Connection) -> None:
+def ensure_class_term_cache(conn: db_lib.Connection) -> None:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS tool_class_map (
             term          TEXT PRIMARY KEY,   -- lowercased equipment term
@@ -279,7 +279,7 @@ def ensure_class_term_cache(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def load_equipment_classes(conn: sqlite3.Connection) -> list:
+def load_equipment_classes(conn: db_lib.Connection) -> list:
     """[(name, family, products_count, vector)] for every embedded equipment-family class."""
     from intake.products.class_registry import ensure_registry
     ensure_registry(conn)
@@ -296,7 +296,7 @@ def load_equipment_classes(conn: sqlite3.Connection) -> list:
     return out
 
 
-def _class_taxonomy_sig(conn: sqlite3.Connection) -> str:
+def _class_taxonomy_sig(conn: db_lib.Connection) -> str:
     n, latest = conn.execute(
         "SELECT COUNT(*), MAX(updated_at) FROM product_classes WHERE family = 'equipment'"
     ).fetchone()
@@ -339,7 +339,7 @@ def classify_terms_llm_classes(terms: list, names: list) -> dict:
     return out
 
 
-def _resolve_terms_classes(term_keys: list, conn: sqlite3.Connection, classes: list) -> dict:
+def _resolve_terms_classes(term_keys: list, conn: db_lib.Connection, classes: list) -> dict:
     """{key: {class_name, method}} — cache hits whose taxonomy signature still matches come
     free; everything else goes through one batched LLM call with per-term embedding fallback
     (same floor as the WS path; the registry embeds '<name>. product class.' so the query
@@ -396,7 +396,7 @@ def _resolve_terms_classes(term_keys: list, conn: sqlite3.Connection, classes: l
     return resolved
 
 
-def match_recipe_equipment_classes(recipe: dict, conn: sqlite3.Connection) -> list:
+def match_recipe_equipment_classes(recipe: dict, conn: db_lib.Connection) -> list:
     """Each equipment item → its best class in OUR registry. Uncached terms are classified
     in ONE batched LLM call, then cached against the taxonomy signature. Preserves order; a
     repeated tool is classified once."""

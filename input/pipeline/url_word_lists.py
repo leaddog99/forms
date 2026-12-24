@@ -16,7 +16,7 @@ BOOTSTRAP SEED only ([[no data in code]] — the table is canonical once seeded)
 import os
 import re
 import unicodedata
-import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as _connect  # WAL busy_timeout — input/pipeline/db.py
 from datetime import datetime, timezone
 from typing import Optional
@@ -90,7 +90,7 @@ def _resolve_db_path(db_path: Optional[str]) -> str:
     return _api.DB_PATH
 
 
-def ensure_table(conn: sqlite3.Connection) -> None:
+def ensure_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS url_word_class (
@@ -127,7 +127,7 @@ def _catalog_food_tokens() -> set:
     return out
 
 
-def add_words(conn: sqlite3.Connection, words, kind: str, source: str = "ai") -> int:
+def add_words(conn: db_lib.Connection, words, kind: str, source: str = "ai") -> int:
     """INSERT OR IGNORE words as `kind` ('food'|'stop'). Incremental — existing rows are
     left untouched (the first classification of a word wins). Returns rows added."""
     now = _now()
@@ -142,7 +142,7 @@ def add_words(conn: sqlite3.Connection, words, kind: str, source: str = "ai") ->
     return conn.total_changes - before
 
 
-def seed_if_empty(conn: sqlite3.Connection) -> None:
+def seed_if_empty(conn: db_lib.Connection) -> None:
     """Populate the table from the code seed + dish catalog on first use only."""
     ensure_table(conn)
     if conn.execute("SELECT 1 FROM url_word_class LIMIT 1").fetchone():
@@ -349,7 +349,7 @@ def classify_unknowns(tokens, batch: int = 400,
     return {"food": sorted(foods), "stop": sorted(stops)}
 
 
-def _example_pool(conn: sqlite3.Connection, kind: str, n: int) -> list:
+def _example_pool(conn: db_lib.Connection, kind: str, n: int) -> list:
     """Up to `n` few-shot examples of `kind` ('food'|'stop') for the classifier prompt:
     the curator CORRECTIONS (source='manual') first — they're authoritative and the most
     instructive (the words we had to fix) — then fill with a spread of the rest."""
@@ -366,7 +366,7 @@ def _example_pool(conn: sqlite3.Connection, kind: str, n: int) -> list:
     return out
 
 
-def _learn_from(conn: sqlite3.Connection, urls, log) -> dict:
+def _learn_from(conn: db_lib.Connection, urls, log) -> dict:
     """Shared core: tokenize `urls`, keep tokens in NEITHER list (the 'stop' list is the
     negative cache that keeps this set to genuinely-NEW words — without it we'd re-bill
     the AI for the same junk every run), classify the unknown batch in ONE call, and

@@ -19,7 +19,7 @@ admin surface publicly.
 """
 from __future__ import annotations
 
-import sqlite3
+from input.pipeline import db as db_lib
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -227,7 +227,7 @@ ADMIN_MODELS: dict[str, AdminModel] = {
 }
 
 
-def _migrate_status_messages(conn: sqlite3.Connection) -> None:
+def _migrate_status_messages(conn: db_lib.Connection) -> None:
     """One-shot: collapse the OLD per-message `status_messages` rows into one
     `message_categories` row per category (messages newline-joined, kept in sort order).
     Runs only when message_categories is empty AND the old table has rows — so any curator
@@ -257,7 +257,7 @@ def _migrate_status_messages(conn: sqlite3.Connection) -> None:
         print(f"[ADMIN] status_messages migration skipped: {type(e).__name__}: {e}")
 
 
-def get_messages(conn: sqlite3.Connection, category: str, order: Optional[str] = None,
+def get_messages(conn: db_lib.Connection, category: str, order: Optional[str] = None,
                  count: Optional[int] = None, *, fallback: Optional[str] = "general") -> list[str]:
     """The 'messages' subroutine: a READY, presorted message list for `category`.
     Splits the category's textarea into lines (blanks skipped), applies `order` (or the
@@ -291,7 +291,7 @@ def get_model(name: str) -> Optional[AdminModel]:
     return ADMIN_MODELS.get(name)
 
 
-def ensure_admin_tables(conn: sqlite3.Connection) -> None:
+def ensure_admin_tables(conn: db_lib.Connection) -> None:
     """Create every registered model's table (idempotent) and seed it with
     the model's defaults the first time (only when the table is empty)."""
     for m in ADMIN_MODELS.values():

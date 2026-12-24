@@ -20,7 +20,7 @@ from __future__ import annotations
 import json
 import os
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -50,7 +50,7 @@ def _clean(term: str) -> str:
     return _WS.sub(" ", (term or "").strip().lower())
 
 
-def ensure_ingredient_synonyms_table(conn: sqlite3.Connection) -> None:
+def ensure_ingredient_synonyms_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS ingredient_synonyms (
@@ -72,7 +72,7 @@ def ensure_ingredient_synonyms_table(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def _seed_from_file(conn: sqlite3.Connection) -> int:
+def _seed_from_file(conn: db_lib.Connection) -> int:
     """Seed a FRESH table from the git-tracked seed. Shape: a list of
     {canonical, synonyms:[...], category?, note?} groups — expanded to one row
     per (synonym -> canonical), plus a canonical->canonical identity row."""
@@ -114,7 +114,7 @@ def _seed_from_file(conn: sqlite3.Connection) -> int:
     return n
 
 
-def load_map(conn: sqlite3.Connection) -> dict:
+def load_map(conn: db_lib.Connection) -> dict:
     """(Re)load the cached synonym map from the DB. Call at startup and after
     any edit so `normalize()` sees fresh data."""
     global _MAP
@@ -143,7 +143,7 @@ def normalize(term: str) -> str:
 
 # --- CRUD for the a/c/d editor -------------------------------------------- #
 
-def list_groups(conn: sqlite3.Connection) -> list[dict]:
+def list_groups(conn: db_lib.Connection) -> list[dict]:
     """Synonyms grouped by canonical term — the editor's row model. Each synonym
     is {alias, type} so the editor can show + edit the relationship."""
     rows = conn.execute(
@@ -158,7 +158,7 @@ def list_groups(conn: sqlite3.Connection) -> list[dict]:
     return list(by_canon.values())
 
 
-def upsert_group(conn: sqlite3.Connection, canonical: str, synonyms: list,
+def upsert_group(conn: db_lib.Connection, canonical: str, synonyms: list,
                  category: Optional[str] = None, note: Optional[str] = None) -> dict:
     """Replace a canonical group. `synonyms` items may be strings (type 'synonym')
     or {alias, type} objects. Idempotent."""
@@ -194,7 +194,7 @@ def upsert_group(conn: sqlite3.Connection, canonical: str, synonyms: list,
             "category": category, "note": note}
 
 
-def delete_group(conn: sqlite3.Connection, canonical: str) -> bool:
+def delete_group(conn: db_lib.Connection, canonical: str) -> bool:
     cur = conn.execute("DELETE FROM ingredient_synonyms WHERE canonical = ?",
                        (_clean(canonical),))
     conn.commit()

@@ -24,12 +24,12 @@ re-creates the row, so a later editor save never sees stale edits.
 from __future__ import annotations
 
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from cook_store import TEXT_FIELDS, _words, text_hash
 
 
-def ensure_table(conn: sqlite3.Connection) -> None:
+def ensure_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS recipe_carry (
@@ -44,17 +44,17 @@ def ensure_table(conn: sqlite3.Connection) -> None:
         """)
 
 
-def _cached(conn: sqlite3.Connection, url: str):
+def _cached(conn: db_lib.Connection, url: str):
     """(recipe, created_at) of the cache entry for `url`, or (None, None)."""
     try:
         row = conn.execute("SELECT recipe_json, created_at FROM llm_extract_cache WHERE url_normalized = ?",
                            (url,)).fetchone()
         return (json.loads(row[0]), row[1] or "") if row and row[0] else (None, None)
-    except (sqlite3.Error, TypeError, ValueError):
+    except (db_lib.Error, TypeError, ValueError):
         return None, None
 
 
-def park(conn: sqlite3.Connection, url: str, data: dict, row_updated_at: str = "") -> bool:
+def park(conn: db_lib.Connection, url: str, data: dict, row_updated_at: str = "") -> bool:
     """Park what this row holds beyond its cache entry, on the caller's connection,
     just before the row is deleted or overwritten. Returns True when anything was parked.
 
@@ -93,7 +93,7 @@ def park(conn: sqlite3.Connection, url: str, data: dict, row_updated_at: str = "
     return True
 
 
-def merge(conn: sqlite3.Connection, url: str, recipe: dict) -> list:
+def merge(conn: db_lib.Connection, url: str, recipe: dict) -> list:
     """Lay the parked content for `url` onto `recipe` (in place). Returns a list of
     plain-language notes on what was put back or deliberately not. Does NOT remove
     the parked entry: call forget() once the row is written."""
@@ -128,7 +128,7 @@ def merge(conn: sqlite3.Connection, url: str, recipe: dict) -> list:
     return notes
 
 
-def forget(conn: sqlite3.Connection, url: str) -> None:
+def forget(conn: db_lib.Connection, url: str) -> None:
     if url:
         ensure_table(conn)
         conn.execute("DELETE FROM recipe_carry WHERE url_normalized = ?", (url,))

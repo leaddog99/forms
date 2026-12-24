@@ -30,11 +30,11 @@ only when the window has such rows; a quiet night sends nothing.
 from __future__ import annotations
 
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from collections import defaultdict
 
 
-def build_report(conn: sqlite3.Connection, *, limit: int = 100,
+def build_report(conn: db_lib.Connection, *, limit: int = 100,
                  min_group: int = 3, max_dist: float = 0.6,
                  since: str = "", tables=("master_recipes", "recipes")) -> dict:
     """Scan the un-anchored rows of `tables` and rank the weakness. Rows carrying
@@ -50,7 +50,6 @@ def build_report(conn: sqlite3.Connection, *, limit: int = 100,
     new_weak: list[dict] = []
     groups: dict = defaultdict(list)
     scanned = unmatched = 0
-    from input.pipeline import db as db_lib
     for table in tables:
         # On Postgres: anchored rows skipped in SQL and only the four fields read
         # below fetched, not whole documents (docs/postgres-optimization-log.md F2).

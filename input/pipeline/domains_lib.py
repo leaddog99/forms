@@ -31,7 +31,7 @@ from __future__ import annotations
 import json
 import os
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 import time
 from input.pipeline.db import connect as db_connect
 from input.pipeline.db import connect as _connect  # WAL busy_timeout — input/pipeline/db.py
@@ -486,7 +486,7 @@ _SITE_STATUS_COLUMNS = {
 }
 
 
-def ensure_domains_table(conn: sqlite3.Connection) -> None:
+def ensure_domains_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS domains (
@@ -917,7 +917,7 @@ def adjustment_for_url(url_or_host: str, adjustments: dict) -> Optional[dict]:
     return None
 
 
-def seed_domains(conn: sqlite3.Connection) -> int:
+def seed_domains(conn: db_lib.Connection) -> int:
     """One-time bootstrap from the shipped JSON name map. INSERT OR IGNORE so
     curator edits to the table are never clobbered on a later boot (same as
     the chapters seed). Returns the number of rows inserted."""
@@ -1044,7 +1044,7 @@ def _derive_schedule(d: dict) -> None:
         d["harvest_status"] = "ok"
 
 
-def mark_harvested(conn: sqlite3.Connection, domain: str,
+def mark_harvested(conn: db_lib.Connection, domain: str,
                    when: Optional[str] = None) -> None:
     """Stamp a successful harvest → resets the derived next_harvest_at and drops the
     domain off the worklist. Called by the publisher_refresh job on a successful
@@ -1061,7 +1061,7 @@ def mark_harvested(conn: sqlite3.Connection, domain: str,
         pass
 
 
-def preflight_domain(domain: str, conn: Optional[sqlite3.Connection] = None,
+def preflight_domain(domain: str, conn: Optional[db_lib.Connection] = None,
                      *, timeout: int = 15) -> dict:
     """ONE free direct fetch of the homepage before a harvest spends anything.
 
@@ -1146,7 +1146,7 @@ def preflight_domain(domain: str, conn: Optional[sqlite3.Connection] = None,
     return {"status": status, "detail": detail, "dead": dead}
 
 
-def mark_render_required(domain: str, conn: Optional[sqlite3.Connection] = None,
+def mark_render_required(domain: str, conn: Optional[db_lib.Connection] = None,
                          db_path: str = _DEFAULT_DB) -> None:
     """Auto-learn the JS-rendered hint: the first time a render-escalation rescues a
     recipe on this domain, flag it so future harvests fetch it with a real browser up
@@ -1205,7 +1205,7 @@ def learn_fetch_wait(domain: str, seconds: float, *, method: str, inputs: dict,
             conn.close()
 
 
-def harvest_worklist(conn: sqlite3.Connection) -> list[dict]:
+def harvest_worklist(conn: db_lib.Connection) -> list[dict]:
     """The "Due today" worklist: every SEMrush-managed, allowed domain that is NEW
     (never harvested) or DUE/overdue, each carrying its deep-link + schedule fields.
     Ordered new-first, then by oldest next_harvest_at (most overdue first). A plain
@@ -1217,14 +1217,14 @@ def harvest_worklist(conn: sqlite3.Connection) -> list[dict]:
     return out
 
 
-def list_domains(conn: sqlite3.Connection, include: str = "publishers") -> list[dict]:
+def list_domains(conn: db_lib.Connection, include: str = "publishers") -> list[dict]:
     """`include`: 'publishers' (default) = every row EXCEPT candidates;
     'candidates' = only the rows the poor-publisher signal minted and nobody has
     promoted; 'all' = both (the domains page, which keeps them in separate views).
     The default leaves candidates out so no caller lists, ranks or schedules them
     by accident."""
     ensure_domains_table(conn)
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = db_lib.Row
     where = {"publishers": "WHERE COALESCE(candidate, 0) = 0",
              "candidates": "WHERE COALESCE(candidate, 0) = 1",
              "all": ""}.get(include, "WHERE COALESCE(candidate, 0) = 0")
@@ -1276,9 +1276,9 @@ def list_domains(conn: sqlite3.Connection, include: str = "publishers") -> list[
     return rows
 
 
-def get_domain(conn: sqlite3.Connection, domain: str) -> Optional[dict]:
+def get_domain(conn: db_lib.Connection, domain: str) -> Optional[dict]:
     ensure_domains_table(conn)
-    conn.row_factory = sqlite3.Row
+    conn.row_factory = db_lib.Row
     row = conn.execute(
         "SELECT * FROM domains WHERE domain = ?", (_canon_host(domain),)
     ).fetchone()
@@ -1318,14 +1318,14 @@ def rule_defaults_for_da(da) -> dict:
     return {"keep_top_n": keep, "harvest_records": keep * per, "harvest_ttl_days": ttl}
 
 
-def domain_exists(conn: sqlite3.Connection, domain: str) -> bool:
+def domain_exists(conn: db_lib.Connection, domain: str) -> bool:
     ensure_domains_table(conn)
     return bool(conn.execute(
         "SELECT 1 FROM domains WHERE domain = ?", (_canon_host(domain),)
     ).fetchone())
 
 
-def create_domain(conn: sqlite3.Connection, domain: str, fields: dict) -> dict:
+def create_domain(conn: db_lib.Connection, domain: str, fields: dict) -> dict:
     """Insert a curator-created domain row. Raises ValueError on a blank or
     duplicate host. Unknown keys in `fields` are ignored."""
     host = _canon_host(domain)
@@ -1375,7 +1375,7 @@ def create_domain(conn: sqlite3.Connection, domain: str, fields: dict) -> dict:
     return get_domain(conn, host)
 
 
-def update_domain(conn: sqlite3.Connection, domain: str, fields: dict) -> dict:
+def update_domain(conn: db_lib.Connection, domain: str, fields: dict) -> dict:
     """Patch an existing row. Only keys in EDITABLE_FIELDS are written."""
     host = _canon_host(domain)
     if not domain_exists(conn, host):
@@ -1494,7 +1494,7 @@ def update_domain(conn: sqlite3.Connection, domain: str, fields: dict) -> dict:
     return get_domain(conn, host)
 
 
-def delete_domain(conn: sqlite3.Connection, domain: str) -> bool:
+def delete_domain(conn: db_lib.Connection, domain: str) -> bool:
     host = _canon_host(domain)
     ensure_domains_table(conn)
     cur = conn.execute("DELETE FROM domains WHERE domain = ?", (host,))
@@ -1508,7 +1508,7 @@ def delete_domain(conn: sqlite3.Connection, domain: str) -> bool:
 # semrush_ranks reference table and STORED on the row (a snapshot, stable until a
 # refresh). The corpus-relative local rank ("rank the rank") is DERIVED on read.
 
-def stamp_semrush_rank(conn: sqlite3.Connection, domain: str,
+def stamp_semrush_rank(conn: db_lib.Connection, domain: str,
                        region: str = "us") -> Optional[int]:
     """Look up `domain`'s SEMrush rank in the reference table and persist it on
     its domains row. Returns the rank (or None when the domain isn't in the file).
@@ -1532,7 +1532,7 @@ def stamp_semrush_rank(conn: sqlite3.Connection, domain: str,
     return rank
 
 
-def stamp_market_traffic(conn: sqlite3.Connection, domain: str, region: str) -> Optional[dict]:
+def stamp_market_traffic(conn: db_lib.Connection, domain: str, region: str) -> Optional[dict]:
     """Copy `domain`'s semrush_ranks row for `region` (its home market) onto its
     domains row as market_db / market_traffic / market_keywords / market_rank.
     Returns the row copied, or None when there is no such row."""
@@ -1552,7 +1552,7 @@ def stamp_market_traffic(conn: sqlite3.Connection, domain: str, region: str) -> 
     return {"region": region, "rank": r[0], "keywords": r[1], "traffic": r[2]}
 
 
-def refresh_all_semrush_ranks(conn: sqlite3.Connection, region: str = "us") -> dict:
+def refresh_all_semrush_ranks(conn: db_lib.Connection, region: str = "us") -> dict:
     """Re-stamp every domain's semrush_rank from the current semrush_ranks table —
     run after importing a fresh ranks file. Matched by the domain's exact host OR
     its two-part root (so subdomains inherit their root's rank). Returns
@@ -1587,7 +1587,7 @@ def refresh_all_semrush_ranks(conn: sqlite3.Connection, region: str = "us") -> d
     return {"matched": matched, "total": total, "region": region}
 
 
-def _semrush_rank_local(conn: sqlite3.Connection, row: dict) -> Optional[int]:
+def _semrush_rank_local(conn: db_lib.Connection, row: dict) -> Optional[int]:
     """BCC rank for a domain row: how it ranks among ONLY our ALLOWED domains
     that carry a SEMrush rank (1 = most-traffic publisher). DERIVED, not stored.
     Blocked domains (allowed=0) keep their raw semrush_rank but get no BCC rank —
@@ -1603,7 +1603,7 @@ def _semrush_rank_local(conn: sqlite3.Connection, row: dict) -> Optional[int]:
     return int(n) + 1
 
 
-def recipes_for_domain(conn: sqlite3.Connection, domain: str) -> dict:
+def recipes_for_domain(conn: db_lib.Connection, domain: str) -> dict:
     """Live lookup of the recipes sourced from a domain, split master vs user.
 
     Returns ``{"master": {"count", "items"}, "user": {"count", "items"}}``
@@ -1894,7 +1894,7 @@ def get_poor_publisher_hosts(db_path: str = _DEFAULT_DB) -> set:
     return _POOR_CACHE
 
 
-def refresh_poor_publisher_flags(conn: Optional[sqlite3.Connection] = None,
+def refresh_poor_publisher_flags(conn: Optional[db_lib.Connection] = None,
                                  db_path: str = _DEFAULT_DB, *,
                                  min_samples: Optional[int] = None,
                                  threshold: Optional[float] = None) -> dict:
@@ -2100,7 +2100,7 @@ def get_blocked_root_domains(db_path: str = _DEFAULT_DB) -> set:
     return blocked | extra
 
 
-def seed_disallowed_domains(conn: sqlite3.Connection, hosts) -> int:
+def seed_disallowed_domains(conn: db_lib.Connection, hosts) -> int:
     """Seed the batch's hardcoded disallowed list into the table as
     ``allowed = 0`` rows so the table becomes the source of truth. Existing
     rows are forced to allowed=0 (a curator can re-allow later). Returns the

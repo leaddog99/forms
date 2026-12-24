@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import json
 import re
-import sqlite3
+from input.pipeline import db as db_lib
 from typing import Optional
 
 from input.pipeline import interludes as I
@@ -150,7 +150,7 @@ Each line is: name | shown name | chapter | about it.
 === END ==="""
 
 
-def draft(conn: sqlite3.Connection, key: Optional[str] = None, *, subject: Optional[dict] = None) -> dict:
+def draft(conn: db_lib.Connection, key: Optional[str] = None, *, subject: Optional[dict] = None) -> dict:
     """Draft an interlude -> {interlude: {...fields, dishes:[{dish, display_name, blurb}]}, model,
     candidates: n}. `key` drafts a stored interlude; `subject` ({subject_kind, cuisine_key,
     place_key, subject_text}) drafts one not yet saved. Saves nothing. Raises LookupError

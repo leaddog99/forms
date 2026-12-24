@@ -30,7 +30,7 @@ dish has links here.
 from __future__ import annotations
 
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -49,7 +49,7 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def ensure_places_tables(conn: sqlite3.Connection) -> None:
+def ensure_places_tables(conn: db_lib.Connection) -> None:
     """Idempotent. Creates only its own two tables (never ALTERs `dishes`).
 
     NEVER COMMITS when the tables already exist (audit 2026-11-28): every function
@@ -108,13 +108,13 @@ def _place_row(r) -> dict:
 _PLACE_COLS = "key, name, kind, parent_key, also_known, notes, sort_order"
 
 
-def get_place(conn: sqlite3.Connection, key: str) -> Optional[dict]:
+def get_place(conn: db_lib.Connection, key: str) -> Optional[dict]:
     ensure_places_tables(conn)
     r = conn.execute(f"SELECT {_PLACE_COLS} FROM places WHERE key = ?", (key,)).fetchone()
     return _place_row(r) if r else None
 
 
-def upsert_place(conn: sqlite3.Connection, *, key: str, name: str, kind: str,
+def upsert_place(conn: db_lib.Connection, *, key: str, name: str, kind: str,
                  parent_key: Optional[str] = None, also_known: Optional[list] = None,
                  notes: Optional[str] = None, sort_order: Optional[int] = None) -> dict:
     """Create a place or update its details. Raises ValueError on a bad kind, a
@@ -162,7 +162,7 @@ def upsert_place(conn: sqlite3.Connection, *, key: str, name: str, kind: str,
     return get_place(conn, key)
 
 
-def descendants(conn: sqlite3.Connection, key: str) -> list[str]:
+def descendants(conn: db_lib.Connection, key: str) -> list[str]:
     """`key` and every place beneath it."""
     ensure_places_tables(conn)
     rows = conn.execute(
@@ -176,7 +176,7 @@ def descendants(conn: sqlite3.Connection, key: str) -> list[str]:
     return [r[0] for r in rows]
 
 
-def ancestors(conn: sqlite3.Connection, key: str) -> list[dict]:
+def ancestors(conn: db_lib.Connection, key: str) -> list[dict]:
     """The place itself, then its parent, up to the country."""
     out, seen = [], set()
     cur = get_place(conn, key)
@@ -187,12 +187,12 @@ def ancestors(conn: sqlite3.Connection, key: str) -> list[dict]:
     return out
 
 
-def path_name(conn: sqlite3.Connection, key: str) -> str:
+def path_name(conn: db_lib.Connection, key: str) -> str:
     """'Metsovo, Epirus, Greece'."""
     return ", ".join(p["name"] for p in ancestors(conn, key))
 
 
-def link_dish(conn: sqlite3.Connection, dish_name: str, place_key: str, *, role: str = "origin",
+def link_dish(conn: db_lib.Connection, dish_name: str, place_key: str, *, role: str = "origin",
               basis: str = "curator", evidence: Optional[str] = None,
               confirmed: Optional[bool] = None, note: Optional[str] = None) -> dict:
     """Attach a dish to a place, or change an existing link. A curator's link is
@@ -232,7 +232,7 @@ def link_dish(conn: sqlite3.Connection, dish_name: str, place_key: str, *, role:
     return next(p for p in places_for_dish(conn, dish_name) if p["place_key"] == place_key)
 
 
-def unlink_dish(conn: sqlite3.Connection, dish_name: str, place_key: str) -> bool:
+def unlink_dish(conn: db_lib.Connection, dish_name: str, place_key: str) -> bool:
     """Remove one link. The dish name is matched without regard to case, like the
     dishes table's own key, and the dish row need not exist any more."""
     ensure_places_tables(conn)
@@ -242,7 +242,7 @@ def unlink_dish(conn: sqlite3.Connection, dish_name: str, place_key: str) -> boo
     return cur.rowcount > 0
 
 
-def unlink_all_for_dish(conn: sqlite3.Connection, dish_name: str, *, commit: bool = True) -> int:
+def unlink_all_for_dish(conn: db_lib.Connection, dish_name: str, *, commit: bool = True) -> int:
     """Called when a dish is deleted, so no link is left pointing at nothing.
     `commit=False` lets the caller keep it inside its own transaction."""
     ensure_places_tables(conn)
@@ -252,7 +252,7 @@ def unlink_all_for_dish(conn: sqlite3.Connection, dish_name: str, *, commit: boo
     return cur.rowcount
 
 
-def places_for_dish(conn: sqlite3.Connection, dish_name: str) -> list[dict]:
+def places_for_dish(conn: db_lib.Connection, dish_name: str) -> list[dict]:
     """A dish's links, most specific place first, each with its readable path."""
     ensure_places_tables(conn)
     rows = conn.execute(
@@ -267,7 +267,7 @@ def places_for_dish(conn: sqlite3.Connection, dish_name: str) -> list[dict]:
     return out
 
 
-def dishes_for_place(conn: sqlite3.Connection, key: str, *, include_descendants: bool = True,
+def dishes_for_place(conn: db_lib.Connection, key: str, *, include_descendants: bool = True,
                      confirmed_only: bool = False) -> list[dict]:
     """Dishes linked to a place and, by default, to any place beneath it. One row
     per link, so a dish claimed by two localities of a region appears for each."""
@@ -291,7 +291,7 @@ def dishes_for_place(conn: sqlite3.Connection, key: str, *, include_descendants:
              "note": r[10]} for r in rows]
 
 
-def list_places(conn: sqlite3.Connection) -> list[dict]:
+def list_places(conn: db_lib.Connection) -> list[dict]:
     """Every place, parents before children, with two counts each: `dishes_here`
     (linked to exactly this place) and `dishes_total` (this place and everything
     beneath it, each dish counted once)."""
@@ -326,7 +326,7 @@ def list_places(conn: sqlite3.Connection) -> list[dict]:
 # bulk, and removing or merging a place.
 # ---------------------------------------------------------------------------
 
-def make_key(conn: sqlite3.Connection, name: str, parent_key: Optional[str]) -> str:
+def make_key(conn: db_lib.Connection, name: str, parent_key: Optional[str]) -> str:
     """A stable slug for a NEW place: the parent's key, a dash, the name in plain
     lower-case letters ('gr-epirus' + 'Arta' -> 'gr-epirus-arta'). The curator
     never types a key; a number is added if the slug is taken."""
@@ -342,7 +342,7 @@ def make_key(conn: sqlite3.Connection, name: str, parent_key: Optional[str]) -> 
     return key
 
 
-def update_link(conn: sqlite3.Connection, dish_name: str, place_key: str, *,
+def update_link(conn: db_lib.Connection, dish_name: str, place_key: str, *,
                 role: Optional[str] = None, confirmed: Optional[bool] = None,
                 note: Optional[str] = None) -> Optional[dict]:
     """Change one existing link in place. Accepting a proposal sets `confirmed`
@@ -374,7 +374,7 @@ def update_link(conn: sqlite3.Connection, dish_name: str, place_key: str, *,
     return next((p for p in places_for_dish(conn, dish_name) if p["place_key"] == place_key), None)
 
 
-def confirm_links(conn: sqlite3.Connection, key: str, *, include_descendants: bool = True,
+def confirm_links(conn: db_lib.Connection, key: str, *, include_descendants: bool = True,
                   basis: Optional[str] = None) -> int:
     """Accept every unconfirmed link at a place (and beneath it). `basis` narrows
     it to one kind of proposal, e.g. only the country-level 'field' links.
@@ -396,7 +396,7 @@ def confirm_links(conn: sqlite3.Connection, key: str, *, include_descendants: bo
     return cur.rowcount
 
 
-def blockers(conn: sqlite3.Connection, key: str) -> dict:
+def blockers(conn: db_lib.Connection, key: str) -> dict:
     """What stands in the way of deleting a place: places beneath it, and dishes
     linked to exactly it."""
     ensure_places_tables(conn)
@@ -405,7 +405,7 @@ def blockers(conn: sqlite3.Connection, key: str) -> dict:
     return {"children": children, "links": int(links)}
 
 
-def delete_place(conn: sqlite3.Connection, key: str) -> bool:
+def delete_place(conn: db_lib.Connection, key: str) -> bool:
     """Remove a place that nothing depends on. Raises ValueError, saying what is
     in the way, when it has places beneath it or dishes linked to it: those are
     moved first (merge_place) or removed first, never dropped silently."""
@@ -426,7 +426,7 @@ def delete_place(conn: sqlite3.Connection, key: str) -> bool:
     return True
 
 
-def merge_place(conn: sqlite3.Connection, key: str, into_key: str) -> dict:
+def merge_place(conn: db_lib.Connection, key: str, into_key: str) -> dict:
     """Fold one place into another: every dish link and every place beneath `key`
     moves to `into_key`, then `key` is removed. When a dish is linked to both, one
     link survives - the confirmed one, else the target's - so nothing is counted

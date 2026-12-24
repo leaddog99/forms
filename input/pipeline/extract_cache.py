@@ -38,7 +38,7 @@ per-user usage queries can total tokens saved alongside actual spend.
 """
 import hashlib
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as _connect  # WAL busy_timeout — input/pipeline/db.py
 from datetime import datetime, timedelta, timezone
 from typing import Optional
@@ -50,7 +50,7 @@ from typing import Optional
 EXTRACT_CACHE_TTL_DAYS = 30
 
 
-def ensure_llm_extract_cache_table(conn: sqlite3.Connection) -> None:
+def ensure_llm_extract_cache_table(conn: db_lib.Connection) -> None:
     """Create the url-only-PK cache table; rebuild from any legacy schema.
 
     The legacy schemas (composite PK on (url, model, prompt_version), or the

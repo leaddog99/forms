@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from input.pipeline.db import connect as db_connect
 import sys
 from datetime import datetime, timezone, timedelta
@@ -42,7 +42,7 @@ def _cutoff_iso(days: int) -> str:
     return (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
 
 
-def refresh_stale(conn: sqlite3.Connection, days: int) -> int:
+def refresh_stale(conn: db_lib.Connection, days: int) -> int:
     """Re-score rows whose moz_last_scored is null or older than `days`."""
     cutoff = _cutoff_iso(days)
     rows = conn.execute(
@@ -85,7 +85,7 @@ def refresh_stale(conn: sqlite3.Connection, days: int) -> int:
     return rescored
 
 
-def prune_orphans(conn: sqlite3.Connection) -> int:
+def prune_orphans(conn: db_lib.Connection) -> int:
     """Delete metabase_url rows no recipe currently references."""
     # Collect referenced URLs from the recipes table. Each recipe's data is
     # a JSON blob; pull _source.originalUrl and normalize defensively.

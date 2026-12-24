@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import sqlite3
+from input.pipeline import db as db_lib
 from datetime import datetime, timezone
 from typing import Optional
 
@@ -29,7 +29,7 @@ TEXT_FIELDS = ("name", "recipeYield", "description", "notes",
                "recipeIngredient", "recipeInstructions")
 
 
-def ensure_table(conn: sqlite3.Connection) -> None:
+def ensure_table(conn: db_lib.Connection) -> None:
     conn.execute(
         """
         CREATE TABLE IF NOT EXISTS recipe_cooks (
@@ -77,7 +77,7 @@ def text_hash(recipe: dict) -> str:
                           .encode("utf-8")).hexdigest()[:32]
 
 
-def remember(conn: sqlite3.Connection, url_normalized: str, cook: dict,
+def remember(conn: db_lib.Connection, url_normalized: str, cook: dict,
              built_from: dict) -> bool:
     """Keep `cook` for this address, stamped with the hash of `built_from` (the
     recipe text the rework read). Returns True when stored."""
@@ -101,7 +101,7 @@ def remember(conn: sqlite3.Connection, url_normalized: str, cook: dict,
     return True
 
 
-def recall(conn: sqlite3.Connection, url_normalized: str, recipe: dict) -> Optional[dict]:
+def recall(conn: db_lib.Connection, url_normalized: str, recipe: dict) -> Optional[dict]:
     """The kept rework for this address when it was built from the SAME text as
     `recipe`, else None (none kept, or the recipe has changed since)."""
     if not url_normalized:
