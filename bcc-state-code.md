@@ -21,14 +21,29 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 **The recipe form in tabs (dcb420a, 9468ace).** The top shows the name, the summary score (the decisive figure and its sentence; a video with no OU says why), the description, times and categories beside the picture, the screenshot and the video. The picture's edit (pencil) and expand icons sit in its corner (image-well.js `onExpand`). Tabs: Import (an empty form opens on it), Recipe, Cook view (the rework button lives here now; the tab says ready / failed / not built), Chef's notes, Story, Equipment, Source (chapter/dish/domain/channel, whose arrows open their editors via `LibraryShell.fieldLaunchers`), Scoring (the tab shows the figure). **`LibraryShell.tabs`** is the dish form's tab row lifted into the shell; the dish form uses it too. DIRECTION: every admin form moves to it, one at a time; **domains next (12-24)**. The recipe form still needs more admin work, and a member-editable version is to be designed: "not so fast".
 
-**Old YouTube imports had no figures.** The 4 YouTube imports in `recipes` were saved before 5c85957, so they had no `capture.video`: no views, no score, and the re-read job skips them (it only re-reads videos that have figures). Backfilled 12-23 night by one paced script (a watch-page read every 25-40s, then rate_for_dish). Results: Mom's Famous Fresh Tomato Sauce OU +69.1 (106,466 views a day, 4,692× its channel's typical); Poached Salmon (The Vivaldi Way) +53.1; the two Carne Asada videos +6.0 and +10.3. Also, 24 master rows have neither `_master.video` nor `capture.video`: not looked at yet.
+**Old YouTube imports had no figures.** The 4 YouTube imports in `recipes` were saved before 5c85957, so they had no `capture.video`: no views, no score, and the re-read job skips them (it only re-reads videos that have figures). Backfilled 12-23 night by one paced script (a watch-page read every 25-40s, then rate_for_dish). Results: Mom's Famous Fresh Tomato Sauce OU +69.1 (106,466 views a day, 4,692× its channel's typical); Poached Salmon (The Vivaldi Way) +53.1; the two Carne Asada videos +6.0 and +10.3. The 24 master rows with a YouTube capture and no figures (imports promoted to master) were backfilled the same way: 18 got an OU (Bruno's cod +43.7, 40 Clove Chicken +28.6 ...). 2 are too young (Christmas Eve Shrimp Cocktail, French Restaurant Baked Cod), and the nightly re-read takes them; 2 have channels too small to judge; 2 have no channel figure.
+
+**Overnight 12-23 → 12-24 (4cdc3d1). NEEDS bcc_restart.bat for the two Python fixes.**
+- Domains, two bugs that damaged data. (1) Opening a domain applied its inferred harvest mode's preset over the stored fetch fields, and Save or Refresh stored it: 11 learned render flags would clear, and 7 unblocker sites would switch to paid renders. Now the mode is only marked on open. (2) A blank paywall discount wiped measured verdicts with no discount (no penalty, inconclusive) on every save; a blank now clears only a hand-set one (domains_lib.update_domain).
+- YouTube search: next pages read through the unblocker now count toward the paid cap and go in the ledger.
+- From the review of today's forms: a dish save kept a blank YouTube line on screen; Enter in a YouTube line threw; "Use the web lines" kept a stale change baseline; Enter on the expand icon opened the edit dialog; a tab now sizes every box in its panel when it opens; the header score gives a reason for every missing figure.
+- Domains findings NOT fixed yet (for the tabs work):
+  - The paywall default for the recipe check is now honoured on the screen only; refresh-top still gets an explicit value.
+  - Refresh mixes unsaved form values with saved database values (filters, trust, etc.).
+  - The two TTL boxes never sync (switching source after editing loses the edit).
+  - The form reads `f_recipe_path` and `f_exclude_words`, which no longer exist: alisoneroman.com is path-scoped invisibly, and Save writes a blank exclude_words.
+  - A 409 from Process selected on a gated site shows "stream disconnected".
+  - The language select can blank an unknown stored code.
+  - Ticking cohort rows marks the form unsaved.
+  - After a Save the button reads "Save", not "Saved".
+  - A bad filter value saves without error.
+  - The restore-after-reload draft misses the source and mode radios.
 
 **Language.** Greek pages kept in master_recipes: 1,534, of which 0 are stored in Greek. Extraction translates to English, and since 11-27 a failed translation raises.
 
 **Open:**
 - Domains form to tabs (tomorrow), then the other editors with 4+ blocks; probably not the 1-3 block ones (chefs, classes, places, product collections, training, ws_taxonomy).
 - The recipe form: more admin work; the member-editable form.
-- The 24 master rows with a YouTube capture and no figures.
 - Read the first dish refresh that uses per-dish YouTube lines.
 - Offered, not decided: the field kit's copy icon overlapping long values; hiding Domain (youtube.com) when a Channel is shown.
 - `test_dish_parent_links.py` fails 5 (a Postgres query run against SQLite), from before this work.
