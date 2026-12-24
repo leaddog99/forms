@@ -29,8 +29,10 @@ Running state log for the recipe forms project. Append-only style; prune as item
 - Biggest: save_recipe_api, pg_compat, dishes, cuisines, vector_store, review_store, backup_db, affiliate_programs, chapters, auth, domains_lib.
 - Still open: enrich/db.py (enrich.db) to Postgres, or retire it.
 
+**SQLite removal, phase 1 DONE (1e55082).** db.py exports Connection, Cursor, Row and the error classes. 67 app modules use `db_lib.<Name>` instead (571 sites), and files importing sqlite3 went from 91 to 24. The 24 are db.py, pg_compat, backup_db/backup_check, pgmigrate, enrich, experiments, and the tests that build `:memory:` databases. The names still point at sqlite3's classes, so behaviour is unchanged. Verified: every module compiles and imports, lint is unchanged, the tests match HEAD, and the PG smoke test passes. Needs bcc_restart.bat to be live (harmless either way). Phases left: 2 drop the SQLite branches (PRAGMA, sqlite_master, the SQLite half of `db_lib.sql`, `is_pg()` else-arms); 3 native jsonb for the 162 json_extract/json_set; 4 delete pg_compat's translation, re-point the db.py names, move the tests to Postgres, retire pgmigrate and the SQLite side of backup_db/backup_check; 5 enrich.db.
+
 **Open:**
-- SQLite removal: agree the plan, then do it in phases.
+- SQLite removal phases 2-5 (above).
 - Domains form to tabs and its 10 findings (in the entry below), carried over from today.
 - Not committed and not part of this work: the SEMrush exports moved into input/semrush/_superseded plus the new exports, docs/foodnetwork-best-recipes-jobs.md, bailey_lockdown.log.
 
