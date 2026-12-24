@@ -9,6 +9,32 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-22 → 12-23 — kit renames; imported videos scored; the nightly re-read of young videos; YouTube search per dish; the recipe form in tabs; shellkit
+
+**12-22 (commits 6c6edbe → 37d31b0).** Morning check email leads with a verdict. Listen-to-a-video on request; the video readers moved to videokit and voicekit, and callers follow the kits' clearer names (the f2n/mbg/dpi apps need their restarts for the renames). Tests that had fallen behind pass again. An imported YouTube video now gets the figures a kept one has (`_source.capture.video`, rated by `video_ou.rate_for_dish`); Shorts are scored like any video; short links resolve. A video read under 14 days after upload is compared with nothing (no score, no OU), and the chip says why. New private repo `leaddog99/shellkit`.
+
+**Scoring block (ce72577).** Redesigned on a Claude Design canvas (https://claude.ai/artifact/QwXbwRzJsJZ5RJGuxZRTKQ): four questions an admin asks (which dish, where it came from, do people use it, how strong against its peers), led by one figure (Opportunity for a page, Video OU for a video).
+
+**`video_reread` scheduled job (ce72577), every 24h.** It re-reads videos that were read when they were too young to judge, once they are old enough (`python -m input.pipeline.video_ou reread [--dry-run]`). On its first run 4 of 6 got an OU. Its row in scheduled jobs is added at BCC startup.
+
+**YouTube search per dish (09a2d2a).** The dish form's Search tab has a YouTube block: on or off (missing = yes), Videos kept (default 5, 1-20), and the dish's own video lines (default: made from its web lines), up to 60 results a line via continuation pages. The System settings `video_search` and `video_seats` are gone (now per dish), plus three unused video settings. New setting: video floor for a foreign-language line, 50%. Every video reading records the hl language of the line that found it, so curves can be fitted per language later. Not yet run in a real dish refresh. `video_lane_read_max` (40) still caps watch reads a run.
+
+**The recipe form in tabs (dcb420a, 9468ace).** The top shows the name, the summary score (the decisive figure and its sentence; a video with no OU says why), the description, times and categories beside the picture, the screenshot and the video. The picture's edit (pencil) and expand icons sit in its corner (image-well.js `onExpand`). Tabs: Import (an empty form opens on it), Recipe, Cook view (the rework button lives here now; the tab says ready / failed / not built), Chef's notes, Story, Equipment, Source (chapter/dish/domain/channel, whose arrows open their editors via `LibraryShell.fieldLaunchers`), Scoring (the tab shows the figure). **`LibraryShell.tabs`** is the dish form's tab row lifted into the shell; the dish form uses it too. DIRECTION: every admin form moves to it, one at a time; **domains next (12-24)**. The recipe form still needs more admin work, and a member-editable version is to be designed: "not so fast".
+
+**Old YouTube imports had no figures.** The 4 YouTube imports in `recipes` were saved before 5c85957, so they had no `capture.video`: no views, no score, and the re-read job skips them (it only re-reads videos that have figures). Backfilled 12-23 night by one paced script (a watch-page read every 25-40s, then rate_for_dish). Results: Mom's Famous Fresh Tomato Sauce OU +69.1 (106,466 views a day, 4,692× its channel's typical); Poached Salmon (The Vivaldi Way) +53.1; the two Carne Asada videos +6.0 and +10.3. Also, 24 master rows have neither `_master.video` nor `capture.video`: not looked at yet.
+
+**Language.** Greek pages kept in master_recipes: 1,534, of which 0 are stored in Greek. Extraction translates to English, and since 11-27 a failed translation raises.
+
+**Open:**
+- Domains form to tabs (tomorrow), then the other editors with 4+ blocks; probably not the 1-3 block ones (chefs, classes, places, product collections, training, ws_taxonomy).
+- The recipe form: more admin work; the member-editable form.
+- The 24 master rows with a YouTube capture and no figures.
+- Read the first dish refresh that uses per-dish YouTube lines.
+- Offered, not decided: the field kit's copy icon overlapping long values; hiding Domain (youtube.com) when a Channel is shown.
+- `test_dish_parent_links.py` fails 5 (a Postgres query run against SQLite), from before this work.
+
+---
+
 ## Session log — 2026-12-21 (evening) — video PA/DA/OU; YouTube's own search; cue repair (v5); paid-service outage guard; GB cost ledger; dish_recover
 
 **Video PA/DA/OU (input/pipeline/video_ou.py; design for the universal score S in docs/universal-score.md).** PA = 20·log10(views a day), DA = the same of the channel's typical, a per-chapter line PA ~ DA shrunk toward the all-chapters line (weight n/(n+25)); OU = PA − expected PA. Fits live in `ou_fits(lane, chapter, ...)` (lane 'video'); `python -m input.pipeline.video_ou fit|backfill|all`. Excluded from fits: Shorts, reads under `video_min_age_days` (14) after upload, channels under DA 20 (= `video_min_views_per_day`). First fit: 2,489 videos, PA = 12.5 + 0.54·DA, spread 14.7; 509 of 695 saved videos have an OU. Watch reads now also record likes, comments, comments a day, subscribers and age. Seated videos are now TAKEN IN OU ORDER (was the ×channel ratio). Shown: "Video OU" chip on the recipe form; the dish page's Videos kept rows redesigned (still, length, recap of views/likes/comments/subscribers, OU and PA·DA).
