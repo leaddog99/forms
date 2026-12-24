@@ -230,7 +230,7 @@
 
         <section class="ed-block">
           <h3 class="ed-block-label">Top 10 recipes <span class="ed-count" id="top10count"></span></h3>
-          <p class="ed-notes-help" style="margin:0 0 12px">The chapter’s top 10 recipes across its dishes, by the OU/power blend — recomputed each dish refresh.</p>
+          <p class="ed-notes-help" style="margin:0 0 12px">The chapter’s top 10 recipes across its dishes, by final score (70% OU score, 30% power score, each against this chapter’s pages in the book) — recomputed each night.</p>
           <ol class="ed-t10" id="top10list"><li class="ed-empty-fit">Loading…</li></ol>
         </section>
 
@@ -321,15 +321,15 @@
             : `<span class="ed-t10-thumb"></span>`;
           const host = rec.site_name || (rec.source_url || '').replace(/^https?:\/\//, '').split('/')[0];
           const sub = [host, rec.dish].filter(Boolean).map(escapeHtml).join(' · ');
-          const ou = (typeof rec.ou === 'number') ? rec.ou.toFixed(1) : '—';
-          const dapa = `DA ${rec.da == null ? '—' : Math.round(rec.da)} · PA ${rec.pa == null ? '—' : Math.round(rec.pa)}`;
+          const n = v => (typeof v === 'number') ? Math.round(v) : '—';
+          const parts = `OU ${n(rec.ou_score)} · power ${n(rec.power_score)}`;
           return `<a class="ed-t10-row" href="${escapeHtml(href)}" target="_blank" rel="noopener" title="Open in BCC">
               <span class="ed-t10-rank">${i + 1}</span>
               ${thumb}
               <span class="ed-t10-main"><span class="ed-t10-name">${escapeHtml(rec.name)}</span><span class="ed-t10-sub">${sub}</span></span>
               <span class="ed-t10-metrics">
-                <span class="ed-t10-ouline"><span class="ed-t10-ou">${ou}<small>OU</small></span></span>
-                <span class="ed-t10-dapa">${dapa}</span>
+                <span class="ed-t10-ouline"><span class="ed-t10-ou">${n(rec.final_score)}<small>score</small></span></span>
+                <span class="ed-t10-dapa">${parts}</span>
               </span>
             </a>`;
         }).join('');

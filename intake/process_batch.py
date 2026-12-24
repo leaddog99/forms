@@ -158,22 +158,17 @@ def pre_scored_from_entry(entry: dict) -> dict:
         "moz_http_code": int(code) if code is not None else None,
     }, stamp_paywall=False)
 
-    # The two in-cohort percentile ranks rank_by_blend stamped on the entry
-    # (0..1) — carried as 0-100 so the authority commentary can place the page on
-    # the exceptionality×clout 2x2, not just read raw OU. Cohort-derived, so they
-    # stay here rather than in the shared Moz writer.
-    # A percentile is meaningless without the cohort it was ranked within, so a
-    # degenerate cohort (no field stats, or all-zero power) yields no percentile
-    # rather than 0.0.
+    # The page's OU score and power score (0-100 against the book's pages in its
+    # chapter, blend.rank_by_page_score) — the same two figures every display
+    # shows, so the authority commentary places the page on the
+    # exceptionality×clout 2x2 with the numbers the reader sees. Refreshed each
+    # night with the chapter cut points (chapters.restamp_book_scores).
+    if entry.get("ou_score") is not None:
+        out["ouPercentile"] = entry["ou_score"]
+    if entry.get("power_score") is not None:
+        out["powerPercentile"] = entry["power_score"]
     field = entry.get("_field") or {}
     _cohort_ok = bool(field.get("n")) and float(field.get("avg_power") or 0) > 0
-    if _cohort_ok:
-        ou_pct = entry.get("ou_pct")
-        if ou_pct is not None:
-            out["ouPercentile"] = round(float(ou_pct) * 100, 1)
-        power_pct = entry.get("power_pct")
-        if power_pct is not None:
-            out["powerPercentile"] = round(float(power_pct) * 100, 1)
     # Field context (dish-level) — the absolute clout of the field + any
     # geo/site restriction in the query, for the editorial commentary. Same
     # rule: an all-zero field is one we failed to measure, not a field of

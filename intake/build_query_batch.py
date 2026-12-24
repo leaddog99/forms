@@ -72,7 +72,7 @@ from input.pipeline.config import (  # noqa: E402
     POWER_BLEND_WEIGHT,
     SERPAPI_MAX_PAGES as _CFG_SERPAPI_MAX_PAGES,
 )
-from input.pipeline.blend import rank_by_blend                              # noqa: E402
+from input.pipeline.blend import rank_by_page_score                         # noqa: E402
 from input.pipeline.url_utils import normalize_url, root_domain             # noqa: E402
 from input.pipeline.validators import (score_recipe_text,          # noqa: E402
                                        recipe_phrase_lang_available,
@@ -2092,18 +2092,55 @@ def _min_ou_filter(entries: list[dict], *,
     return kept, dropped
 
 
+def dish_chapter(dish: Optional[str]) -> str:
+    """The dish's chapter, '' when unset or unknown (read like
+    dish_source_language: the name is the identity)."""
+    if not dish:
+        return ""
+    try:
+        from input.pipeline.db import connect as db_connect
+        with db_connect("file:recipes.db?mode=ro", uri=True, timeout=5) as conn:
+            row = conn.execute("SELECT chapter FROM dishes WHERE name = ?", (dish,)).fetchone()
+        return (row[0] or "") if row else ""
+    except Exception:
+        return ""
+
+
+def _rank_entries(entries: list[dict], chapter: str) -> list[dict]:
+    """rank_by_page_score on a read-only connection. When the database cannot
+    be opened the ranking still runs, against the pages' own figures (scope
+    'pool': load_score_cuts finds no cut points), rather than stopping the
+    batch at its last step."""
+    from input.pipeline.db import connect as db_connect
+    try:
+        conn = db_connect("file:recipes.db?mode=ro", uri=True, timeout=5)
+    except Exception as e:
+        print(f"      (the book's cut points could not be read: {e}; ranking against these pages)")
+        conn = None
+    try:
+        return rank_by_page_score(entries, chapter or None, conn, da_eff_key="_da_eff")
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+
 def _rank_blended(entries: list[dict], top_n_final: int,
                   reserve_n: int = 0,
-                  line_quotas: Optional[dict] = None) -> tuple[list[dict], list[dict]]:
-    """Final ranking: the canonical OU/power percentile blend (see
-    input.pipeline.blend.rank_by_blend). Returns (winners, reserve): the top
-    top_n_final winners, plus the next `reserve_n` ranked as a backfill pool
+                  line_quotas: Optional[dict] = None,
+                  chapter: str = "") -> tuple[list[dict], list[dict]]:
+    """Final ranking: each page's final score against the book's pages in the
+    dish's chapter (input.pipeline.blend.rank_by_page_score), the paywall-
+    adjusted DA (`_da_eff`) setting its OU bar. Returns (winners, reserve): the
+    top top_n_final winners, plus the next `reserve_n` ranked as a backfill pool
     for the save loop (when a winner fails extract/save-gate, the next reserve
     candidate takes its slot so the dish still lands top_n_final). Every entry
     gets a continuous 1-indexed `rank`, so a promoted reserve keeps a truthful
-    blend rank. Entries already carry `ou`, `da`, `pa`; rank_by_blend stamps
-    `power`, `ou_pct`, `power_pct`, `blend_score`."""
-    ranked = rank_by_blend(entries)
+    rank. Entries carry `da`, `pa`; the ranking stamps `book_ou`, `power`,
+    `ou_score`, `power_score`, `final_score`."""
+    ranked = _rank_entries(entries, chapter)
     for rank, e in enumerate(ranked, start=1):
         e["rank"] = rank
     final = ranked[:top_n_final]
@@ -2154,9 +2191,9 @@ def _predict_pa_from_fit(ou_fit: dict, da: float) -> Optional[float]:
 
 def _apply_paywall_remap(entries: list[dict]) -> int:
     """SELECTION-side paywall correction (pa_gap_v1): lower a gated publisher's
-    EXPECTATIONS BAR before the OU fit + rank_by_blend, so the winner SELECTOR
-    stops penalizing the paywall. Mirrors the display-side adjustment in
-    score_data_points_for_dish.
+    EXPECTATIONS BAR before the OU fit and the ranking (rank_by_page_score), so
+    the winner SELECTOR stops penalizing the paywall. The same adjustment the
+    stored cohort applies (chapters._score_dish_points).
 
     Stamps `_da_eff` — the DA the walled section behaves like — and leaves `da`
     and `pa` as the measurements they are. The previous version rewrote `pa` in
@@ -2528,16 +2565,17 @@ def build_batch(
         entries, dropped_low_ou = _min_ou_filter(entries, drop_below_threshold=not foreign_locale)
     print(f"      => {len(entries)} pages go on, {len(dropped_low_ou)} removed.")
 
+    _chapter = dish_chapter(dish)
     print(f"\nSTEP 7 of 7 - RANKING. Each page's score is {100 - POWER_BLEND_WEIGHT:.0f}% its OU and "
           f"{POWER_BLEND_WEIGHT:.0f}% its power (page plus site authority), each taken as its standing among "
-          f"this dish's pages. The best {top_n_final} are chosen.")
+          f"the book's {_chapter + ' ' if _chapter else ''}pages. The best {top_n_final} are chosen.")
     # Keep a reserve (the next top_n_final ranked) so the save loop can backfill
     # to top_n_final when a winner fails extract/save — "ensure 10 if available".
     _line_quotas = {_line_key(r): int(r.get("keep") or 0)
                     for r in (query_rows or []) if int(r.get("keep") or 0) > 0}
     _cc("ranking")
     final, reserve = _rank_blended(entries, top_n_final, reserve_n=top_n_final,
-                                   line_quotas=_line_quotas)
+                                   line_quotas=_line_quotas, chapter=_chapter)
     print(f"      => {len(final)} pages chosen; {len(reserve)} more are held in reserve in case one of "
           f"them cannot be saved.")
 
@@ -2618,24 +2656,22 @@ def build_batch(
                 _c = _cand_by_url.get(_e["url"]) or {}
                 _e["da"], _e["pa"] = _c.get("da"), _c.get("pa")
                 _e["ou"] = _c.get("ou")
-                if isinstance(_e.get("da"), (int, float)) and isinstance(_e.get("pa"), (int, float)):
-                    _e["power"] = float(_e["da"]) + float(_e["pa"])
                 _e["_salvaged"] = "unblocker"
                 if _c:
                     _c["rescued"] = True
                 # Insert BY MERIT, not at the tail (first run 2026-08-25: an
                 # OU-8.03 rescue queued at rank 37 behind an OU-2.26 winner and
                 # missed the save cap — the opposite of "this page earned its
-                # slot"). Blend percentiles can't be recomputed post-hoc, but OU
-                # is the bar Phase A qualified them against, so position by OU;
-                # the displaced weakest winner slides past the cap and becomes
-                # the natural reserve.
-                _ou_e = _e.get("ou")
+                # slot"). A page's final score depends only on its own figures
+                # and its chapter's cut points, so a rescue is scored exactly as
+                # the winners were; the displaced weakest winner slides past the
+                # cap and becomes the natural reserve.
+                _rank_entries([_e], _chapter)
+                _fs = _e.get("final_score")
                 _pos = len(final)
-                if isinstance(_ou_e, (int, float)):
+                if _fs is not None:
                     for _i, _w in enumerate(final):
-                        _wou = _w.get("ou")
-                        if isinstance(_wou, (int, float)) and float(_ou_e) > float(_wou):
+                        if _w.get("final_score") is None or _fs > _w["final_score"]:
                             _pos = _i
                             break
                 final.insert(_pos, _e)

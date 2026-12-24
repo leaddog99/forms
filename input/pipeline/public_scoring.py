@@ -131,12 +131,10 @@ def badge_for(ou_pct: Optional[float], power_pct: Optional[float]) -> Optional[s
 
 def blend_value(ou_pct: float, power_pct: float,
                 weight: float = POWER_BLEND_WEIGHT) -> float:
-    """The ranking blend, 0..1, from the two INPUT percentiles.
+    """The final score, 0..1, from the OU and power scores (as 0..1).
 
-    Mirrors score_data_points_for_dish's ``rank_score`` — power's share is
-    ``weight`` out of 100, OU takes the remainder. Kept here so a caller that
-    already holds the two percentiles does not have to reimplement it (and
-    get the weight wrong).
+    The same arithmetic as chapters.page_score's final score — power's share
+    is ``weight`` out of 100, OU takes the remainder.
     """
     return ((100.0 - weight) * ou_pct + weight * power_pct) / 100.0
 

@@ -55,7 +55,7 @@
         </select>
         <div class="ed-rank-tools" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px">
           <button type="button" class="ed-btn" id="refreshRanksBtn" title="Re-import the newest SEMrush rank export (input/ or Downloads) and re-rank every domain">↻ Refresh SEMrush ranks</button>
-          <button type="button" class="ed-btn" id="rescoreBtn" title="Refit the system-wide PA~DA curve over the whole corpus and rescore every publisher recipe (cross-publisher-comparable authority, not raw PA)">↻ Rescore recipes (system-wide)</button>
+          <button type="button" class="ed-btn" id="rescoreBtn" title="Rescore every publisher recipe with the page score (the same final score as everywhere else; the nightly rollup does this too)">↻ Rescore recipes</button>
           <span class="ed-save-hint" id="rankStatus" style="font-size:.82em;color:var(--ed-ink-soft)"></span>
         </div>
       </div>
@@ -1144,10 +1144,9 @@
         // these are explanations, not errors.
         const corpus = m.ingested ? ` <span class="ed-t10-status" title="already in the corpus">in corpus</span>` : '';
         const notSel = (cohort && !m.selected) ? ` <span class="ed-t10-status" title="scored, but not a kept winner">not selected</span>` : '';
-        // Domain rank_score is a 0-1 blend; the dishes list shows a 0-100 figure in the
-        // same column, so scale it or every row reads "1.0".
-        const rk = (typeof m.rank_score === 'number')
-          ? (m.rank_score <= 1 ? m.rank_score * 100 : m.rank_score).toFixed(1) : '—';
+        // rank_score is the page's final score, 0-100, the same figure the dishes
+        // list shows in this column.
+        const rk = (typeof m.rank_score === 'number') ? m.rank_score.toFixed(1) : '—';
         const ou = (typeof m.ou === 'number') ? m.ou.toFixed(1) : '—';
         const tr = (typeof m.traffic === 'number') ? Math.round(m.traffic).toLocaleString() : '—';
         // Curation checkbox: tick the worthy ones → ⚙ Process selected ingests just
@@ -2105,10 +2104,9 @@
       } catch (e) { finish(`Refresh failed: ${e.message || e}`); }
     }
 
-    // System-wide domain scoring: refit ONE global PA~DA quadratic over the whole
-    // corpus + rescore every publisher recipe's rank_score against it (out-of-process).
-    // Makes rank_score comparable ACROSS publishers, not just within one. Streams the
-    // job; reloads the open domain's top list on completion so new scores show.
+    // Rescore every publisher recipe with the page score (out-of-process; the nightly
+    // chapter rollup does the same). Streams the job; reloads the open domain's top
+    // list on completion so new scores show.
     async function rescoreDomains(){
       const btn = $('#rescoreBtn'), el = $('#rankStatus');
       btn.disabled = true; const label = btn.textContent; btn.textContent = '⏳ Rescoring…';
@@ -2123,10 +2121,7 @@
         es.addEventListener('done', async (e) => {
           es.close();
           let res = {}; try { const d = JSON.parse(e.data || '{}'); res = typeof d.result === 'string' ? JSON.parse(d.result) : (d.result || {}); } catch {}
-          const f = res.fit || {};
-          finish(f.used === false
-            ? `Rescored, but the global fit needs ≥25 scored pages (had ${f.n || 0}).`
-            : `Done — refit on ${(f.n || 0).toLocaleString()} pages, rescored ${(res.members_rescored || 0).toLocaleString()} recipes across ${res.collections || 0} publishers.`);
+          finish(`Done — rescored ${(res.members_rescored || 0).toLocaleString()} recipes across ${res.collections || 0} publishers.`);
           if (typeof loadDomains === 'function') loadDomains();   // refresh list/top scores
         });
         es.onerror = () => { es.close(); finish('Log stream disconnected (server restart?) — the job continues; reload to see the result.'); };

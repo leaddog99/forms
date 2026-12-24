@@ -1,5 +1,12 @@
 # System-wide domain scoring
 
+> **SUPERSEDED 2026-12-24.** Publisher recipes are now scored like every other web page:
+> the page score in `docs/scoring-white-paper.md` (OU score and power score against the
+> book's cut points, final = 70/30), via `chapters.score_pages`. The global refit and the
+> `domain_score_fit` quantile sketches described below are gone, and the weekly
+> `domain_scoring` schedule with them: the nightly `chapter_rollups` job rescores publisher
+> members. Kept for the reasoning (why raw PA was wrong; why the kept top-N does not churn).
+>
 > Status: **SHIPPED** 2026-06-23 on `split/enrichment-api`.
 > Code: `input/pipeline/domain_scoring.py` · wired in `collections_lib.harvest_publisher_top`
 > · job `domain_scoring` (`save_recipe_api._handle_domain_scoring_job`) · weekly schedule

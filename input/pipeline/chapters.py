@@ -32,7 +32,6 @@ from typing import Optional
 import numpy as np
 
 from input.pipeline import db as db_lib
-from input.pipeline.blend import rank_by_blend
 from input.pipeline.site_names import friendly_site_name
 from input.pipeline.url_utils import normalize_url
 
@@ -124,7 +123,8 @@ def replace_data_points_for_dish(
     `model_version` is the dish_refresh job id that produced this cohort —
     stamped on every row so a point traces back to the job (and thus the
     fit + counts) that scored it. The scoring columns (ou/power/percentiles/
-    rank_score/selected) are filled by score_data_points_for_dish next.
+    rank_score/selected) are filled by score_data_points_for_dish next (the
+    page score, chapters._score_dish_points).
 
     Points may be (url, da, pa) — legacy — or (url, da, pa, serp_position,
     serp_query); short tuples store NULL SERP columns."""
@@ -163,111 +163,51 @@ def _cohort_status_for_reason(reason: str) -> str:
     return "rejected"
 
 
+def _score_dish_points(conn: sqlite3.Connection, dish_name: str,
+                       chapter: Optional[str] = None, adjustments: Optional[dict] = None) -> int:
+    """Fill ou / power / ou_percentile / power_percentile / rank_score on one
+    dish's dish_run_data_points with the page score (chapters.score_pages): the
+    book's OU against the paywall-adjusted DA where one applies, power on the
+    measured DA+PA, and the OU score, power score and final score against the
+    book's pages in the dish's chapter. The same figures every display shows.
+    A page without DA and PA gets NULLs. Returns the number scored."""
+    from input.pipeline import domains_lib
+    if chapter is None:
+        ch = conn.execute("SELECT chapter FROM dishes WHERE name = ?", (dish_name,)).fetchone()
+        chapter = (ch[0] if ch else None) or None
+    if adjustments is None:
+        adjustments = domains_lib.get_paywall_da_adjustments(conn) or {}
+    pts = []
+    for url, da, pa in conn.execute(
+        "SELECT url, da, pa FROM dish_run_data_points WHERE dish_name = ?", (dish_name,)
+    ).fetchall():
+        p = {"url": url, "da": da, "pa": pa, "_da_eff": None}
+        if isinstance(da, (int, float)):
+            adj = domains_lib.adjustment_for_url(url or "", adjustments)
+            pct = float((adj or {}).get("discount_pct") or 0)
+            if pct > 0:
+                p["_da_eff"] = float(da) * (1.0 - pct / 100.0)
+        pts.append(p)
+    score_pages(conn, pts, chapter, da_eff_key="_da_eff")
+    conn.executemany(
+        "UPDATE dish_run_data_points SET ou = ?, power = ?, ou_percentile = ?, "
+        "power_percentile = ?, rank_score = ? WHERE dish_name = ? AND url = ?",
+        [(None if p["book_ou"] is None else round(p["book_ou"], 4), p["power"],
+          p["ou_score"], p["power_score"], p["final_score"], dish_name, p["url"]) for p in pts],
+    )
+    return sum(1 for p in pts if p["final_score"] is not None)
+
+
 def score_data_points_for_dish(
     conn: sqlite3.Connection,
     dish_name: str,
-    ou_fit: Optional[dict],
-    power_weight: float,
     selected_urls: "list[str] | tuple[str, ...]" = (),
     reject_reasons: "dict[str, str] | None" = None,
 ) -> int:
-    """Fill the scoring columns on dish_run_data_points for one dish, in SQL.
-
-    OU = residual against the dish's fitted quadratic curve; power = DA+PA;
-    ou_percentile / power_percentile via PERCENT_RANK over the dish's whole
-    cohort (0..100); rank_score = ((100-w)*ou_pct + w*power_pct)/100 where w
-    = power_weight. `selected` = 1 for the URLs the batch kept as winners.
-
-    SQL is the canonical scorer (PERCENT_RANK) — see
-    memory/project_ou_power_blend.md. Coefficients come from `ou_fit` (the
-    dict _compute_custom_ou returns) at FULL precision. Only fitted dishes
-    (ou_fit.used, quadratic) get scored; a below-min-n dish has no per-dish
-    curve, so its scoring columns stay NULL — those recipes grade via the
-    chapter fallback instead. Returns the number of rows scored."""
-    if not (ou_fit and ou_fit.get("used") and ou_fit.get("model") == "quadratic"):
-        # CHAPTER FALLBACK (2026-08-26): a below-min-n dish has no curve of its
-        # own, and until now its scoring columns stayed NULL — so every
-        # small-cohort dish's Top Recipes list rendered SCORE/OU%/PWR% as
-        # dashes (found on Cheese Sauce, n=20; Detroit and old Lasagna runs
-        # were the same). GRADING already falls back to the chapter fit; the
-        # SQL scorer now does the identical thing: same curve the grades used,
-        # percentiles still over the dish's own cohort. No chapter fit either
-        # -> NULL as before.
-        ch = conn.execute(
-            "SELECT chapter FROM dishes WHERE name = ?", (dish_name,)
-        ).fetchone()
-        cf = get_chapter_fit(conn, ch[0]) if ch and ch[0] else None
-        if not (cf and cf.get("used") and cf.get("model") == "quadratic"):
-            return 0
-        ou_fit = cf
-    a0, a1, a2 = (float(x) for x in ou_fit["coefficients"])
-    pw = float(power_weight)
-
-    # Paywall DA-adjustment (pa_gap_v1): for flagged premium publishers, lower the
-    # EXPECTATIONS BAR rather than rewriting PA. DA is measured across the whole
-    # domain — bostonglobe.com is DA 91 on the strength of its free news — while
-    # the recipes sit behind the wall, so OU judges a gated page against an
-    # ungated domain's bar. Discounting DA fixes the bar; PA, the only thing we
-    # actually measured, is left alone. Calibration + the full argument (and why
-    # the old PA shift-and-scale produced an impossible +31.7 OU) live in
-    # input/pipeline/paywall_calibration.py. No adjusted domains → eff_da is just
-    # `da` → byte-identical to the prior behavior.
-    #
-    # Matched by instr on the data point's url. The adjustment dict is keyed at
-    # FULL-HOST grain, which is what the url contains — an apex-keyed match would
-    # miss every subdomain publisher (cooking.nytimes.com).
-    from input.pipeline import domains_lib
-    _whens = []
-    for h, adj in (domains_lib.get_paywall_da_adjustments(conn) or {}).items():
-        pct = float(adj.get("discount_pct") or 0)
-        if pct <= 0:
-            continue
-        pos = "strpos" if db_lib.is_pg() else "instr"
-        cond = (f"({pos}(url, {('//' + h + '/')!r}) > 0 "
-                f"OR {pos}(url, {('//www.' + h + '/')!r}) > 0)")
-        _whens.append(f"WHEN {cond} THEN da * {(1.0 - pct / 100.0)!r}")
-    eff_da = ("CASE " + " ".join(_whens) + " ELSE da END") if _whens else "da"
-
-    # !r => full-precision float literal (no rounding drift); our own coefficients.
-    # OU uses the ADJUSTED da (the bar). `power` below deliberately keeps the
-    # MEASURED da: the paywall suppresses a page's links, it does not make the
-    # domain weaker, and power is a raw authority magnitude rather than a
-    # penalty. Discounting it there would invent a second, unearned correction.
-    ou_inner = f"(pa - ({a0!r}*eda*eda + {a1!r}*eda + {a2!r}))"
-    _scored_ctes = f"""
-        WITH base AS (
-            SELECT url, da, pa, ({eff_da}) AS eda
-            FROM dish_run_data_points
-            WHERE dish_name = {{d}} AND da IS NOT NULL AND pa IS NOT NULL
-        ), scored AS (
-            SELECT url,
-                   {ou_inner}                                     AS ou,
-                   da + pa                                        AS power,
-                   PERCENT_RANK() OVER (ORDER BY {ou_inner}) * 100.0 AS ou_pct,
-                   PERCENT_RANK() OVER (ORDER BY da + pa)     * 100.0 AS power_pct
-            FROM base
-        )"""
-    rank_sql = f"({100.0 - pw!r} * ou_pct + {pw!r} * power_pct) / 100.0"
-    conn.execute(db_lib.sql(
-        _scored_ctes.format(d=":d") + f"""
-        UPDATE dish_run_data_points AS p
-        SET ou               = (SELECT ou       FROM scored s WHERE s.url = p.url),
-            power            = (SELECT power     FROM scored s WHERE s.url = p.url),
-            ou_percentile    = (SELECT ou_pct    FROM scored s WHERE s.url = p.url),
-            power_percentile = (SELECT power_pct FROM scored s WHERE s.url = p.url),
-            rank_score       = (SELECT {rank_sql} FROM scored s WHERE s.url = p.url)
-        WHERE p.dish_name = :d AND p.url IN (SELECT url FROM scored)
-        """,
-        # Postgres: one join instead of five correlated lookups per row.
-        _scored_ctes.format(d="%(d)s") + f"""
-        UPDATE dish_run_data_points AS p
-        SET ou = s.ou, power = s.power, ou_percentile = s.ou_pct,
-            power_percentile = s.power_pct, rank_score = {rank_sql.replace("ou_pct", "s.ou_pct").replace("power_pct", "s.power_pct")}
-        FROM scored s
-        WHERE p.dish_name = %(d)s AND p.url = s.url
-        """),
-        {"d": dish_name},
-    )
+    """Score one dish's stored cohort (_score_dish_points) and flag it:
+    `selected` = 1 for the URLs the batch kept as winners, and cohort_status
+    saying why each candidate is or is not one. Returns the number scored."""
+    n = _score_dish_points(conn, dish_name)
     conn.execute(
         "UPDATE dish_run_data_points SET selected = 0 WHERE dish_name = ?", (dish_name,)
     )
@@ -302,11 +242,7 @@ def score_data_points_for_dish(
         (dish_name,),
     )
     conn.commit()
-    return conn.execute(
-        "SELECT COUNT(*) FROM dish_run_data_points "
-        "WHERE dish_name = ? AND rank_score IS NOT NULL",
-        (dish_name,),
-    ).fetchone()[0]
+    return n
 
 
 def backfill_data_points_from_corpus(conn: sqlite3.Connection) -> dict:
@@ -516,6 +452,7 @@ def compute_chapter_top_recipes(
             "ou": s.get("ouScore"),
             "da": s.get("domainAuthority"),
             "pa": s.get("pageAuthority"),
+            "da_eff": s.get("adjustedDomainAuthority"),
             "grade": exc.get("grade"),
             "site_name": friendly_site_name(
                 src.get("siteName"), src.get("originalUrl")),
@@ -523,9 +460,10 @@ def compute_chapter_top_recipes(
             "preview_image": src.get("previewImage") or "",
             "fallback_image": (img[0] if isinstance(img, list) and img else None),
         })
-    # Blend-rank over the full chapter cohort, then keep the top `limit`.
-    # rank_by_blend stamps power/ou_pct/power_pct/blend_score onto each row.
-    return rank_by_blend(cand)[:limit]
+    # The page score against the chapter's cut points, best first; keep the top
+    # `limit`. Stamps book_ou/power/ou_score/power_score/final_score.
+    from input.pipeline.blend import rank_by_page_score
+    return rank_by_page_score(cand, chapter, conn, da_eff_key="da_eff")[:limit]
 
 
 def get_chapter_top_recipes(conn: sqlite3.Connection, name: str) -> list[dict]:
@@ -603,6 +541,243 @@ def compute_and_store_chapter_fit(conn: sqlite3.Connection, chapter: str) -> dic
     )
     conn.commit()
     return fit
+
+
+# THE PAGE SCORE (curator 2026-12-24). A web page is judged on two figures, each
+# put on a 0-100 scale as its percentile among the book's web pages in its
+# chapter, and one final score from them:
+#   OU score     where its OU (paywall-adjusted where measured) ranks
+#   power score  where its power (DA + PA) ranks
+#   final        power_blend_weight% power, the rest OU (today 30 / 70)
+# The book (master_recipes) is the reference because that is what a reader
+# compares a page with; ranked within one dish's harvest pool instead, power
+# decided the top three (top-3 DA 74 against 57 measured this way, 960 dishes).
+#
+# Cut points: for each chapter, the figure at every whole percentile 1..99 of
+# its book pages (chapters.score_cuts, rebuilt by the nightly chapter_rollups
+# job). A chapter with fewer pages than score_pct_min_chapter_n uses the whole
+# book's. A page's percentile is read off them by straight-line interpolation
+# between the two cut points it falls between. Measured, not a bell curve: both
+# figures lean left, and a mean-and-spread estimate is 2-3 points off at the top.
+SCORE_CUTS_METHOD = ("book web pages; OU = effective OU (paywall-adjusted where "
+                     "measured), power = DA + PA; cut points at percentiles 1..99")
+
+
+def _cut_points(values: list[float]) -> list[float]:
+    """The value at each whole percentile 1..99 (linear between ranks)."""
+    arr = np.sort(np.asarray(values, dtype=float))
+    return [round(float(x), 3) for x in np.percentile(arr, range(1, 100))]
+
+
+def recompute_chapter_score_cuts(conn: sqlite3.Connection) -> dict:
+    """Rebuild every chapter's OU and power cut points (chapters.score_cuts).
+    Each row also carries the whole book's, for a page with no chapter."""
+    from input.pipeline.system_config import get_setting
+    if db_lib.is_pg():
+        conn.execute("ALTER TABLE chapters ADD COLUMN IF NOT EXISTS score_cuts TEXT")
+    else:
+        ensure_chapters_table(conn)
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(chapters)").fetchall()}
+        if "score_cuts" not in cols:
+            conn.execute("ALTER TABLE chapters ADD COLUMN score_cuts TEXT")
+    min_n = int(get_setting("score_pct_min_chapter_n", 300) or 300)
+    by_chapter: dict[str, tuple[list[float], list[float]]] = {}
+    all_ou: list[float] = []
+    all_pw: list[float] = []
+    for chapter, ou, pw in conn.execute(
+        "SELECT chapter, effective_ou_score, power FROM master_recipes "
+        "WHERE source_class = 'web' AND effective_ou_score IS NOT NULL AND power IS NOT NULL"
+    ).fetchall():
+        all_ou.append(float(ou))
+        all_pw.append(float(pw))
+        if chapter:
+            o, p = by_chapter.setdefault(chapter, ([], []))
+            o.append(float(ou))
+            p.append(float(pw))
+    if not all_ou:
+        return {"chapters_own": 0, "pages": 0}
+    whole = {"scope": "all", "n": len(all_ou), "ou": _cut_points(all_ou), "power": _cut_points(all_pw)}
+    now_iso = datetime.now(timezone.utc).isoformat()
+    own = thin = 0
+    for chapter, (o, p) in sorted(by_chapter.items()):
+        if len(o) >= min_n:
+            mine = {"scope": "chapter", "n": len(o), "ou": _cut_points(o), "power": _cut_points(p)}
+            own += 1
+        else:
+            mine, thin = whole, thin + 1
+        payload = {"method": SCORE_CUTS_METHOD, "computed_at": now_iso, "min_n": min_n,
+                   "chapter": mine, "all": whole}
+        # UPDATE only: the chapters table is the source of truth for which
+        # chapters exist, so a stale or deleted chapter name still carried by
+        # some recipe must not be re-created here (its pages read the whole
+        # book's cut points through load_score_cuts' fallback).
+        conn.execute(
+            "UPDATE chapters SET score_cuts = ? WHERE name = ?",
+            (json.dumps(payload), chapter),
+        )
+    conn.commit()
+    return {"chapters_own": own, "chapters_thin": thin, "pages": len(all_ou), "min_n": min_n}
+
+
+def _pct_from_cuts(cuts: list[float], x: float) -> float:
+    """0..100: where x falls among the 99 cut points, interpolated."""
+    if x >= cuts[-1]:
+        return 100.0 if x > cuts[-1] else 99.0
+    if x < cuts[0]:
+        return 0.0
+    i = int(np.searchsorted(cuts, x, side="left"))   # cuts[i] is the figure at percentile i+1
+    if i == 0:
+        return 1.0
+    lo, hi = cuts[i - 1], cuts[i]
+    return i + (x - lo) / (hi - lo) if hi > lo else float(i + 1)
+
+
+def load_score_cuts(conn: sqlite3.Connection, chapter: Optional[str]) -> Optional[dict]:
+    """The cut points a page in `chapter` is scored against: the chapter's own,
+    or the whole book's for a thin, unknown or missing chapter. None until the
+    first chapter rollup has run."""
+    try:
+        own = conn.execute("SELECT score_cuts FROM chapters WHERE name = ? AND score_cuts IS NOT NULL",
+                           (chapter or "",)).fetchone()
+        row = own or conn.execute(
+            "SELECT score_cuts FROM chapters WHERE score_cuts IS NOT NULL LIMIT 1").fetchone()
+    except Exception:
+        return None             # column not added yet: no rollup has run
+    if not row:
+        return None
+    p = json.loads(row[0])
+    ref = dict(p["chapter"] if own else p["all"])
+    ref["chapter"] = chapter if ref["scope"] == "chapter" else None
+    return ref
+
+
+def book_ou(da: float, pa: float, da_eff: Optional[float] = None) -> float:
+    """The book's OU for a page: its PA above the bar for a site of its DA
+    (url_scoring.ou_bar, one formula for every site), against the paywall-
+    adjusted DA where one applies. Power keeps the measured DA."""
+    from input.pipeline.url_scoring import ou_bar
+    return float(pa) - ou_bar(float(da_eff if da_eff is not None else da))
+
+
+def _final(ou_s: float, pw_s: float) -> float:
+    from input.pipeline.config import POWER_BLEND_WEIGHT
+    w = float(POWER_BLEND_WEIGHT) / 100.0
+    return (1 - w) * ou_s + w * pw_s
+
+
+def score_pages(conn: sqlite3.Connection, rows: list[dict], chapter: Optional[str], *,
+                da_key: str = "da", pa_key: str = "pa",
+                da_eff_key: Optional[str] = None) -> Optional[dict]:
+    """Stamp each row with `book_ou`, `power`, `ou_score`, `power_score` and
+    `final_score` (0-100; all None for a row without both DA and PA: absent is
+    not zero). Returns the cut points used, or None when there are none yet, in
+    which case the rows' own figures are the reference (scope 'pool') so a
+    fresh install still ranks."""
+    ref = load_score_cuts(conn, chapter)
+    for r in rows:
+        da, pa = r.get(da_key), r.get(pa_key)
+        if isinstance(da, (int, float)) and isinstance(pa, (int, float)):
+            r["book_ou"] = book_ou(da, pa, r.get(da_eff_key) if da_eff_key else None)
+            r["power"] = float(da) + float(pa)
+        else:
+            r["book_ou"] = r["power"] = None
+    measured = [r for r in rows if r["book_ou"] is not None]
+    if ref is None and len(measured) >= 2:
+        ref = {"scope": "pool", "chapter": None, "n": len(measured),
+               "ou": _cut_points([r["book_ou"] for r in measured]),
+               "power": _cut_points([r["power"] for r in measured])}
+    for r in rows:
+        if ref is None or r["book_ou"] is None:
+            r["ou_score"] = r["power_score"] = r["final_score"] = None
+            continue
+        ou_s = _pct_from_cuts(ref["ou"], r["book_ou"])
+        pw_s = _pct_from_cuts(ref["power"], r["power"])
+        r["ou_score"], r["power_score"] = round(ou_s, 1), round(pw_s, 1)
+        r["final_score"] = round(_final(ou_s, pw_s), 2)
+    return ref
+
+
+def page_score(conn: sqlite3.Connection, ou: Optional[float], da: Optional[float],
+               pa: Optional[float], chapter: Optional[str]) -> dict:
+    """One page's three 0-100 scores from its stored OU (paywall-adjusted where
+    measured), DA and PA, read off its chapter's cut points. {} when a figure
+    is missing (absent is not zero) or no rollup has run yet."""
+    from input.pipeline.config import POWER_BLEND_WEIGHT
+    if not all(isinstance(v, (int, float)) for v in (ou, da, pa)):
+        return {}
+    ref = load_score_cuts(conn, chapter)
+    if not ref:
+        return {}
+    ou_s = _pct_from_cuts(ref["ou"], float(ou))
+    pw_s = _pct_from_cuts(ref["power"], float(da) + float(pa))
+    return {
+        "ou_score": round(ou_s, 1),
+        "power_score": round(pw_s, 1),
+        "final_score": round(_final(ou_s, pw_s), 1),
+        "power_weight": round(float(POWER_BLEND_WEIGHT)),
+        "scope": ref["scope"],
+        "chapter": ref["chapter"],
+        "pages": ref["n"],
+    }
+
+
+def restamp_book_scores(conn: sqlite3.Connection, *, tolerance: float = 0.5) -> dict:
+    """Re-read every stored page score off the current cut points, so every
+    display shows one set of numbers (curator 2026-12-24): each dish's stored
+    cohort (dish_run_data_points), each chapter's top-10 snapshot, the book's
+    recipes (_scoring.ouPercentile / powerPercentile, the OU and power scores)
+    and the publisher members (domain_scoring.rescore_all_members). A book
+    recipe is rewritten only when a score moved by `tolerance` or more, so a
+    night's small drift in the cut points does not rewrite 23,000 rows.
+    Run by the nightly chapter_rollups job, after recompute_chapter_score_cuts."""
+    from input.pipeline import domain_scoring, domains_lib
+    out: dict = {}
+    adjustments = domains_lib.get_paywall_da_adjustments(conn) or {}
+    chapter_of = {n: ch for n, ch in conn.execute("SELECT name, chapter FROM dishes").fetchall()}
+
+    dishes = [d for (d,) in conn.execute("SELECT DISTINCT dish_name FROM dish_run_data_points").fetchall()]
+    out["dish_points"] = sum(
+        _score_dish_points(conn, d, chapter_of.get(d) or "", adjustments) for d in dishes)
+    out["dishes"] = len(dishes)
+
+    chapters_with_dishes = sorted({ch for ch in chapter_of.values() if ch})
+    for ch in chapters_with_dishes:
+        top = compute_chapter_top_recipes(conn, ch, limit=10)
+        conn.execute("UPDATE chapters SET top_recipes = ? WHERE name = ?", (json.dumps(top), ch))
+    out["chapter_top_lists"] = len(chapters_with_dishes)
+
+    refs: dict = {}
+    changes = []
+    for rid, ch, ou, da, pa, old_ou, old_pw in conn.execute(
+        "SELECT id, chapter, effective_ou_score, domain_authority, page_authority, "
+        "stored_ou_pct, stored_power_pct FROM master_recipes "
+        "WHERE source_class = 'web' AND effective_ou_score IS NOT NULL "
+        "AND domain_authority IS NOT NULL AND page_authority IS NOT NULL"
+    ).fetchall():
+        key = ch or ""
+        if key not in refs:
+            refs[key] = load_score_cuts(conn, ch)
+        ref = refs[key]
+        if not ref:
+            continue
+        ou_s = round(_pct_from_cuts(ref["ou"], float(ou)), 1)
+        pw_s = round(_pct_from_cuts(ref["power"], float(da) + float(pa)), 1)
+        if (old_ou is None or old_pw is None
+                or abs(ou_s - float(old_ou)) >= tolerance or abs(pw_s - float(old_pw)) >= tolerance):
+            changes.append((ou_s, pw_s, rid))
+    if changes:
+        conn.executemany(db_lib.sql(
+            "UPDATE master_recipes SET data = json_set(data, '$._scoring.ouPercentile', ?, "
+            "'$._scoring.powerPercentile', ?) WHERE id = ?",
+            "UPDATE master_recipes SET data = jsonb_set(jsonb_set(data, '{_scoring,ouPercentile}', "
+            "to_jsonb(%s::double precision)), '{_scoring,powerPercentile}', "
+            "to_jsonb(%s::double precision)) WHERE id = %s"),
+            changes)
+    out["book_recipes_changed"] = len(changes)
+    conn.commit()
+
+    out["publishers"] = domain_scoring.rescore_all_members(conn)
+    return out
 
 
 def get_chapter_fit(conn: sqlite3.Connection, chapter: str) -> Optional[dict]:

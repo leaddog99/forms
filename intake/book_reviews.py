@@ -178,7 +178,7 @@ def _numbers(d: dict, kept: int) -> list[str]:
     if isinstance(sc.get("ouScore"), (int, float)):
         out.append(f"Over or under: the page sits {abs(sc['ouScore']):.1f} points "
                    f"{'above' if sc['ouScore'] >= 0 else 'below'} what a site of that strength usually earns a page"
-                   + (f"; better than {sc['ouPercentile']:.0f}% of the pages we weighed for this dish"
+                   + (f"; better than {sc['ouPercentile']:.0f}% of the pages in our book we compare it with"
                       if isinstance(sc.get("ouPercentile"), (int, float)) else ""))
     if isinstance(sc.get("traffic"), (int, float)) and sc["traffic"] > 0:
         out.append(f"Estimated search visits a month to this page: {sc['traffic']:,.0f}")

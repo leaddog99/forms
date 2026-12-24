@@ -150,7 +150,7 @@ batch run included it, or an admin pinned it. There is **no creation-time fan-ou
   matched dish (`_grade_recipe_on_save`), for the user's own badge. No collection
   scoring.
 - **Collection membership + rank/grade** is computed inside *that collection's* run
-  (one cheap SQL `UPDATE` over the cohort — `score_data_points_for_dish`).
+  (one cheap pass over the cohort — `score_data_points_for_dish`, the page score).
 - Cost is bounded: `(collections it's actually in) × (re-scored when that collection
   refreshes)`. Five memberships = five member rows, spread across five independent
   runs. A save never touches more than one collection.

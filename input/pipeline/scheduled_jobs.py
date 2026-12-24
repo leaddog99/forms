@@ -39,7 +39,11 @@ SCHEDULED_DEFAULTS: list[dict] = [
         "job_type": "chapter_rollups",
         "purpose": "Recompute each dish's competitiveness percentile within its "
                    "chapter (a cross-dish rollup that drifts as siblings refresh, "
-                   "so it runs on a schedule rather than on every refresh).",
+                   "so it runs on a schedule rather than on every refresh), and "
+                   "each chapter's OU and power cut points, from which a web page's "
+                   "0-100 OU score, power score and final score are read; then every "
+                   "stored page score is re-read off them (dish cohorts, chapter top "
+                   "lists, book recipes, publisher recipes) so all displays agree.",
         "interval_hours": 24,
         "params": {},
         "enabled": 1,
@@ -53,17 +57,6 @@ SCHEDULED_DEFAULTS: list[dict] = [
                    "dropped; not time-critical — monthly.",
         "interval_hours": 720,   # ~30 days = monthly
         "params": {},
-        "enabled": 1,
-    },
-    {
-        "name": "domain_scoring",
-        "job_type": "domain_scoring",
-        "purpose": "Refit the single system-wide PA~DA quadratic over the whole "
-                   "corpus and rescore every publisher member's rank_score against "
-                   "it (cross-publisher-comparable authority, paywall-remapped PA). "
-                   "The corpus drifts slowly, so weekly is plenty.",
-        "interval_hours": 168,   # weekly
-        "params": {"log_label": "domain_scoring"},
         "enabled": 1,
     },
     {

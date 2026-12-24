@@ -2565,10 +2565,8 @@ def _master_result_row(d: dict, rid: str, *, dish=None, rank_score=None, distanc
         "name": d.get("name") or "(no title)",
         "dish": dish if dish is not None else m.get("dish"),
         "grade": exc.get("grade"),
-        # Raw signals for blend.rank_by_blend (it derives power = da + pa
-        # itself; the stored _scoring.power is unreliable). Absent stays
-        # None — percentile_ranks excludes the unmeasured from the
-        # denominator rather than scoring them 0.
+        # Raw signals (power is derived as da + pa where needed; the stored
+        # _scoring.power is unreliable). Absent stays None, never 0.
         "ou": s.get("ouScore"),
         "da": s.get("domainAuthority"),
         "pa": s.get("pageAuthority"),
@@ -2755,13 +2753,6 @@ def similar_master_recipes(request: Request, payload: dict = Body(...)):
                     d, rid, dish=dish,
                     rank_score=(rs[0] if rs and rs[0] is not None else None),
                     distance=r["distance"]))
-            # Two-stage, same shape as the harvest: SIMILARITY SELECTS the pool
-            # (the <= similar_max cutoff above), the OU/power BLEND RANKS within
-            # it — "show me the BEST recipes like this", not the most
-            # numerically adjacent. Sorting by distance first is the tie-break:
-            # rank_by_blend's sort is stable, so candidates that share a blend
-            # score (notably the unmeasured, which all land on 0.0) stay in
-            # closest-first order.
             # ORDER BY SIMILARITY. Deliberately NOT by quality, after two tries
             # that were wrong in the same way (curator, 2026-08-06).
             #
@@ -7717,16 +7708,15 @@ def list_dish_top_recipes(name: str):
                     **_dish_top_fields(d),
                     "rank": seq,   # position in canonical rank_score order (1 = top)
                     "bcc_url": _bcc_link_permalink(recipe_uuid),
-                    # Final SQL-computed blend score + percentiles from the
-                    # scoring ledger (null if this dish hasn't been scored yet).
+                    # The page score from the dish's stored cohort
+                    # (chapters._score_dish_points): the final score and the OU
+                    # and power scores, 0-100 against the chapter's pages in the
+                    # book; null if this dish has not been scored yet.
                     "rank_score": rank_score,
                     "ou_percentile": ou_pct,
                     "power_percentile": pwr_pct,
-                    # The OU this run's ledger computed for the page (the dish's
-                    # own fit) - the number ou_percentile and rank_score are
-                    # derived from. NOT the same as "ou" above (_scoring.ouScore,
-                    # stamped on the recipe): the two agree on 16 of 11,672
-                    # winners (measured 2026-11-28). None when unscored.
+                    # The book's OU the OU score is read from (paywall-adjusted
+                    # where measured), the figure the recipe form shows.
                     "ou_run": ou_run,
                 })
             # Editor's Choice awards — a SEPARATE band, not merged into the ranked
@@ -10528,8 +10518,6 @@ def collections_leaderboard_endpoint(limit: int = 50, selected_only: bool = True
     limit = max(1, min(int(limit or 50), 500))
     sel = " AND cm.selected = 1" if selected_only else ""
     with _db() as conn:
-        from input.pipeline import domain_scoring
-        fit = domain_scoring.get_global_fit(conn)
         rows = conn.execute(db_lib.sql(
             f"""
             SELECT cm.collection_key, cm.url_normalized, cm.title, cm.da, cm.pa,
@@ -10571,9 +10559,7 @@ def collections_leaderboard_endpoint(limit: int = 50, selected_only: bool = True
         d["ingested"] = d["recipe_id"] is not None
         d["title"] = d.get("name") or d.get("ledger_title") or d["url"]
         items.append(d)
-    return {"items": items, "count": len(items),
-            "fit_computed_at": (fit or {}).get("computed_at"),
-            "fit_used": bool(fit and fit.get("used"))}
+    return {"items": items, "count": len(items)}
 
 
 @app.post("/jobs/{job_id}/cancel")
@@ -11992,10 +11978,10 @@ async def _vet_dish_winner(canonical_name: str, entry: dict, extract_result: dic
     _cs = payload.get("_scoring") or {}
     if entry.get("power") is not None:
         _cs["power"] = float(entry["power"])
-    if entry.get("ou_pct") is not None:
-        _cs["ouPercentile"] = round(float(entry["ou_pct"]) * 100, 1)
-    if entry.get("power_pct") is not None:
-        _cs["powerPercentile"] = round(float(entry["power_pct"]) * 100, 1)
+    if entry.get("ou_score") is not None:
+        _cs["ouPercentile"] = entry["ou_score"]
+    if entry.get("power_score") is not None:
+        _cs["powerPercentile"] = entry["power_score"]
     _f = entry.get("_field") or {}
     if _f.get("avg_power") is not None:
         _cs["fieldAvgPower"] = float(_f["avg_power"])
@@ -12259,17 +12245,14 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
             from input.pipeline.chapters import (
                 replace_data_points_for_dish, score_data_points_for_dish,
             )
-            from input.pipeline.config import POWER_BLEND_WEIGHT
             job_id = job.get("id")
-            ou_fit = batch_result.get("ou_fit") or {}
             winner_urls = [e["url"] for e in entries if e.get("url")]
             with _db() as conn:
                 n_written = replace_data_points_for_dish(
                     conn, canonical_name, fit_points, model_version=job_id)
-                # SQL scorer: fills ou/power/percentiles/rank_score over the
-                # full cohort + flags selected winners (model_version=job id).
-                n_scored = score_data_points_for_dish(
-                    conn, canonical_name, ou_fit, POWER_BLEND_WEIGHT, winner_urls)
+                # The page score for the whole cohort (OU, power, their 0-100
+                # scores and the final score) + the selected winners flagged.
+                n_scored = score_data_points_for_dish(conn, canonical_name, winner_urls)
             print(f"[REFRESH-DISH] this run's scores are stored for {n_written} pages "
                   f"({n_scored} scored; run {job_id})")
         except Exception as e:
@@ -12628,15 +12611,12 @@ async def _handle_dish_refresh_job(job: dict) -> dict:
     if saved_urls:
         try:
             from input.pipeline.chapters import score_data_points_for_dish
-            from input.pipeline.config import POWER_BLEND_WEIGHT
             # Pass the save-loop rejects so cohort_status can explain WHY a
             # high-authority also-ran isn't a winner (too thin / extract-fail / …).
             reject_map = {r["url"]: r.get("reason", "rejected")
                           for r in rejects if r.get("url")}
             with _db() as conn:
-                score_data_points_for_dish(conn, canonical_name,
-                                           batch_result.get("ou_fit") or {},
-                                           POWER_BLEND_WEIGHT, saved_urls,
+                score_data_points_for_dish(conn, canonical_name, saved_urls,
                                            reject_reasons=reject_map)
         except Exception as e:
             print(f"[REFRESH-DISH] winner re-flag failed (non-fatal): {e}")
@@ -12882,14 +12862,22 @@ jobs_lib.register_handler("dish_recover", _handle_dish_recover_job)
 
 async def _handle_chapter_rollups_job(job: dict) -> dict:
     """Nightly CROSS-dish rollup: recompute every dish's in-chapter
-    competitiveness percentile and store it on dishes.competitiveness_pct.
-    Off the hot refresh path (it drifts whenever any sibling refreshes), so it
-    runs on a schedule instead. See dishes_lib.recompute_competitiveness."""
+    competitiveness percentile and store it on dishes.competitiveness_pct, and
+    each chapter's OU and power cut points for the page score on
+    chapters.score_cuts, then every stored page score re-read off them (dish
+    cohorts, chapter top lists, master rows, publisher members) so every display
+    shows one set of numbers. Off the hot refresh path (it drifts as the book
+    changes), so it runs on a schedule. See dishes_lib.recompute_competitiveness,
+    chapters.recompute_chapter_score_cuts, chapters.restamp_book_scores."""
     def _run():
+        from input.pipeline.chapters import recompute_chapter_score_cuts, restamp_book_scores
         with _db() as conn:
-            return dishes_lib.recompute_competitiveness(conn)
+            out = dishes_lib.recompute_competitiveness(conn)
+            out = dict(out or {}, score_cuts=recompute_chapter_score_cuts(conn))
+            out["restamped"] = restamp_book_scores(conn)
+            return out
     summary = await asyncio.to_thread(_run)
-    print(f"[ROLLUPS] chapter competitiveness: {summary}")
+    print(f"[ROLLUPS] chapter competitiveness and page-score cut points: {summary}")
     return summary
 
 
@@ -14369,23 +14357,16 @@ jobs_lib.register_handler("review_ingest_url", _handle_review_ingest_url_job)
 
 
 async def _handle_domain_scoring_job(job: dict) -> dict:
-    """System-wide domain scoring: refit ONE global PA~DA quadratic over the whole
-    corpus (every dish cohort point + every publisher member), then rescore every
-    publisher member's rank_score against it (paywall-remapped PA → OU/power blend,
-    percentiled system-wide). Replaces raw-PA ranking with a cross-publisher-
-    comparable authority score. Schedulable (the corpus drifts slowly — weekly).
-    See input/pipeline/domain_scoring.py + docs/domain-scoring.md."""
+    """Rescore every publisher recipe with the page score (the domains page's
+    Rescore button; the nightly chapter rollup does the same). See
+    input/pipeline/domain_scoring.py."""
     def _run():
         from input.pipeline import domain_scoring
-        from input.pipeline.config import POWER_BLEND_WEIGHT
         with _db() as conn:
-            return domain_scoring.recompute_and_rescore(conn, weight=POWER_BLEND_WEIGHT)
+            return domain_scoring.rescore_all_members(conn)
 
     summary = await asyncio.to_thread(_run)
-    fit = summary.get("fit") or {}
-    print(f"[DOMAIN-SCORING] fit used={fit.get('used')} n={fit.get('n')} "
-          f"coeffs={fit.get('coefficients')} paywall_cal={fit.get('n_paywall_calibrated')} "
-          f"| rescored {summary.get('members_rescored')} members "
+    print(f"[DOMAIN-SCORING] rescored {summary.get('members_rescored')} members "
           f"across {summary.get('collections')} collections")
     return summary
 
@@ -15756,8 +15737,9 @@ SORT_SQL = {
     "pa_desc":      f"page_authority DESC NULLS LAST, {_AUTHORITY_TAIL}",
     "power_desc":   f"power DESC NULLS LAST, page_authority DESC NULLS LAST, {_AUTHORITY_TAIL}",
     "chapter_asc":  f"{_CHAPTER_SQL} ASC NULLS LAST, {_NAME_SQL} ASC NULLS LAST, {_TOTAL}",
-    "quality":      f"ou_score DESC NULLS LAST, recipe_score DESC NULLS LAST, "
-                    f"updated_at DESC, {_AUTHORITY_TAIL}",
+    # "quality" REMOVED 2026-12-24 (curator: two scores, OU and power, and the
+    # final score from them): it ranked on OU then the recipe-text check, a
+    # third score type. A stale client asking for it falls back to the default.
     # "batch_rank" REMOVED 2026-09-19 (curator): it ordered by $._batch.rank, a field
     # of the pre-dish-refresh import pipeline that 21 of 10,940 master rows carry,
     # none written since 2026-05-28 - so it listed those 21 and then everything else
@@ -18221,54 +18203,38 @@ def _redact_metadata_keys(row: dict, request) -> dict:
     return out
 
 
+@app.get("/page-score")
+def get_page_score(ou: float = None, da: float = None, pa: float = None, chapter: str = ""):
+    """A web page's 0-100 OU score, power score and final score, read off its
+    chapter's cut points in the book (input/pipeline/chapters.page_score), and
+    the public stars and badge the final score earns. Takes the figures rather
+    than a recipe id so it also answers for a recipe extracted but not saved.
+    For the admin form, which already holds the raw figures; a member page asks
+    /public-score, which returns only the stars."""
+    from input.pipeline.chapters import page_score
+    from input.pipeline.public_scoring import public_score
+    with _db() as conn:
+        out = page_score(conn, ou, da, pa, chapter or None)
+    if out:
+        out["public"] = public_score(out["ou_score"] / 100.0, out["power_score"] / 100.0)
+    return out
+
+
 @app.get("/public-score")
-def get_public_score(ou: float = None, da: float = None, pa: float = None):
-    """The PUBLIC face of a recipe's score — stars and, sometimes, a badge.
+def get_public_score(ou: float = None, da: float = None, pa: float = None, chapter: str = ""):
+    """The PUBLIC face of a recipe's score: stars and, sometimes, a badge.
 
     The quantising lives on the server on purpose (see
     input/pipeline/public_scoring): a page that receives the raw numbers and
     works out stars in JavaScript has published the ranking method to anyone
-    who opens devtools. The admin recipe form already holds the raw scores, so
-    this endpoint is not hiding anything FROM it — it exists so there is ONE
-    implementation of the mapping, and so the curator sees exactly what a user
-    would see rather than a second copy of the arithmetic that can drift.
-
-    Percentiles are computed against master_recipes — the curated index IS the
-    cohort a public star is relative to. Two counting scans over ~4.5k rows;
-    ou_score is indexed, power is not, which is fine at this size.
-
-    Takes the raw scores as query params rather than a recipe id so it also
-    answers for a recipe that has been extracted but not yet saved.
-    """
-    if ou is None or da is None or pa is None:
-        return {}
-    try:
-        from input.pipeline.public_scoring import public_score
-        power = float(da) + float(pa)
-        with _db() as conn:
-            r = conn.execute(
-                """
-                SELECT (SELECT COUNT(*) FROM master_recipes
-                          WHERE ou_score IS NOT NULL AND ou_score < ?)  AS ou_below,
-                       (SELECT COUNT(*) FROM master_recipes
-                          WHERE ou_score IS NOT NULL AND power IS NOT NULL) AS n_ou,
-                       (SELECT COUNT(*) FROM master_recipes
-                          WHERE power IS NOT NULL AND power < ?)        AS pw_below
-                """,
-                (float(ou), power),
-            ).fetchone()
-        n = (r["n_ou"] if isinstance(r, sqlite3.Row) else r[1]) or 0
-        if n <= 1:
-            return {}
-        ou_below = r["ou_below"] if isinstance(r, sqlite3.Row) else r[0]
-        pw_below = r["pw_below"] if isinstance(r, sqlite3.Row) else r[2]
-        out = public_score(ou_below / n, pw_below / n)
-        # The inputs are NOT echoed back. This endpoint's whole job is to be
-        # the boundary; a convenience echo here is how the boundary leaks.
-        return out
-    except Exception as e:
-        print(f"[ERROR] public-score failed: {e}")
-        return {}
+    who opens devtools. Built on the page score (chapters.page_score), so the
+    stars and the curator's final score are one figure, banded. The inputs are
+    NOT echoed back: this endpoint's whole job is to be the boundary."""
+    from input.pipeline.chapters import page_score
+    from input.pipeline.public_scoring import public_score
+    with _db() as conn:
+        s = page_score(conn, ou, da, pa, chapter or None)
+    return public_score(s["ou_score"] / 100.0, s["power_score"] / 100.0) if s else {}
 
 
 # Delete a recipe. user_id dispatches to the right table (0 = master,

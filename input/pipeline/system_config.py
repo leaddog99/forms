@@ -659,6 +659,17 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "next measured (their figure is kept 30 days) and to the next refit.",
     },
     {
+        "key": "score_pct_min_chapter_n",
+        "value": 300,
+        "type": "int",
+        "category": "Limits",
+        "label": "Page score: fewest book pages for a chapter of its own",
+        "description": "A web page's OU score and power score are its percentiles among the book's "
+                       "web pages in its chapter. A chapter with fewer pages than this is too thin "
+                       "to rank against and uses the whole book instead. Applies at the next "
+                       "nightly chapter rollup.",
+    },
+    {
         "key": "video_ou_shrink_n",
         "value": 25,
         "type": "int",

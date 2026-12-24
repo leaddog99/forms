@@ -546,10 +546,10 @@ class ScoringMetadata(BaseModel):
     # — the exact failure that left four calibrations untouched for seven weeks.
     adjustedDomainAuthority: Optional[float] = None
     adjustedOuScore: Optional[float] = None
-    # Raw clout (DA+PA) and the two in-cohort PERCENTILE ranks (0-100) the
-    # OU/power blend ranks on — the axes of the exceptionality×clout 2x2.
-    # Stamped from the batch entry (rank_by_blend) so the editorial authority
-    # commentary can read where the page sits, not just its raw OU.
+    # Raw clout (DA+PA) and the page's OU score and power score (0-100 against
+    # the book's pages in its chapter; the final score is 70/30 of them) — the
+    # axes of the exceptionality×clout 2x2. Stamped at harvest, refreshed each
+    # night (chapters.restamp_book_scores).
     power: Optional[float] = None
     ouPercentile: Optional[float] = None
     powerPercentile: Optional[float] = None

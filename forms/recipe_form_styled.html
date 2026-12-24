@@ -666,7 +666,8 @@
 
     /* Header (2026-12-23): the name, the summary score, description, times and
        categories on the left; the picture, screenshot and video on the right.
-       The site name + URL line lives in the Source tab. */
+       Under the name, where it comes from: the site, its address, the
+       recipe's address and the dish page. */
     textarea.wrap-field {
       min-height: 0; max-height: none;
       line-height: 1.35; resize: none;
@@ -683,11 +684,11 @@
     }
     .source-line {
       display: grid;
-      grid-template-columns: 240px 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 14px;
       margin-bottom: 16px;
     }
-    .source-line .form-group { margin-bottom: 0; }
+    .header-left .source-line .form-group { margin-bottom: 0; }
     .time-line {
       display: grid;
       grid-template-columns: repeat(4, 1fr);
@@ -1225,7 +1226,8 @@
     }
     @media (pointer: coarse) { .chapter-select { height: 48px; } }
 
-    /* The summary score under the name: label, figure, its sentence. */
+    /* The score under the name (curator 2026-12-24): a web page's final score
+       with its OU and power scores, or a video's OU; then what it means. */
     .head-score {
       display: grid; grid-template-columns: auto 1fr; column-gap: 14px; align-items: center; text-align: left;
       width: 100%; margin: 0 0 14px; padding: 10px 14px; font: inherit; cursor: pointer;
@@ -1236,6 +1238,8 @@
     .head-score-label { grid-column: 1; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
     .head-score-value { grid-column: 1; font-size: 28px; line-height: 1.1; color: var(--accent-dark, var(--accent)); }
     .head-score-text { grid-column: 2; grid-row: 1 / span 2; font-size: 14px; line-height: 1.4; color: var(--ink); }
+    .head-score-parts { display: block; margin-bottom: 2px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .head-score-parts[hidden] { display: none; }
 
     /* The screenshot: its label above, the expand icon in its top corner (the
        image well's own icon style, image-well.js .iw-ic). */
@@ -1273,16 +1277,6 @@
     .member-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px;
       margin: 2px 4px 2px 0; border: 1px solid var(--line, #e3d3c4); border-radius: 999px;
       font-size: 0.8em; background: #fff; color: var(--ink, #3a2f28); }
-    .score-hero {
-      display: flex; align-items: center; gap: 24px; padding: 16px 24px;
-      background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-    }
-    .score-hero.hidden { display: none; }
-    .score-hero-fig { display: flex; flex-direction: column; min-width: 120px; }
-    .score-hero-label { font-size: 13px; font-weight: 600; color: var(--muted); }
-    .score-hero-value { font-size: 40px; line-height: 1.1; color: var(--accent); font-variant-numeric: tabular-nums; }
-    .score-hero-value.empty { color: var(--muted); }
-    .score-hero-text { margin: 0; font-size: 17px; line-height: 1.5; color: var(--ink); max-width: 70ch; }
     .score-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
     .score-group {
       display: flex; flex-direction: column; gap: 10px; min-width: 0; padding: 16px;
@@ -1899,9 +1893,8 @@
          don't get squeezed by chrome. */
       .recipe-content-area { padding: 14px; border-radius: 12px; }
 
-      /* Scoring: the four cards stack; the hero's sentence drops under its figure. */
+      /* Scoring: the four cards stack. */
       .score-groups { grid-template-columns: minmax(0, 1fr); }
-      .score-hero { flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px; }
 
       /* Touch targets — ensure the delete/edit row buttons stay
          tappable. Default is 20px which is below the 44px minimum. */
@@ -2324,12 +2317,58 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                     placeholder="e.g., Grandmother's Apple Pie"></textarea>
           <div class="error-msg">Recipe name is required</div>
         </div>
+        <!-- Where it comes from (curator 2026-12-24), under the name the way a
+             recipe page carries its byline: the publisher, its address, this
+             recipe's address, and the dish's page in our book. -->
+        <div class="source-line">
+          <div class="form-group">
+            <!-- Friendly publisher name from og:site_name (e.g. "NYT
+                 Cooking" vs the raw "cooking.nytimes.com"). Stored at
+                 _source.siteName; populated on extract where the page
+                 declares it. Used in attribution + the dishes tile. -->
+            <label for="siteName">From</label>
+            <!-- Wraps like the title (2026-08-25) — same textarea treatment,
+                 same no-newlines rule via the shared guard below. -->
+            <textarea id="siteName" class="auto-grow wrap-field" rows="1"
+                      placeholder="NYT Cooking"></textarea>
+          </div>
+          <div class="form-group">
+            <!-- The publisher's own address: the channel for a video, else the
+                 site's home page. Derived from the recipe address, not stored. -->
+            <label for="siteHome">Site address</label>
+            <input type="text" id="siteHome" readonly data-launch="url" placeholder="no web address" />
+          </div>
+          <div class="form-group">
+            <label for="originalUrl">Recipe address</label>
+            <!-- name= is intentionally absent from MANY recipe-form
+                 inputs so form.reset() doesn't touch them — that
+                 pattern bit us once (the originalUrl-overwrite bug
+                 2026-05-29: form.reset() left the prior URL in the
+                 field, and the next save's URL-dedup adopted the
+                 prior recipe_id and clobbered the row). Explicit
+                 clears in startNewRecord() + always-write in
+                 populateFormFromRecipe + loadForm are now the
+                 single source of truth for this field's value.
+                 Open/copy/clear icons: the field kit (library-shell.js). -->
+            <input type="text" id="originalUrl" data-launch="url" placeholder="https://..." />
+          </div>
+          <div class="form-group">
+            <!-- The dish's page in our book, for the dish this recipe is filed
+                 under or matched to (a nearest guess is not a dish of its own). -->
+            <label for="dishPage">Dish page</label>
+            <input type="text" id="dishPage" readonly data-launch="url" placeholder="no dish yet" />
+          </div>
+        </div>
+
             <!-- The summary score in the header (curator 2026-12-23): the Scoring
                  tab's decisive figure and its one sentence; a click opens the tab. -->
             <button type="button" class="head-score" id="headScore" hidden>
               <span class="head-score-label" id="headScoreLabel"></span>
               <span class="head-score-value" id="headScoreValue"></span>
-              <span class="head-score-text" id="headScoreText"></span>
+              <span class="head-score-text">
+                <span class="head-score-parts" id="headScoreParts" hidden></span>
+                <span id="headScoreText"></span>
+              </span>
             </button>
             <div class="form-group">
               <label for="description">Description</label>
@@ -2453,7 +2492,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           <button type="button" role="tab" data-tab="story" aria-controls="p_story">Story</button>
           <button type="button" role="tab" data-tab="equipment" aria-controls="p_equipment">Equipment</button>
           <button type="button" role="tab" data-tab="source" aria-controls="p_source">Source</button>
-          <button type="button" role="tab" data-tab="scoring" aria-controls="p_scoring">Scoring <span class="ls-tab-note" id="scoreTabNote"></span></button>
+          <button type="button" role="tab" data-tab="scoring" aria-controls="p_scoring">Scoring</button>
         </div>
 
         <div role="tabpanel" class="ls-panel" id="p_import">
@@ -2736,34 +2775,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         </div>
           </div>
         </section>
-        <div class="source-line">
-          <div class="form-group">
-            <!-- Friendly publisher name from og:site_name (e.g. "NYT
-                 Cooking" vs the raw "cooking.nytimes.com"). Stored at
-                 _source.siteName; populated on extract where the page
-                 declares it. Used in attribution + the dishes tile. -->
-            <label for="siteName">Site name</label>
-            <!-- Wraps like the title (2026-08-25) — same textarea treatment,
-                 same no-newlines rule via the shared guard below. -->
-            <textarea id="siteName" class="auto-grow wrap-field" rows="1"
-                      placeholder="NYT Cooking"></textarea>
-          </div>
-          <div class="form-group">
-            <label for="originalUrl">Source URL</label>
-            <!-- name= is intentionally absent from MANY recipe-form
-                 inputs so form.reset() doesn't touch them — that
-                 pattern bit us once (the originalUrl-overwrite bug
-                 2026-05-29: form.reset() left the prior URL in the
-                 field, and the next save's URL-dedup adopted the
-                 prior recipe_id and clobbered the row). Explicit
-                 clears in startNewRecord() + always-write in
-                 populateFormFromRecipe + loadForm are now the
-                 single source of truth for this field's value.
-                 Open/copy/clear icons: the field kit (library-shell.js). -->
-            <input type="text" id="originalUrl" data-launch="url" placeholder="https://..." />
-          </div>
-        </div>
-
         <!-- Source Info -->
         <section class="form-section">
           <h3>Source</h3>
@@ -2823,14 +2834,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             <span class="score-kind" id="score_kind"></span>
           </div>
         <div class="scoring-strip hidden" id="scoringStrip">
-          <div class="score-hero hidden" id="score_hero">
-            <div class="score-hero-fig">
-              <span class="score-hero-label" id="score_hero_label">Opportunity</span>
-              <span class="score-hero-value" id="score_hero_value">—</span>
-            </div>
-            <p class="score-hero-text" id="score_hero_text"></p>
-          </div>
-
           <div class="score-groups">
             <section class="score-group">
               <div class="score-group-head">
@@ -4100,22 +4103,19 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       }
     }
 
-    // The hero: the block's one decisive figure (Opportunity for a page, Video
-    // OU for a video) and a sentence saying what it means. Hidden when the
-    // figure is absent; the tile below says why.
-    function fillScoreHero(recipe, hasVideo, dish) {
-      const box = document.getElementById('score_hero');
-      if (!box) return;
+    // The score in the header. A web page: its final score with its OU and
+    // power scores, each 0-100 against its chapter's pages in the book (GET
+    // /page-score, which also gives the public stars); until that answers, or
+    // with no cut points yet, its Opportunity. A video: its Video OU. With no
+    // figure, the reason (absent is not zero). A click opens the Scoring tab.
+    function fillHeadScore(recipe, hasVideo, dish) {
+      const token = fillHeadScore._token = {};   // a late reply for an earlier recipe is dropped
       const sc = (recipe && recipe._scoring) || {};
       const v = (recipe && recipe._master && recipe._master.video)
         || (recipe && recipe._source && recipe._source.capture && recipe._source.capture.video) || {};
       const ou = hasVideo ? (v.ou || {}).ou
         : (typeof sc.adjustedOuScore === 'number' ? sc.adjustedOuScore : sc.ouScore);
       const has = typeof ou === 'number' && !Number.isNaN(ou);
-      // No figure says why instead of vanishing (absent is not zero): a video's
-      // own reason (too new, channel too small, no fit yet), a video never
-      // rated, an imported video whose views were never read, or a page whose
-      // authority figures have not come in yet.
       const cap = (recipe && recipe._source && recipe._source.capture) || {};
       const isVideo = hasVideo || cap.kind === 'youtube';
       const why = has ? ''
@@ -4123,32 +4123,77 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         : isVideo ? "this video's views were not read when it was imported"
         : (Object.keys(sc).length ? "this page's authority figures have not come in yet" : '');
       const show = has || !!why;
-      box.classList.toggle('hidden', !show);
-      // the Scoring tab carries the one decisive figure beside its name
-      document.getElementById('scoreTabNote').textContent = has ? (ou > 0 ? '+' : '') + ou.toFixed(1) : '';
-      document.getElementById('headScore').hidden = !show;
+      const head = document.getElementById('headScore');
+      const parts = document.getElementById('headScoreParts');
+      const setHead = (label, value, partsText, text) => {
+        document.getElementById('headScoreLabel').textContent = label;
+        document.getElementById('headScoreValue').textContent = value;
+        parts.textContent = partsText;
+        parts.hidden = !partsText;
+        document.getElementById('headScoreText').textContent = text;
+      };
+      setPublicStars(null);
+      head.hidden = !show;
       if (!show) return;
-      document.getElementById('score_hero_label').textContent = isVideo ? 'Video OU' : 'Opportunity';
-      document.getElementById('score_hero_value').textContent = has ? (ou > 0 ? '+' : '') + ou.toFixed(1) : '—';
+      const signed = x => (x > 0 ? '+' : '') + x.toFixed(1);
       const pts = has ? Math.abs(ou).toFixed(0) : '', side = ou >= 0 ? 'above' : 'below';
-      let text;
       if (why) {
-        text = `No figure yet: ${why}.` + (/days after upload/.test(why)
-          ? ' It is read again each night until it is old enough to judge.' : '');
-      } else if (hasVideo) {
+        setHead(isVideo ? 'Video OU' : 'Score', '—', '', `No figure yet: ${why}.` + (/days after upload/.test(why)
+          ? ' It is read again each night until it is old enough to judge.' : ''));
+        return;
+      }
+      if (hasVideo) {
         const chapter = (v.ou && v.ou.fit && v.ou.fit.chapter) || '';
         const times = v.score && typeof v.score.value === 'number' ? v.score.value : null;
-        text = `Watched ${pts} points ${side} what a channel this size usually reaches`
+        setHead('Video OU', signed(ou), '', `Watched ${pts} points ${side} what a channel this size usually reaches`
           + (chapter ? ` in the ${chapter} chapter` : '')
-          + (times !== null ? `, and ${times.toFixed(1)} times its own channel's typical video.` : '.');
-      } else {
-        text = `This page's authority sits ${pts} points ${side} what a site this size usually reaches`
-          + (dish ? ` for ${dish}.` : '.');
+          + (times !== null ? `, and ${times.toFixed(1)} times its own channel's typical video.` : '.'));
+        return;
       }
-      document.getElementById('score_hero_text').textContent = text;
-      document.getElementById('headScoreLabel').textContent = document.getElementById('score_hero_label').textContent;
-      document.getElementById('headScoreValue').textContent = document.getElementById('score_hero_value').textContent;
-      document.getElementById('headScoreText').textContent = text;
+      const reach = `Its authority sits ${pts} points ${side} what a site this size usually reaches`
+        + (dish ? ` for ${dish}.` : '.');
+      setHead('Opportunity', signed(ou), '', reach);
+      const da = sc.domainAuthority, pa = sc.pageAuthority;
+      if (typeof da !== 'number' || typeof pa !== 'number') return;
+      const chapter = document.getElementById('classification_chapter').value;
+      const qs = new URLSearchParams({ ou, da, pa, chapter });
+      // /page-score answers on the staff host only; a member (public host) is
+      // refused it and gets just the stars from /public-score, the boundary
+      // that never sends the figures behind them.
+      fetch(`${API}/page-score?${qs}`).then(r => r.ok ? r.json() : null).catch(() => null).then(p => {
+        if (fillHeadScore._token !== token) return;
+        if (!p) {
+          fetch(`${API}/public-score?${qs}`).then(r => r.ok ? r.json() : null).catch(() => null)
+            .then(pub => { if (fillHeadScore._token === token) setPublicStars(pub); });
+          return;
+        }
+        if (typeof p.final_score !== 'number') return;
+        const among = p.scope === 'chapter' ? `the ${p.chapter} pages in the book` : 'the pages in the book';
+        setHead('Score', Math.round(p.final_score),
+          `OU ${Math.round(p.ou_score)} · power ${Math.round(p.power_score)}`,
+          `Scored against ${among}: ${100 - p.power_weight}% OU, ${p.power_weight}% power. ${reach}`);
+        setPublicStars(p.public);
+      });
+    }
+
+    // The Scoring tab's "Public rating": the stars and badge a member would
+    // see, as /page-score banded them from the final score on the server
+    // (input/pipeline/public_scoring). null hides it.
+    function setPublicStars(p) {
+      const chip = document.getElementById('score_public_chip');
+      if (!chip) return;
+      if (!p || typeof p.starFill !== 'number') { chip.classList.add('hidden'); return; }
+      const starEl = document.getElementById('score_stars');
+      starEl.style.setProperty('--fill', p.starFill + '%');
+      starEl.setAttribute('role', 'img');
+      starEl.setAttribute('aria-label', p.starLabel || '');
+      const badgeEl = document.getElementById('score_badge');
+      const txt = { hidden_gem: 'Hidden gem', trusted: 'Widely trusted' }[p.badge];
+      badgeEl.textContent = txt || '';
+      badgeEl.classList.toggle('trusted', p.badge === 'trusted');
+      badgeEl.classList.toggle('hidden', !txt);
+      document.getElementById('score_public_basis').textContent = p.starLabel || '';
+      chip.classList.remove('hidden');
     }
 
     function populateScoringStrip(recipe) {
@@ -4237,7 +4282,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
 
       const hasVideo = fillVideoChips(recipe);
       fillScoreSource(recipe, hasVideo);
-      fillScoreHero(recipe, hasVideo, masterDish || (match && match.dish) || null);
+      fillHeadScore(recipe, hasVideo, masterDish || (match && match.dish) || null);
       const strip = document.getElementById('scoringStrip');
       const hasAny = hasVideo || !!(sc.scoringNote || '').trim() || (
         sc.pageAuthority !== undefined ||
@@ -4268,44 +4313,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         }
       })();
 
-      updatePublicScore(sc);
       setScoreCommentary(recipe && recipe.editorial && recipe.editorial.scoreCommentary);
-    }
-
-    // The public star rating, fetched rather than computed. Deliberately NOT
-    // derived in JS: input/pipeline/public_scoring owns the mapping, and a
-    // second copy here would drift from it the first time a cut point moves.
-    // Needs all three raw scores — a star built on a missing input would be a
-    // manufactured rating, and absent must stay absent.
-    async function updatePublicScore(sc) {
-      const chip = document.getElementById('score_public_chip');
-      const starEl = document.getElementById('score_stars');
-      const badgeEl = document.getElementById('score_badge');
-      const basisEl = document.getElementById('score_public_basis');
-      if (!chip || !starEl) return;
-      const ou = sc && sc.ouScore, da = sc && sc.domainAuthority, pa = sc && sc.pageAuthority;
-      const ready = [ou, da, pa].every(v => typeof v === 'number' && !Number.isNaN(v));
-      if (!ready) { chip.classList.add('hidden'); return; }
-      try {
-        const qs = `ou=${encodeURIComponent(ou)}&da=${encodeURIComponent(da)}&pa=${encodeURIComponent(pa)}`;
-        const res = await fetch(`${API}/public-score?${qs}`);
-        if (!res.ok) { chip.classList.add('hidden'); return; }
-        const p = await res.json();
-        if (!p || typeof p.starFill !== 'number') { chip.classList.add('hidden'); return; }
-        starEl.style.setProperty('--fill', p.starFill + '%');
-        starEl.setAttribute('role', 'img');
-        starEl.setAttribute('aria-label', p.starLabel || '');
-        if (badgeEl) {
-          const txt = { hidden_gem: 'Hidden gem', trusted: 'Widely trusted' }[p.badge];
-          badgeEl.textContent = txt || '';
-          badgeEl.classList.toggle('trusted', p.badge === 'trusted');
-          badgeEl.classList.toggle('hidden', !txt);
-        }
-        if (basisEl) basisEl.textContent = p.starLabel || '';
-        chip.classList.remove('hidden');
-      } catch (e) {
-        chip.classList.add('hidden');   // never let a rating break the form
-      }
     }
 
     // Mirror the editorial scoreCommentary under the strip, read-only. The
@@ -4421,6 +4429,25 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       // filter finds filed recipes, and a nearest guess is not a filing.
       el.dataset.dish = dish || '';
       document.getElementById('recipeDishLaunch').hidden = !dish;
+      document.getElementById('dishPage').value = dish ? location.origin + '/book/' + encodeURIComponent(dish) : '';
+    }
+
+    // The header's Site address: a video's channel page, else the home page of
+    // the recipe address's site.
+    function setSiteHome() {
+      const ch = document.getElementById('recipeChannel');
+      const handle = (ch.title || '').replace(/^@/, '');
+      let home = '';
+      if (handle) home = 'https://www.youtube.com/@' + handle;
+      else if (ch.dataset.channel && !document.getElementById('recipeChannelField').hidden) home = 'https://www.youtube.com/channel/' + ch.dataset.channel;
+      else {
+        try { home = new URL(String(document.getElementById('originalUrl').value || '').trim()).origin + '/'; } catch (e) { /* no URL */ }
+      }
+      document.getElementById('siteHome').value = home;
+      // An unnamed site shows who it is in grey: the channel, else the host.
+      let host = '';
+      try { host = new URL(home).hostname.replace(/^www\./, ''); } catch (e) { /* none */ }
+      document.getElementById('siteName').placeholder = (handle || ch.dataset.channel ? ch.value : '') || host || 'NYT Cooking';
     }
 
     // The Domain pill: the host of the recipe's URL, www. dropped. Its launch
@@ -4438,6 +4465,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       el.value = host;
       el.dataset.domain = host;
       document.getElementById('recipeDomainLaunch').hidden = !host;
+      setSiteHome();
       if (!host) return;
       ensureDomainOptions().then(() => {
         if (el.value !== host) return;                     // the URL changed meanwhile
@@ -4461,6 +4489,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       el.value = name || '';
       el.title = capture && capture.handle ? '@' + capture.handle : '';
       el.dataset.channel = id;
+      setSiteHome();
     }
 
     // A pill's launch: the sidebar searches the LIBRARY for that one thing alone
@@ -4500,9 +4529,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       ['score_match_basis','score_nearest_basis'].forEach(id => {
         const el = document.getElementById(id); if (el) el.textContent = '';
       });
-      document.getElementById('score_hero').classList.add('hidden');
       document.getElementById('headScore').hidden = true;
-      document.getElementById('scoreTabNote').textContent = '';
       document.getElementById('score_kind').textContent = '';
       const pubChip = document.getElementById('score_public_chip');
       if (pubChip) pubChip.classList.add('hidden');
@@ -4616,9 +4643,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       // from the same publisher (identical DA) order by the page's own standing.
       power_desc:    { label: "Power — DA+PA (highest)",  order: [["power", "desc"], ["pageAuthority", "desc"]] },
       chapter_asc:   { label: "Chapter (A–Z)",            order: [["chapter", "asc"], ["name", "asc"]] },
-      // Composite "quality" sort: best OU first, tie-break on recipe-text
-      // score (in-page recipe phrasing), then most-recently-updated.
-      quality:       { label: "Quality blend",            order: [["ouScore", "desc"], ["recipeScore", "desc"], ["updated_at", "desc"]] },
       // The Hotlist: publisher flagships by share of their own site's tracked
       // traffic (SEMrush trafficPct, on publisher-harvest rows). The server
       // adds a volume floor so micro-site artifacts sink; the client

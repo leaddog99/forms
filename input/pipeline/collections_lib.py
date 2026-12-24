@@ -61,9 +61,9 @@ def ensure_collection_members_table(conn: sqlite3.Connection) -> None:
     #  traffic_pct — SEMrush "Traffic (%)" — the page's share of the publisher's traffic.
     #  file_seq    — 1-based position in the SEMrush export as delivered (provenance/future use).
     cols = {r[1] for r in conn.execute("PRAGMA table_info(collection_members)")}
-    #  ou          — the member's OU against the system-wide fit (domain_scoring.score_members),
+    #  ou          — the member's OU, the book's formula (domain_scoring.score_members),
     #                stored beside the rank_score it feeds so the list can show and sort it
-    #                without recomputing on read. NULL = not scored (no fit, or no DA/PA).
+    #                without recomputing on read. NULL = not scored (no DA/PA).
     for _c, _t in (("image_url", "TEXT"), ("traffic", "REAL"),
                    ("traffic_pct", "REAL"), ("file_seq", "INTEGER"), ("ou", "REAL")):
         if _c not in cols:
@@ -1498,14 +1498,13 @@ def harvest_publisher_top(domain, keep=10, discover_n=80, recipe_path=None,
             f"Discovery is returning non-recipe pages — check serp_query, "
             f"recipe_path and harvest_source for this publisher rather than "
             f"re-running as-is.")
-    # System-wide authority score: replace raw-PA ranking with the corpus-grain
-    # OU/power blend (one global PA~DA fit, paywall-remapped PA), so rank_score is
-    # comparable ACROSS publishers, not just within one. Within a publisher DA is
-    # ~constant → the score is monotonic in PA → the kept top-N is unchanged; only
-    # the number becomes a "best recipes anywhere" value. Falls back to raw PA when
-    # no global fit has been computed yet. See input/pipeline/domain_scoring.py.
+    # The page score (rank_score = final score, against the book's cut points; the
+    # paywall-adjusted DA sets the OU bar), so rank_score is comparable ACROSS
+    # publishers and with every other display. Within a publisher DA is ~constant →
+    # the score rises with PA → the kept top-N is the set raw PA would pick. See
+    # input/pipeline/domain_scoring.py.
     from input.pipeline import domain_scoring
-    domain_scoring.score_members(scored)   # stamps adjusted_pa / rank_score / ou / power
+    domain_scoring.score_members(scored)   # stamps adjusted_da / rank_score / ou / power
     # Order by the authority score DESC, then TRAFFIC DESC as the tiebreaker. Foreign sites
     # often have near-identical PA across all pages (PA saturates) → near-identical rank_score
     # → traffic is what actually distinguishes their hero recipes. None traffic sorts last.
@@ -1531,8 +1530,8 @@ def harvest_publisher_top(domain, keep=10, discover_n=80, recipe_path=None,
         # score_only: mark NOTHING selected — the human picks winners from the scored list.
         m["selected"] = 0 if score_only else (1 if i <= keep else 0)
     # Ranked authority display WITH OU: the per-URL MOZ-OK line above shows pa/da but not
-    # OU, because OU needs the whole-corpus fit that score_members() stamps only after every
-    # candidate is scored. Surface pa/da/OU here in rank order; '*' marks the selected top-N.
+    # OU, which score_members() stamps once every candidate is scored. Surface pa/da/OU
+    # here in rank order; '*' marks the selected top-N.
     _ns = len(scored)
     for m in scored:
         _ou = m.get("ou")
