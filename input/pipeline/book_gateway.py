@@ -47,8 +47,10 @@ INSTRUCTIONS = (
     "ranked, with our own reviews. Use find_recipes when the person describes what they want to eat; "
     "fill its parts from what they said (ingredients they want, ones they don't, a dish they named, "
     "how it should be). Use get_dish to open a dish page (story, tips, ranked versions, reviews) and "
-    "get_recipe for one version's ingredients and times. Recipes belong to their publishers: give the "
-    "source link for the method, and our book link for the page. Never invent recipes not returned here."
+    "get_recipe for one version's ingredients and times. LINKS: whenever you name a recipe or a dish, link it "
+    "to its book_url, our page, first. Then give source_url as a second link, named for the publisher's site: "
+    "recipes belong to their publishers and the method is there. If book_url is empty, give source_url alone. "
+    "Never invent recipes not returned here."
 )
 
 router = APIRouter()
@@ -113,7 +115,8 @@ TOOLS = [
         "description": ("Search the curated book for recipes matching what the person wants. Fill the parts "
                         "from their words: include = ingredients they asked for, exclude = ones they don't "
                         "want, dish = a specific dish they named, qualities = how it should be, meaning = a "
-                        "short plain description of the food. Returns up to 10 recipes, best first."),
+                        "short plain description of the food. Returns up to 10 recipes, best first. Link each recipe to "
+                        "its book_url first, then to the publisher's source_url."),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -151,7 +154,8 @@ TOOLS = [
         "name": "get_recipe",
         "title": "One recipe's ingredients",
         "description": ("One version from the book: ingredients, times, yield, diets, the cook and site, "
-                        "and links. The method stays with the publisher: give the person the source link."),
+                        "and links. Link its book_url, our page, first; the method stays with the publisher, so give "
+                        "source_url second."),
         "inputSchema": {"type": "object", "required": ["recipe_id"],
                         "properties": {"recipe_id": {"type": "string"}}},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
@@ -168,6 +172,25 @@ def _abs(url: str) -> str:
 def _book_url(dish: str) -> str:
     from input.pipeline import book_render
     return f"{_hooks['public_base']()}/book/{book_render.slug(dish)}"
+
+
+def _version_url(dish: str, rank: Any) -> str:
+    """Our page for one version: the dish page, opened at that version when it is
+    ranked there (forms/book.js opens #v<rank>), else the dish page itself."""
+    if not dish:
+        return ""
+    return _book_url(dish) + (f"#v{rank}" if rank else "")
+
+
+def _ranks(dish: str) -> dict:
+    """recipe_id -> its rank on the dish page, from the page's own ranking."""
+    from fastapi import HTTPException
+    try:
+        return {r.get("recipe_id"): r.get("rank") for r in _hooks["top_recipes"](dish)["recipes"]}
+    except HTTPException as e:
+        if e.status_code == 404:          # filed under a dish that is gone: no version to open
+            return {}
+        raise
 
 
 def tool_find_recipes(user: dict, a: dict) -> dict:
@@ -187,6 +210,7 @@ def tool_find_recipes(user: dict, a: dict) -> dict:
                 f"SELECT recipe_id, dish_effective FROM master_recipes WHERE user_id = 0 "
                 f"AND dish_effective_source IN ('assigned','matched') "
                 f"AND recipe_id IN ({','.join('?' * len(ids))})", ids).fetchall())
+    ranks = {dish: _ranks(dish) for dish in set(filed.values()) if dish}
     out = []
     for x in r["rows"]:
         d = x["data"] or {}
@@ -195,9 +219,10 @@ def tool_find_recipes(user: dict, a: dict) -> dict:
         cls = d.get("classification") or {}
         out.append({
             "recipe_id": x["recipe_id"], "title": d.get("name") or "",
+            "book_url": _version_url(dish, ranks.get(dish, {}).get(x["recipe_id"])),
             "site": src.get("siteName") or src.get("site_name") or "",
             "source_url": src.get("originalUrl") or "",
-            "dish": dish, "book_url": _book_url(dish) if dish else "",
+            "dish": dish,
             "chapter": cls.get("chapter") or "", "why": x.get("match") or "",
         })
     return {"understood": r.get("understood"), "matched": r.get("matched", 0), "recipes": out}
@@ -247,7 +272,8 @@ def tool_get_dish(user: dict, a: dict) -> dict:
     for v in p.get("recipes") or []:
         src = by_rank.get(v.get("rank")) or {}
         e = {"rank": v.get("rank"), "recipe_id": src.get("recipe_id"), "title": v.get("title"),
-             "cook": v.get("author"), "site": v.get("site"), "source_url": v.get("source_url"),
+             "book_url": _version_url(name, v.get("rank")), "cook": v.get("author"),
+             "site": v.get("site"), "source_url": v.get("source_url"),
              "rating": v.get("rating"), "snippet": v.get("snippet")}
         if v.get("review"):
             e["our_review"] = {k: val for k, val in v["review"].items()
@@ -269,7 +295,8 @@ def tool_get_recipe(user: dict, a: dict) -> dict:
     if not re.fullmatch(r"[0-9a-fA-F-]{8,64}", rid):
         return {"error": "That is not a recipe_id from this book."}
     with _hooks["db"]() as conn:
-        row = conn.execute("SELECT data, dish_effective FROM master_recipes WHERE recipe_id = ? AND user_id = 0",
+        row = conn.execute("SELECT data, CASE WHEN dish_effective_source IN ('assigned','matched') "
+                           "THEN dish_effective END FROM master_recipes WHERE recipe_id = ? AND user_id = 0",
                            (rid,)).fetchone()
     if not row:
         return {"error": "No such recipe in the book."}
@@ -281,8 +308,10 @@ def tool_get_recipe(user: dict, a: dict) -> dict:
     if isinstance(author, dict):
         author = author.get("name")
     rating = d.get("aggregateRating") or {}
+    dish = row[1] or ""
     return {
-        "recipe_id": rid, "title": d.get("name"), "cook": author or "",
+        "recipe_id": rid, "title": d.get("name"),
+        "book_url": _version_url(dish, _ranks(dish).get(rid) if dish else None), "cook": author or "",
         "site": src.get("siteName") or "", "source_url": src.get("originalUrl") or "",
         "description": (d.get("description") or "")[:600],
         "ingredients": [i for i in (d.get("recipeIngredient") or []) if isinstance(i, str)],
@@ -291,8 +320,8 @@ def tool_get_recipe(user: dict, a: dict) -> dict:
         "diets": d.get("suitableForDiet") or [], "cuisine": d.get("recipeCuisine") or None,
         "rating": ({"value": rating.get("ratingValue"), "count": rating.get("reviewCount")}
                    if rating.get("reviewCount") else None),
-        "dish": row[1], "book_url": _book_url(row[1]) if row[1] else "",
-        "method": "Follow the publisher's method at source_url.",
+        "dish": dish,
+        "method": "Link our page (book_url) first; the publisher's method is at source_url.",
     }
 
 
