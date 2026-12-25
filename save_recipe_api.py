@@ -2046,7 +2046,7 @@ def _gw_search(*, parts: dict, limit: int) -> dict:
 
 _book_gateway.configure(db=lambda: _db(), resolve_key=_gw_resolve_key, search=_gw_search,
                         top_recipes=lambda name: list_dish_top_recipes(name),
-                        public_base=lambda: f"https://{BCC_LINK_DOMAIN}")
+                        public_base=lambda: f"https://{BCC_PUBLIC_DOMAIN}")   # readers go to the customer site, never the staff host
 app.include_router(_book_gateway.router)
 
 # Per-run log files for dish refreshes. Each /dishes/<name>/refresh
@@ -16419,7 +16419,7 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
         from input.pipeline import query_reader
         understood = query_reader._clean(parts)
         q = q or understood.get("meaning") or " ".join(
-            understood["include"] + understood["qualities"] + [understood.get("words") or ""]).strip()
+            understood["include"] + understood["qualities"] + [understood.get("words") or ""]).strip() or (understood.get("dish") or "")
         if not q:
             understood = None
     elif q and db_lib.is_pg() and smart and _search_smart_on("search_reader"):

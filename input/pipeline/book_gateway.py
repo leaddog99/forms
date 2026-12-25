@@ -198,6 +198,11 @@ def tool_find_recipes(user: dict, a: dict) -> dict:
     for k in ("include", "exclude", "qualities"):
         v = parts.get(k)
         parts[k] = [v] if isinstance(v, str) else (v or [])
+    if not any(parts.get(k) for k in ("include", "dish", "words", "qualities", "meaning")):
+        # Nothing to look for (at most things to avoid): the search would answer
+        # with the whole book.
+        return {"matched": 0, "recipes": [], "note": "Say what the person wants: a dish, an ingredient, "
+                                                    "a quality or a short description."}
     limit = max(1, min(MAX_RESULTS, int(a.get("limit") or 8)))
     r = _hooks["search"](parts=parts, limit=limit)
     # The list projection trims _master/_match; the dish a row is FILED under
