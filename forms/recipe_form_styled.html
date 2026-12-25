@@ -4114,7 +4114,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // public stars). Until that answers, or with no cut points yet, a dash: the raw
     // Opportunity or Video OU is on the Scoring tab, never shown as the score. With
     // no figure, the reason (absent is not zero). A click opens the Scoring tab.
-    function fillHeadScore(recipe, hasVideo, dish) {
+    function fillHeadScore(recipe, hasVideo) {
       const token = fillHeadScore._token = {};   // a late reply for an earlier recipe is dropped
       const sc = (recipe && recipe._scoring) || {};
       const v = (recipe && recipe._master && recipe._master.video)
@@ -4141,36 +4141,29 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       setPublicStars(null);
       head.hidden = !show;
       if (!show) return;
-      const pts = has ? Math.abs(ou).toFixed(0) : '', side = ou >= 0 ? 'above' : 'below';
       if (why) {
         setHead('Score', '—', '', `No figure yet: ${why}.` + (/days after upload/.test(why)
           ? ' It is read again each night until it is old enough to judge.' : ''));
         return;
       }
       if (hasVideo) {
-        const chapter = (v.ou && v.ou.fit && v.ou.fit.chapter) || '';
-        const times = v.score && typeof v.score.value === 'number' ? v.score.value : null;
-        const watched = `Watched ${pts} points ${side} what a channel this size usually reaches`
-          + (chapter ? ` in the ${chapter} chapter` : '')
-          + (times !== null ? `, and ${times.toFixed(1)} times its own channel's typical video.` : '.');
-        setHead('Score', '—', '', watched);
-        askScore({ ou, da: v.ou.da, pa: v.ou.pa, lane: 'video' }, watched);
+        askScore({ ou, da: v.ou.da, pa: v.ou.pa, lane: 'video' });
         return;
       }
-      const reach = `Other sites link to it ${pts} points ${side} what is usual for a site this size`
-        + (dish ? ` for ${dish}.` : '.');
-      setHead('Score', '—', '', reach);
-      askScore({ ou, da: sc.domainAuthority, pa: sc.pageAuthority, lane: 'web' }, reach);
+      askScore({ ou, da: sc.domainAuthority, pa: sc.pageAuthority, lane: 'web' });
 
+      // What was scored and against what; why it scored so is on the Scoring tab.
+      function among(p) {
+        const what = p.lane === 'video' ? 'the video' : 'the written recipe';
+        const others = `${p.scope === 'chapter' ? p.chapter + ' ' : ''}${p.lane === 'video' ? 'videos' : 'recipes'}`;
+        return `Out of 100, for ${what}, compared with the other ${others} in our book.`;
+      }
       // /page-score answers on the staff host only; a member (public host) is
       // refused it and gets the score and stars from /public-score, the boundary
       // that never sends the OU and power behind them.
-      function among(p) {
-        const kind = p.lane === 'video' ? 'videos' : 'pages';
-        return p.scope === 'chapter' ? `the ${p.chapter} ${kind} in the book` : `the ${kind} in the book`;
-      }
-      function askScore(figures, sentence) {
-        if (typeof figures.da !== 'number' || typeof figures.pa !== 'number') return;
+      function askScore(figures) {
+        setHead('Score', '—', '', '');
+        if (typeof figures.da !== 'number' || typeof figures.pa !== 'number') { setHead('Score', '—', '', 'No score yet.'); return; }
         const qs = new URLSearchParams({ ...figures, chapter: document.getElementById('classification_chapter').value });
         fetch(`${API}/page-score?${qs}`).then(r => r.ok ? r.json() : null).catch(() => null).then(p => {
           if (fillHeadScore._token !== token) return;
@@ -4178,15 +4171,16 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             fetch(`${API}/public-score?${qs}`).then(r => r.ok ? r.json() : null).catch(() => null)
               .then(pub => {
                 if (fillHeadScore._token !== token) return;
-                if (pub && typeof pub.score === 'number') setHead('Score', pub.score, '', `Scored against ${among(pub)}. ${sentence}`);
+                if (pub && typeof pub.score === 'number') setHead('Score', pub.score, '', among(pub));
+                else setHead('Score', '—', '', 'No score yet.');
                 setPublicStars(pub);
               });
             return;
           }
-          if (typeof p.final_score !== 'number') return;
+          if (typeof p.final_score !== 'number') { setHead('Score', '—', '', 'No score yet.'); return; }
           setHead('Score', Math.round(p.final_score),
-            `OU ${Math.round(p.ou_score)} · power ${Math.round(p.power_score)}`,
-            `Scored against ${among(p)}: ${100 - p.power_weight}% OU, ${p.power_weight}% power. ${sentence}`);
+            `OU ${Math.round(p.ou_score)} (${100 - p.power_weight}%) · power ${Math.round(p.power_score)} (${p.power_weight}%)`,
+            among(p));
           setPublicStars(p.public);
         });
       }
@@ -4298,7 +4292,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
 
       const hasVideo = fillVideoChips(recipe);
       fillScoreSource(recipe, hasVideo);
-      fillHeadScore(recipe, hasVideo, masterDish || (match && match.dish) || null);
+      fillHeadScore(recipe, hasVideo);
       const strip = document.getElementById('scoringStrip');
       const hasAny = hasVideo || !!(sc.scoringNote || '').trim() || (
         sc.pageAuthority !== undefined ||
