@@ -9,6 +9,37 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-25 — our ranking chooses in search and chat; THE 0-100 score for videos; faster chat answers
+
+Live: BCC restarted 11:56 (d7a1d13; `[STARTUP] search warmed in 1.4s`, healthz ok). Video scores appear only after the next nightly `chapter_rollups` run (last run 12-24 17:00); at restart 0 of 768 were stamped.
+
+**The ranking chooses, not only decorates (b4b6539, d7a1d13).** Curator: the ranking is the edge over any competitor, and the chat was not using it enough.
+- A search that names a dish leads with that dish's ranking, in the dish page's order (`_ranked_tiers`). When a quality is asked for ("vegan"), closeness orders the ranked versions.
+- A search that names NO dish had ignored the score. Best match is now closeness + `SCORE_LIFT` (0.10) per 100 points, within a match tier; no score counts as 50. "Light soup with lots of vegetables": our 96-point soup went from 5th to 2nd. At 0.16 meat moussakas passed vegetarian ones on a vegan search, so 0.10 stays.
+- This applies to the master book's best-match sort when the query was read into parts (the chat, or a sentence typed on the site). Plain word searches and personal lists are unchanged.
+- The gateway returns `our_rank` and `our_score` and tells the chat to choose by them. `RANKING` in book_gateway.py is the wording; never call the score "just authority".
+
+**Faster chat answers (d7a1d13).** The minestrone question took 10 calls; 2-3 is expected, NOT yet measured in the Claude app.
+- find_recipes and get_dish carry ingredients, total minutes, yield and rating. Minutes come from one parser over the mixed stored time formats; unclear is absent.
+- get_dish opens everyday names ("mac and cheese", "hamburgers"); an unknown name returns close_dishes. A final s no longer hides a dish, on the site's search too.
+- One search runs at startup, so the first person does not wait (it was nearly 13 s).
+
+**THE score for videos (d7a1d13).** Curator: "the new score is 'the' score"; build as if the video library were large. Videos had shown raw video OU.
+- Same 70/30. OU = video OU; power = video PA + channel DA (views a day, 20 points per tenfold). Ranked against the book's videos: a chapter gets its own scale at `score_pct_min_chapter_n` (300) scored videos, all videos until then. Cut points sit under "video" in `chapters.score_cuts`.
+- `chapter_rollups` now refits the video lines, restamps every saved video's OU (only changed rows), then rebuilds cut points and scores. The refit was manual before. The restamp uses the figures' own read time, so a re-read video is not judged by its first day.
+- Shown on the recipe header (with stars), the dish page's kept videos, and the list's score sort, which now also covers web recipes with no dish point. A refresh seats videos by final score, no longer raw OU. The authority commentary leaves video scores out, since it speaks of links.
+- Rehearsed on the live book and rolled back: 622 of 768 scored, average 50, range 0-99; second restamp pass rewrote nothing. 167 tests passed.
+
+**Open:**
+- After the nightly run: check the scores filled in, and look at one video recipe and one dish page in a browser (not done).
+- Ask the minestrone question again in the Claude app and count the calls; refresh the connector if it still opens recipes one by one.
+- "NO NUTS" IS NOT SAFE: `exclude` drops only the literal word; 46 of 60 "no nuts" results listed a nut. The design is docs/dietary-safety-and-chat-retrieval.md (on BAILEY, not committed). The curator put the stopgap on hold; four decisions wait in section 7.
+- 87 YouTube rows carry an OU from the web formula (Moz's figures for youtube.com). The score ignores it; the OU sort does not. Clearing it needs the curator's yes.
+- "Spag bol" finds nothing: add it as an alias.
+- Carried over: the book pages' refresh, OAuth for the gateway, domains form to tabs, SQLite removal phases 2-5.
+
+---
+
 ## Session log — 2026-12-24 (evening) — the book gateway in the Claude app; our page linked first; house-kits skills
 
 **The book works inside the Claude Windows app (user, confirmed: "it works!").** It is a custom connector: address `https://recipes.tbotb.com/book-gateway`, sign-in method "API key" sent as Authorization: Bearer, with a key from `scripts/gateway_key.py --user 5 --name claude-app --print`. No code was needed. Anthropic's servers make the call, not this PC. It is still staff-only, and subscribers should not paste keys, so OAuth account linking stays the next big step.
