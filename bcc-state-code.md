@@ -9,6 +9,34 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-24 (evening) — the book gateway in the Claude app; our page linked first; house-kits skills
+
+**The book works inside the Claude Windows app (user, confirmed: "it works!").** It is a custom connector: address `https://recipes.tbotb.com/book-gateway`, sign-in method "API key" sent as Authorization: Bearer, with a key from `scripts/gateway_key.py --user 5 --name claude-app --print`. No code was needed. Anthropic's servers make the call, not this PC. It is still staff-only, and subscribers should not paste keys, so OAuth account linking stays the next big step.
+
+**Our page first, the publisher second (99ae304; live, BCC restarted).** The user: "link back to the bcc page first".
+- Every recipe from find_recipes, get_dish and get_recipe carries `book_url`: the dish page opened at that version (`#v<rank>`, which forms/book.js opens) when it is ranked there, else the dish page. The rank comes from `list_dish_top_recipes`, the page's own ranking.
+- The server instructions and tool descriptions tell the chat to link book_url first, then source_url named for the publisher. The host's model writes the answer, so this is asked for, not enforced.
+- get_recipe names a dish only when the recipe is assigned to it or confidently matched, the rule find_recipes already had. A loose match used to link to the wrong dish page.
+- Checked against the live book: ranks in the links match the ranking, 0 mismatches on the minestrone search. The live gateway returns the new links.
+
+**Trial question** ("light, lots of veggies, minestrone, no pancetta, ditalini"): good answers. `exclude` is literal: with pancetta excluded, RecipeTin Eats' version (5 oz bacon) still came back, and the chat caught it only by opening the recipe.
+
+**Claude skills for the kits (user level, `~/.claude/skills`, BAILEY only, in no repo).** `house-kits` says which kit covers what and points to the READMEs; `/kit-sweep [path | range | all] [fix]` finds local copies of kit work and proposes kit additions, and only reports unless told to fix. DECIDED: the kits stay plain Python libraries and do not become Claude plugins. The sweep has not been run yet.
+
+**Also committed:** the SEMrush exports (b61ce2b) and the Food Network job watch (d23c66c), which the entry below lists as not committed. `bailey_lockdown.log` is left out on purpose: it is a machine log, and the GitHub repo is public.
+
+**Open:**
+- **THE BOOK PAGES NEED A TOTAL REFRESH (user, on seeing them from the Claude app): they still show the old scoring.** Found so far: the numbers come from the new page score (`rank_score` and the two percentiles), but the display predates it: the two-panel layout shows one unexplained "score" bar and figure, the plain layout shows none, and neither says "OU n · power n" as the recipe form does (book_render.py still has unused OU% / PWR% labels). The admin dish form's ranked list (dishes_v2.html) also still has "ou%" and "pwr%" columns. Which page the user was looking at was not confirmed. Agree the redesign first.
+- Book pages answer a signed-out visitor with a 401, so a chat's link fails for anyone not signed in. Must be solved before a beta.
+- A recipe outside its dish's ranked list has no place on our site: its link opens the dish page without it, and a recipe with no dish gets only the publisher's link. Options: list ranked versions first in find_recipes, or give every recipe a simple page.
+- Gateway: a 15-20 question trial, then OAuth in authkit, then public privacy and terms pages and each store's listing and payment rules.
+- requirements-frozen.txt is missing linkkit, videokit and voicekit, which BCC imports. The kits are installed from live folders, not pinned versions.
+- cook_tts.py still calls OpenAI directly; it belongs on voicekit.
+- The GitHub repo is public. Recommended making it private, after checking that nothing pulls from it without signing in; the user has not decided.
+- The "START HERE" block at the end of this file is from 12-02 and out of date.
+
+---
+
 ## Session log — 2026-12-24 — one page score everywhere (OU + power vs the chapter, 70/30); power outage; SQLite removal scoped
 
 **The page score (9e0a4ed; docs/scoring-white-paper.md, complete).** A web page is judged on two figures, each 0-100 as its percentile among the book's web pages (master_recipes) in its chapter: the OU score (the book's OU, paywall-adjusted DA where measured) and the power score (DA + PA). Final = 70% OU + 30% power (`power_blend_weight`). Cut points at percentiles 1..99 are stored on `chapters.score_cuts`; chapters with fewer than `score_pct_min_chapter_n` (300) pages use the whole book. Code: `chapters.score_pages` / `page_score` / `recompute_chapter_score_cuts` / `restamp_book_scores`; `blend.rank_by_page_score`.
