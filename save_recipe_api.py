@@ -18344,19 +18344,23 @@ def get_page_score(ou: float = None, da: float = None, pa: float = None, chapter
 @app.get("/public-score")
 def get_public_score(ou: float = None, da: float = None, pa: float = None, chapter: str = "",
                      lane: Literal["web", "video"] = "web"):
-    """The PUBLIC face of a recipe's score: stars and, sometimes, a badge.
+    """The PUBLIC face of a recipe's score: the 0-100 score, stars and, sometimes, a badge.
 
     The quantising lives on the server on purpose (see
     input/pipeline/public_scoring): a page that receives the raw numbers and
     works out stars in JavaScript has published the ranking method to anyone
     who opens devtools. Built on the page score (chapters.page_score), so the
-    stars and the curator's final score are one figure, banded. The inputs are
-    NOT echoed back: this endpoint's whole job is to be the boundary."""
+    stars and the curator's final score are one figure, banded. The final score
+    itself is public (curator 2026-12-25; the book pages show it too); its OU and
+    power parts are NOT sent: this endpoint's whole job is to be the boundary."""
     from input.pipeline.chapters import page_score
     from input.pipeline.public_scoring import public_score
     with _db() as conn:
         s = page_score(conn, ou, da, pa, chapter or None, lane=lane)
-    return public_score(s["ou_score"] / 100.0, s["power_score"] / 100.0) if s else {}
+    if not s:
+        return {}
+    return {**public_score(s["ou_score"] / 100.0, s["power_score"] / 100.0),
+            "score": round(s["final_score"]), "scope": s["scope"], "chapter": s["chapter"], "lane": lane}
 
 
 # Delete a recipe. user_id dispatches to the right table (0 = master,

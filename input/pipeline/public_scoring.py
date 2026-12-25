@@ -2,8 +2,9 @@
 
 Everything the ranking engine actually runs on (OU, power, DA, PA, the blend,
 the percentile) is ours and stays ours. This module is the single chokepoint
-that turns those into the two things a user is ever shown: a star fill and,
-occasionally, a badge. Nothing else crosses.
+that turns those into a star fill and, occasionally, a badge. The only other
+thing a user is shown is the final 0-100 score (curator 2026-12-25: it is THE
+score), which GET /public-score and the book pages send; its parts do not cross.
 
 Why a chokepoint and not a formatter at each call site
 ------------------------------------------------------

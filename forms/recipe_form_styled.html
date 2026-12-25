@@ -111,7 +111,7 @@
 
     .container {
       display: grid;
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);   /* never wider than the screen: the tab strip scrolls instead */
       max-width: var(--shell-max, 960px);
       margin: 0 auto;
       padding: 28px 24px;   /* horizontal = header-inner's, so field edges align */
@@ -696,6 +696,10 @@
       margin-top: 2px;
     }
     .time-line .form-group { margin-bottom: 0; }
+    /* A phone or an upright tablet: four across leave no room for the text beside its clear button. */
+    @media (max-width: 960px) {
+      .time-line { grid-template-columns: repeat(2, 1fr); }
+    }
     .cat-line { grid-template-columns: repeat(2, 1fr); }
     .header-row {
       display: grid;
@@ -4107,8 +4111,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     // The score in the header: the final score with its OU and power scores,
     // each 0-100, a web page's against its chapter's pages in the book, a
     // video's against the book's videos (GET /page-score, which also gives the
-    // public stars). Until that answers, or with no cut points yet, the raw
-    // Opportunity or Video OU. With no figure, the reason (absent is not zero). A click opens the Scoring tab.
+    // public stars). Until that answers, or with no cut points yet, a dash: the raw
+    // Opportunity or Video OU is on the Scoring tab, never shown as the score. With
+    // no figure, the reason (absent is not zero). A click opens the Scoring tab.
     function fillHeadScore(recipe, hasVideo, dish) {
       const token = fillHeadScore._token = {};   // a late reply for an earlier recipe is dropped
       const sc = (recipe && recipe._scoring) || {};
@@ -4136,7 +4141,6 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       setPublicStars(null);
       head.hidden = !show;
       if (!show) return;
-      const signed = x => (x > 0 ? '+' : '') + x.toFixed(1);
       const pts = has ? Math.abs(ou).toFixed(0) : '', side = ou >= 0 ? 'above' : 'below';
       if (why) {
         setHead('Score', '—', '', `No figure yet: ${why}.` + (/days after upload/.test(why)
@@ -4149,18 +4153,22 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         const watched = `Watched ${pts} points ${side} what a channel this size usually reaches`
           + (chapter ? ` in the ${chapter} chapter` : '')
           + (times !== null ? `, and ${times.toFixed(1)} times its own channel's typical video.` : '.');
-        setHead('Video OU', signed(ou), '', watched);
+        setHead('Score', '—', '', watched);
         askScore({ ou, da: v.ou.da, pa: v.ou.pa, lane: 'video' }, watched);
         return;
       }
-      const reach = `Its authority sits ${pts} points ${side} what a site this size usually reaches`
+      const reach = `Other sites link to it ${pts} points ${side} what is usual for a site this size`
         + (dish ? ` for ${dish}.` : '.');
-      setHead('Opportunity', signed(ou), '', reach);
+      setHead('Score', '—', '', reach);
       askScore({ ou, da: sc.domainAuthority, pa: sc.pageAuthority, lane: 'web' }, reach);
 
       // /page-score answers on the staff host only; a member (public host) is
-      // refused it and gets just the stars from /public-score, the boundary
-      // that never sends the figures behind them.
+      // refused it and gets the score and stars from /public-score, the boundary
+      // that never sends the OU and power behind them.
+      function among(p) {
+        const kind = p.lane === 'video' ? 'videos' : 'pages';
+        return p.scope === 'chapter' ? `the ${p.chapter} ${kind} in the book` : `the ${kind} in the book`;
+      }
       function askScore(figures, sentence) {
         if (typeof figures.da !== 'number' || typeof figures.pa !== 'number') return;
         const qs = new URLSearchParams({ ...figures, chapter: document.getElementById('classification_chapter').value });
@@ -4168,15 +4176,17 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
           if (fillHeadScore._token !== token) return;
           if (!p) {
             fetch(`${API}/public-score?${qs}`).then(r => r.ok ? r.json() : null).catch(() => null)
-              .then(pub => { if (fillHeadScore._token === token) setPublicStars(pub); });
+              .then(pub => {
+                if (fillHeadScore._token !== token) return;
+                if (pub && typeof pub.score === 'number') setHead('Score', pub.score, '', `Scored against ${among(pub)}. ${sentence}`);
+                setPublicStars(pub);
+              });
             return;
           }
           if (typeof p.final_score !== 'number') return;
-          const kind = p.lane === 'video' ? 'videos' : 'pages';
-          const among = p.scope === 'chapter' ? `the ${p.chapter} ${kind} in the book` : `the ${kind} in the book`;
           setHead('Score', Math.round(p.final_score),
             `OU ${Math.round(p.ou_score)} · power ${Math.round(p.power_score)}`,
-            `Scored against ${among}: ${100 - p.power_weight}% OU, ${p.power_weight}% power. ${sentence}`);
+            `Scored against ${among(p)}: ${100 - p.power_weight}% OU, ${p.power_weight}% power. ${sentence}`);
           setPublicStars(p.public);
         });
       }

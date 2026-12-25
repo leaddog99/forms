@@ -28,7 +28,7 @@ body .app-header h1 { font-family: var(--font-body); font-size: 29px; letter-spa
 .bk-staff .seg a { padding: 6px 12px; background: var(--card); color: var(--ink); font-weight: 400; }
 .bk-staff .seg a[aria-current="true"] { background: var(--accent); color: #fff; }
 .bk-staff form { display: inline-flex; gap: 6px; margin-left: auto; }
-.bk-staff input { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; width: 200px; }
+.bk-staff input:not([type="checkbox"]) { height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; width: 200px; }
 .bk-staff button { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); font: inherit; cursor: pointer; }
 
 /* the dish */
