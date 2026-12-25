@@ -46,8 +46,8 @@ INSTRUCTIONS = (
     "The Best Cooks Club book: curated dishes and, for each, the best versions from the web, "
     "ranked, with our own reviews. Use find_recipes when the person describes what they want to eat; "
     "fill its parts from what they said (ingredients they want, ones they don't, a dish they named, "
-    "how it should be). Use get_dish to open a dish page (story, tips, ranked versions, reviews) and "
-    "get_recipe for one version's ingredients and times. LINKS: whenever you name a recipe or a dish, link it "
+    "how it should be). Its results carry the ingredients and time, so choose from them directly. Use get_dish to open a dish page (story, tips, ranked versions, reviews) and "
+    "get_recipe only for one recipe's description, diets and prep and cook times. LINKS: whenever you name a recipe or a dish, link it "
     "to its book_url, our page, first. Then give source_url as a second link, named for the publisher's site: "
     "recipes belong to their publishers and the method is there. If book_url is empty, give source_url alone. "
     "Never invent recipes not returned here."
@@ -60,7 +60,11 @@ RANKING = (
     "Our ranking reads what cooks do: the links and visits a recipe has earned, and above all how far it "
     "outperforms what its site's size would predict, which finds the standouts for a dish. A high rank is "
     "good evidence that many people made it, liked it and passed it on. Present it that way, not as mere "
-    "popularity or authority; which one suits this person is still their taste."
+    "popularity or authority. "
+    "CHOOSE BY IT: this ranking is what the book has that a web search does not. Among recipes that fit the "
+    "request, recommend the highest-ranked first (our_rank within a dish; our_score, 0-100 against its whole "
+    "chapter, across dishes), and say where each stands. Pass over a higher-ranked one only for something the "
+    "person asked for, and say what. No score means not yet scored, not a low one."
 )
 INSTRUCTIONS += " " + RANKING
 
@@ -72,7 +76,7 @@ _hooks: dict[str, Callable] = {}
 
 
 def configure(**hooks: Callable) -> None:
-    """db, resolve_key, search, top_recipes, public_base."""
+    """db, resolve_key, search, top_recipes, page_score_sql, named_dish, close_dishes, public_base."""
     _hooks.update(hooks)
 
 
@@ -127,14 +131,17 @@ TOOLS = [
                         "from their words: include = ingredients they asked for, exclude = ones they don't "
                         "want, dish = a specific dish they named, qualities = how it should be, meaning = a "
                         "short plain description of the food. Returns up to 10 recipes, best first: for a named dish our "
-                        "ranked versions lead, and our_rank is a recipe's place in its dish's ranking. Link each recipe to "
+                        "ranked versions lead; otherwise our score chooses among the good fits. Each comes with its full ingredient list, total "
+                        "minutes, yield and rating: compare and choose from these, with no need to open each "
+                        "recipe. If dish_not_found is present, the book has no dish by that name; close_dishes "
+                        "are names it does have. Link each recipe to "
                         "its book_url first, then to the publisher's source_url. " + RANKING),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "include": _str_list("Ingredients the recipe must contain, e.g. 'corn tortillas'."),
                 "exclude": _str_list("Ingredients it must not contain, e.g. 'pancetta'."),
-                "dish": {"type": "string", "description": "A specific dish named outright, e.g. 'minestrone'. "
+                "dish": {"type": "string", "description": "A specific dish named outright, in everyday words, e.g. 'mac and cheese'. "
                                                           "Its more specific versions come too."},
                 "words": {"type": "string", "description": "One to three words for the recipe TITLE, e.g. 'tacos'."},
                 "qualities": _str_list("How it should be: 'spicy', 'light', 'quick', 'vegetarian'."),
@@ -157,17 +164,18 @@ TOOLS = [
         "name": "get_dish",
         "title": "Open a dish page",
         "description": ("One dish page of the book: description, story, what it turns on, tips, where it goes "
-                        "wrong, and the ranked versions with our reviews. Use the recipe_id of a version with get_recipe. "
+                        "wrong, and the ranked versions with our reviews, ingredients and total minutes. Everyday names "
+                        "work ('mac and cheese'); an unknown name returns close_dishes to choose from. "
                         + RANKING),
         "inputSchema": {"type": "object", "required": ["name"],
-                        "properties": {"name": {"type": "string", "description": "The dish name as the book has it."}}},
+                        "properties": {"name": {"type": "string", "description": "The dish, e.g. 'minestrone'."}}},
         "annotations": {"readOnlyHint": True, "openWorldHint": False},
     },
     {
         "name": "get_recipe",
         "title": "One recipe's ingredients",
-        "description": ("One version from the book: ingredients, times, yield, diets, the cook and site, "
-                        "and links. Link its book_url, our page, first; the method stays with the publisher, so give "
+        "description": ("One recipe in more detail: description, prep and cook minutes and diets, besides the "
+                        "ingredients, yield and rating that find_recipes and get_dish already give. Link its book_url, our page, first; the method stays with the publisher, so give "
                         "source_url second."),
         "inputSchema": {"type": "object", "required": ["recipe_id"],
                         "properties": {"recipe_id": {"type": "string"}}},
@@ -206,6 +214,46 @@ def _ranks(dish: str) -> dict:
         raise
 
 
+_UNIT_MIN = {"d": 1440, "h": 60, "m": 1, "s": 1 / 60}
+
+
+def _minutes(v: Any) -> Optional[int]:
+    """A stored time as whole minutes. Stored forms vary: '1h 5m', '45 minutes',
+    '5400s', 'PT1H5M', 'P0Y0M0DT0H30M0.000S'. None when absent, zero or unclear
+    (a range, a negative)."""
+    s = v.strip().lower() if isinstance(v, str) else ""
+    if s.startswith("p"):
+        date, _, clock = s[1:].partition("t")
+        if re.search(r"[1-9]\d*[ymw]", date):      # years, months, weeks: not a cooking time
+            return None
+        s = " ".join(re.findall(r"[\d.]+d", date)) + " " + clock
+    if not s or re.search(r"[-\u2013]|\bto\b", s):
+        return None
+    total = sum(float(n) * _UNIT_MIN[u] for n, u in re.findall(r"(\d+(?:\.\d+)?)\s*([dhms])", s))
+    return round(total) or None
+
+
+def _facts(ids: list) -> dict:
+    """recipe_id -> what a chat needs to choose between recipes without opening
+    each one: our score, ingredients, total minutes, yield, rating."""
+    ids = [i for i in ids if i]
+    if not ids:
+        return {}
+    with _hooks["db"]() as conn:
+        rows = conn.execute(
+            "SELECT recipe_id, data #>> '{recipeIngredient}', data #>> '{totalTime}', data #>> '{recipeYield}', "
+            "data #>> '{aggregateRating,ratingValue}', data #>> '{aggregateRating,reviewCount}', "
+            f"{_hooks['page_score_sql']()} "
+            f"FROM master_recipes WHERE user_id = 0 AND recipe_id IN ({','.join('?' * len(ids))})", ids).fetchall()
+    out = {}
+    for rid, ing, total, serves, stars, count, score in rows:
+        lines = json.loads(ing) if (ing or "").startswith("[") else []
+        out[rid] = {"our_score": None if score is None else round(score), "ingredients": [i for i in lines if isinstance(i, str)],
+                    "total_minutes": _minutes(total), "yield": serves or None,
+                    "rating": {"value": stars, "count": count} if count not in (None, "", "0") else None}
+    return out
+
+
 def tool_find_recipes(user: dict, a: dict) -> dict:
     parts = {k: a.get(k) for k in ("include", "exclude", "dish", "words", "qualities", "meaning")}
     for k in ("include", "exclude", "qualities"):
@@ -229,6 +277,7 @@ def tool_find_recipes(user: dict, a: dict) -> dict:
                 f"AND dish_effective_source IN ('assigned','matched') "
                 f"AND recipe_id IN ({','.join('?' * len(ids))})", ids).fetchall())
     ranks = {dish: _ranks(dish) for dish in set(filed.values()) if dish}
+    facts = _facts(ids)
     out = []
     for x in r["rows"]:
         d = x["data"] or {}
@@ -243,8 +292,16 @@ def tool_find_recipes(user: dict, a: dict) -> dict:
             "source_url": src.get("originalUrl") or "",
             "dish": dish, "our_rank": rank,      # its place on that dish's page; None = not in the ranking
             "chapter": cls.get("chapter") or "", "why": x.get("match") or "",
+            **facts.get(x["recipe_id"], {}),
         })
-    return {"understood": r.get("understood"), "matched": r.get("matched", 0), "recipes": out}
+    res = {"understood": r.get("understood"), "matched": r.get("matched", 0), "recipes": out}
+    asked = parts.get("dish")
+    if isinstance(asked, str) and asked.strip():
+        with _hooks["db"]() as conn:
+            if not _hooks["named_dish"](conn, asked):
+                res["dish_not_found"] = asked
+                res["close_dishes"] = _hooks["close_dishes"](conn, asked)
+    return res
 
 
 def tool_find_dishes(user: dict, a: dict) -> dict:
@@ -278,22 +335,27 @@ def tool_get_dish(user: dict, a: dict) -> dict:
     from input.pipeline import book_page, book_render, dishes as dishes_lib
     from input.pipeline import auth as auth_lib
     with _hooks["db"]() as conn:
-        name = book_render.resolve(conn, (a.get("name") or "").strip())
-    if not name:
-        return {"error": f"The book has no page for {a.get('name')!r}. Try find_dishes."}
+        asked = (a.get("name") or "").strip()
+        # The page's own address first, then the names search knows it by.
+        name = book_render.resolve(conn, asked) or _hooks["named_dish"](conn, asked)
+        if not name:
+            return {"error": f"The book has no dish called {asked!r}.",
+                    "close_dishes": _hooks["close_dishes"](conn, asked)}
     ranked = _hooks["top_recipes"](name)
     full = book_page.can_read_full(user, auth_lib.is_staff)
     with _hooks["db"]() as conn:
         dish = dishes_lib.get_dish(conn, ranked["dish"])
         p = book_page.build(conn, dish, ranked["recipes"], full=full)
     by_rank = {r.get("rank"): r for r in ranked["recipes"]}
+    facts = _facts([r.get("recipe_id") for r in ranked["recipes"]])
     versions = []
     for v in p.get("recipes") or []:
         src = by_rank.get(v.get("rank")) or {}
         e = {"rank": v.get("rank"), "recipe_id": src.get("recipe_id"), "title": v.get("title"),
              "book_url": _version_url(name, v.get("rank")), "cook": v.get("author"),
              "site": v.get("site"), "source_url": v.get("source_url"),
-             "rating": v.get("rating"), "snippet": v.get("snippet")}
+             "snippet": v.get("snippet"), **facts.get(src.get("recipe_id"), {}),
+             "rating": v.get("rating")}
         if v.get("review"):
             e["our_review"] = {k: val for k, val in v["review"].items()
                                if k in book_page.REVIEW_FIELDS and val}
@@ -334,8 +396,8 @@ def tool_get_recipe(user: dict, a: dict) -> dict:
         "site": src.get("siteName") or "", "source_url": src.get("originalUrl") or "",
         "description": (d.get("description") or "")[:600],
         "ingredients": [i for i in (d.get("recipeIngredient") or []) if isinstance(i, str)],
-        "prep_time": d.get("prepTime") or None, "cook_time": d.get("cookTime") or None,
-        "total_time": d.get("totalTime") or None, "yield": d.get("recipeYield") or None,
+        "prep_minutes": _minutes(d.get("prepTime")), "cook_minutes": _minutes(d.get("cookTime")),
+        "total_minutes": _minutes(d.get("totalTime")), "yield": d.get("recipeYield") or None,
         "diets": d.get("suitableForDiet") or [], "cuisine": d.get("recipeCuisine") or None,
         "rating": ({"value": rating.get("ratingValue"), "count": rating.get("reviewCount")}
                    if rating.get("reviewCount") else None),

@@ -30,7 +30,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse, Response, FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from typing import Optional
+from typing import Literal, Optional
 from pydantic import BaseModel, ValidationError
 import hashlib
 from input.pipeline.db import connect as db_connect
@@ -2046,8 +2046,27 @@ def _gw_search(*, parts: dict, limit: int) -> dict:
 
 _book_gateway.configure(db=lambda: _db(), resolve_key=_gw_resolve_key, search=_gw_search,
                         top_recipes=lambda name: list_dish_top_recipes(name),
+                        page_score_sql=lambda: _DISH_SCORE_SQL["master_recipes"],
+                        named_dish=lambda conn, name: _search_named_dish(conn, name),
+                        close_dishes=lambda conn, name: _close_dish_names(conn, name),
                         public_base=lambda: f"https://{BCC_PUBLIC_DOMAIN}")   # readers go to the customer site, never the staff host
 app.include_router(_book_gateway.router)
+
+
+@app.on_event("startup")
+async def warm_search():
+    """One search in the background at start, so the first person does not wait
+    for the embedding client and the database pool to open (nearly 13 s on
+    2026-12-24). A failure only means the first search is slow, as before."""
+    def run():
+        started = time.perf_counter()
+        try:
+            _gw_search(parts={"meaning": "light vegetable soup"}, limit=1)
+            print(f"[STARTUP] search warmed in {time.perf_counter() - started:.1f}s")
+        except Exception as e:
+            print(f"[STARTUP] search warm-up failed: {type(e).__name__}: {e}")
+    threading.Thread(target=run, name="warm-search", daemon=True).start()
+
 
 # Per-run log files for dish refreshes. Each /dishes/<name>/refresh
 # call tees stdout to a file in this directory; the dish row stores
@@ -7873,7 +7892,9 @@ def list_dish_videos(name: str):
     lane), in seat order, with what let each in and how it scored: views a day
     against the run's bar, the score against its own channel
     (input/pipeline/video_score.py), the class and the method check. Added
-    2026-12-17: until then the video winners showed on no admin page."""
+    2026-12-17: until then the video winners showed on no admin page.
+    `page_score`: its 0-100 scores among the book's videos (video_ou.score_of)."""
+    from input.pipeline import video_ou as _vou
     try:
         with _db() as conn:
             existing = dishes_lib.get_dish(conn, name)
@@ -7887,10 +7908,15 @@ def list_dish_videos(name: str):
                 "SELECT id, recipe_id, data FROM master_recipes WHERE user_id = 0 "
                 "AND master_kind = 'video' AND dish_key = %(dish)s"),
                 {"dish": dish}).fetchall()
+            parsed = []
+            for rid, ruuid, dj in rows:
+                d = dj if isinstance(dj, dict) else json.loads(dj)
+                parsed.append((rid, ruuid, d, _vou.score_of(
+                    conn, (d.get("_master") or {}).get("video") or {},
+                    (d.get("classification") or {}).get("chapter"))))
         from intake import youtube_source as _ys
         out = []
-        for rid, ruuid, dj in rows:
-            d = dj if isinstance(dj, dict) else json.loads(dj)
+        for rid, ruuid, d, page_score in parsed:
             m = d.get("_master") or {}
             v = m.get("video") or {}
             src = d.get("_source") or {}
@@ -7911,7 +7937,7 @@ def list_dish_videos(name: str):
                 "length_s": v.get("length_s") or (v.get("score") or {}).get("length_s"),
                 "views": v.get("views"), "age_days": _ys.age_days(v.get("published") or ""),
                 **{k: v.get(k) for k in ("likes", "comments", "comments_per_day", "subscribers")},
-                "ou": v.get("ou"),
+                "ou": v.get("ou"), "page_score": page_score or None,
             })
         out.sort(key=lambda r: (r["rank"] is None, int(r["rank"] or 0)))
         return {"dish": dish, "count": len(out), "videos": out}
@@ -11464,26 +11490,32 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str, *, sea
             _ch = (_av.get("channel_id") or "").strip()
             a["_video"] = _vou.rate(_av, _typ_by_ch.get(_ch) if _ch else None,
                                     _ou_chapter, _ou_fits, read_at=now_iso)
+        with _db() as _oc:
+            for a in admitted:
+                a["_page_score"] = _vou.score_of(_oc, a["_video"], _ou_chapter)
         if _rank_by_channel:
-            # BY OU (curator 2026-12-21): views a day against what a channel this
-            # size gets in this dish's chapter (video_ou_v1), the same PA/DA/OU
-            # idea as the web lane. A video with no OU (channel unmeasured, too
-            # new) follows, ordered by its x-channel figure, then views a day.
-            def _ou_of(a):
-                return (a["_video"].get("ou") or {}).get("ou")
-            admitted.sort(key=lambda a: (_ou_of(a) is None, -(_ou_of(a) or 0.0),
+            # BY THE SCORE (curator 2026-12-25), as the web lane is: 70% OU score,
+            # 30% power score among the book's videos (video_ou.score_of). Before
+            # the first video cut points exist, by OU. A video with no OU (channel
+            # unmeasured, too new) follows, ordered by its x-channel figure, then
+            # views a day.
+            def _rank_of(a):
+                s = a["_page_score"].get("final_score")
+                return s if s is not None else (a["_video"].get("ou") or {}).get("ou")
+            admitted.sort(key=lambda a: (_rank_of(a) is None, -(_rank_of(a) or 0.0),
                                          (a["_video"]["score"]["value"] is None),
                                          -(a["_video"]["score"]["value"] or 0.0),
                                          -((a["_video"].get("views_per_day")) or 0.0)))
         print(f"[REFRESH-DISH] VIDEOS: {len(admitted)} passed questions 1 to 3. "
-              + ("They are taken in this order, by OU: views a day against what a channel this size gets "
-                 "in this dish's chapter:"
+              + ("They are taken in this order, by score: 70% how far its views beat what a channel this size "
+                 "gets (OU), 30% its power, each 0-100 among the book's videos:"
                  if _rank_by_channel else "They are taken most watched first (ranking by channel is off):"))
         for _i, a in enumerate(admitted, 1):
             _av = a["_video"]
             _sv = _av["score"]
             _ou = _av.get("ou") or {}
-            _st = (f"OU {_ou['ou']:+.1f} (PA {_ou['pa']:.0f}, DA {_ou['da']:.0f})"
+            _ps = a["_page_score"].get("final_score")
+            _st = ((f"score {_ps:.0f}, " if _ps is not None else "") + f"OU {_ou['ou']:+.1f} (PA {_ou['pa']:.0f}, DA {_ou['da']:.0f})"
                    + (f", {_sv['value']:.1f} x its channel's typical" if _sv["value"] is not None else "")
                    if _ou.get("ou") is not None else
                    f"no OU ({_ou.get('why') or 'not worked out'}); {_sv['value']:.1f} x its channel's typical "
@@ -11677,6 +11709,8 @@ async def _seat_video_lane(canonical_name: str, lane: dict, now_iso: str, *, sea
             "google_rank": a.get("google_rank"),
         }
         payload["_master"]["video"]["bar"] = dict(out["bar"])
+        from input.pipeline.video_ou import stamp_score
+        stamp_score(payload, a.get("_page_score") or {})
         if _spoken:
             # the method is OUR reading of what was said, not the creator's written text
             payload["_master"]["video"]["method_from"] = "captions"
@@ -12863,17 +12897,21 @@ async def _handle_chapter_rollups_job(job: dict) -> dict:
     """Nightly CROSS-dish rollup: recompute every dish's in-chapter
     competitiveness percentile and store it on dishes.competitiveness_pct, and
     each chapter's OU and power cut points for the page score on
-    chapters.score_cuts, then every stored page score re-read off them (dish
+    chapters.score_cuts (web pages, and videos after their OU lines are refitted),
+    then every stored page score re-read off them (dish
     cohorts, chapter top lists, master rows, publisher members) so every display
     shows one set of numbers. Off the hot refresh path (it drifts as the book
     changes), so it runs on a schedule. See dishes_lib.recompute_competitiveness,
     chapters.recompute_chapter_score_cuts, chapters.restamp_book_scores."""
     def _run():
+        from input.pipeline import video_ou
         from input.pipeline.chapters import recompute_chapter_score_cuts, restamp_book_scores
+        videos = video_ou.refresh_all(_db)      # first: the video cut points are taken from these OUs
         with _db() as conn:
             out = dishes_lib.recompute_competitiveness(conn)
             out = dict(out or {}, score_cuts=recompute_chapter_score_cuts(conn))
             out["restamped"] = restamp_book_scores(conn)
+            out["videos"] = videos
             return out
     summary = await asyncio.to_thread(_run)
     print(f"[ROLLUPS] chapter competitiveness and page-score cut points: {summary}")
@@ -15707,13 +15745,26 @@ _AUTHORITY_TAIL = f"traffic DESC NULLS LAST, {_TOTAL}"
 # percentile blend 0-100 WITHIN that dish's cohort, keyed (dish, url). A master
 # row reads its own dish's point; a personal row borrows the master row at the
 # same URL. NULL = never scored (absent, not 0): it sorts last.
+# Since 2026-12-25 a recipe with no point of its own (never in a dish's run, or a
+# video) reads the two scores stamped on it, the same 0-100 scale
+# (chapters.restamp_book_scores): one score for everything that has one.
+from input.pipeline.config import POWER_BLEND_WEIGHT as _PBW  # noqa: E402
+
+
+def _stamped_score_sql(table: str) -> str:
+    w = float(_PBW) / 100.0
+    return f"({1 - w:.4f} * {table}.stored_ou_pct + {w:.4f} * {table}.stored_power_pct)"
+
+
 _DISH_SCORE_SQL = {
-    "master_recipes": ("(SELECT dp.rank_score FROM dish_run_data_points dp "
+    "master_recipes": ("COALESCE((SELECT dp.rank_score FROM dish_run_data_points dp "
                        "WHERE dp.dish_name = master_recipes.dish_key "
-                       "AND dp.url = master_recipes.url_normalized)"),
-    "recipes": ("(SELECT dp.rank_score FROM master_recipes mm JOIN dish_run_data_points dp "
+                       "AND dp.url = master_recipes.url_normalized), "
+                       f"{_stamped_score_sql('master_recipes')})"),
+    "recipes": ("COALESCE((SELECT dp.rank_score FROM master_recipes mm JOIN dish_run_data_points dp "
                 "ON dp.dish_name = mm.dish_key AND dp.url = mm.url_normalized "
-                "WHERE mm.url_normalized = recipes.url_normalized LIMIT 1)"),
+                "WHERE mm.url_normalized = recipes.url_normalized LIMIT 1), "
+                f"{_stamped_score_sql('recipes')})"),
 }
 
 
@@ -16053,7 +16104,8 @@ def _search_named_dish(conn, q: str):
     """The catalog dish the query names, if any: display name or alias, folded
     like the matcher's name-exact override with connector words (and/with/&)
     neutralized on BOTH sides. Exact folded equality only (Boston Cream Pie is
-    not Cream Pie). None when the query names no dish."""
+    not Cream Pie), then the same with the final s added or dropped
+    ("hamburgers", "brownie"). None when the query names no dish."""
     from input.pipeline import dish_match
 
     def _conn_norm(s: str) -> str:
@@ -16068,7 +16120,24 @@ def _search_named_dish(conn, q: str):
     idx: dict = {}
     for k, v in dish_match.name_index(conn).items():
         idx.setdefault(_conn_norm(k), v)
-    return idx.get(want)
+    return idx.get(want) or idx.get(want[:-1] if want.endswith("s") else want + "s")
+
+
+CLOSE_DISH_FLOOR = 0.45      # trigram similarity: "chilli" ~ "chili" 0.62, "spag bol" ~ anything 0.19
+
+
+def _close_dish_names(conn, q: str, limit: int = 4) -> list[str]:
+    """Dishes whose name, display name or alias is spelled like `q`, nearest
+    first: names to offer, never a match to act on."""
+    from input.pipeline import dish_match
+    idx = dish_match.name_index(conn)
+    want = dish_match._fold_name(q or "")
+    if not want:
+        return []
+    rows = conn.execute(
+        "SELECT x.f FROM (SELECT n.f, extensions.similarity(n.f, ?) AS s FROM unnest(?::text[]) AS n(f)) x "
+        "WHERE x.s >= ? ORDER BY x.s DESC, x.f LIMIT 20", (want, list(idx), CLOSE_DISH_FLOOR)).fetchall()
+    return list(dict.fromkeys(idx[f] for (f,) in rows))[:limit]
 
 
 # FTS5 column -> the tsvector weight it carries in Postgres (bcc_recipe_fts:
@@ -16135,6 +16204,15 @@ def _ts_phrase(text: str, joiner: str) -> str:
 # list dims weak hits by it). Only the best-match sort asks for this.
 RANKED_TIER_NAMED, RANKED_TIER_FAMILY = -20000, -10000
 RANKED_FAMILY_MAX = 25       # dishes whose ranking is read for one search
+
+# OUR SCORE CHOOSES AMONG THE GOOD FITS (curator, 2026-12-25: the ranking is the
+# edge over any competitor, and a search that named no dish ignored it). Within
+# a tier, best match = closeness + this much per 100 points of page score. At
+# MEANING_BAND's size the score can lift a recipe across the whole band of
+# near-equal fits, and never past a clearly closer one. A page with no score
+# counts as the middle (50): absent is not zero.
+SCORE_LIFT = 0.10
+
 
 
 def _ranked_tiers(fam: list[str], by_fit: bool) -> dict[int, int]:
@@ -16468,6 +16546,10 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
     order_by = SORT_SQL.get(sort) or SORT_SQL[DEFAULT_SORT]
     if sort == "relevance" and not q:
         order_by = SORT_SQL[DEFAULT_SORT]
+    elif sort == "relevance" and understood and table == "master_recipes":
+        rel = "(SELECT rel FROM temp.q_match WHERE id = {T}.id)"
+        order_by = order_by.replace(
+            rel, f"({rel} + {SCORE_LIFT} * (COALESCE({_DISH_SCORE_SQL[table]}, 50) - 50) / 100)")
     # BEST MATCH ALWAYS, then the chosen order within it (curator, 2026-10-17):
     # with a query present the match tier leads EVERY sort, so the blend ranks
     # the lemon-chicken recipes among themselves and the 373 rows that merely
@@ -18242,8 +18324,9 @@ def _redact_metadata_keys(row: dict, request) -> dict:
 
 
 @app.get("/page-score")
-def get_page_score(ou: float = None, da: float = None, pa: float = None, chapter: str = ""):
-    """A web page's 0-100 OU score, power score and final score, read off its
+def get_page_score(ou: float = None, da: float = None, pa: float = None, chapter: str = "",
+                   lane: Literal["web", "video"] = "web"):
+    """A web page's (or, lane=video, a video's: its video OU, channel DA, video PA) 0-100 OU score, power score and final score, read off its
     chapter's cut points in the book (input/pipeline/chapters.page_score), and
     the public stars and badge the final score earns. Takes the figures rather
     than a recipe id so it also answers for a recipe extracted but not saved.
@@ -18252,14 +18335,15 @@ def get_page_score(ou: float = None, da: float = None, pa: float = None, chapter
     from input.pipeline.chapters import page_score
     from input.pipeline.public_scoring import public_score
     with _db() as conn:
-        out = page_score(conn, ou, da, pa, chapter or None)
+        out = page_score(conn, ou, da, pa, chapter or None, lane=lane)
     if out:
         out["public"] = public_score(out["ou_score"] / 100.0, out["power_score"] / 100.0)
     return out
 
 
 @app.get("/public-score")
-def get_public_score(ou: float = None, da: float = None, pa: float = None, chapter: str = ""):
+def get_public_score(ou: float = None, da: float = None, pa: float = None, chapter: str = "",
+                     lane: Literal["web", "video"] = "web"):
     """The PUBLIC face of a recipe's score: stars and, sometimes, a badge.
 
     The quantising lives on the server on purpose (see
@@ -18271,7 +18355,7 @@ def get_public_score(ou: float = None, da: float = None, pa: float = None, chapt
     from input.pipeline.chapters import page_score
     from input.pipeline.public_scoring import public_score
     with _db() as conn:
-        s = page_score(conn, ou, da, pa, chapter or None)
+        s = page_score(conn, ou, da, pa, chapter or None, lane=lane)
     return public_score(s["ou_score"] / 100.0, s["power_score"] / 100.0) if s else {}
 
 
@@ -19833,6 +19917,9 @@ def _rate_captured_video(recipe: dict) -> None:
                                      else "captions" if "transcript" in (cap.get("rung") or "") else None))
         cap["video"] = _vou.rate_for_dish(_db, fig, m.get("dish") if m.get("confident") else "",
                                           read_at=datetime.now(timezone.utc).isoformat())
+        with _db() as conn:
+            _vou.stamp_score(recipe, _vou.score_of(
+                conn, cap["video"], (recipe.get("classification") or {}).get("chapter")))
         print(f"[VIDEO] rated {fig.get('channel')!r}: {fig.get('views_per_day')} a day, "
               f"score {cap['video']['score']['value']}, OU {cap['video']['ou']['ou']}"
               + (f" ({cap['video']['ou']['why']})" if cap['video']['ou']['why'] else ""))

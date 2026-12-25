@@ -415,7 +415,11 @@ def _build_user_prompt(recipe: dict) -> str:
         score_lines.append(f"  power (raw clout = DA+PA): {float(da) + float(pa):.1f}")
     ou_pctile = scoring.get("ouPercentile")
     pwr_pctile = scoring.get("powerPercentile")
-    if ou_pctile or pwr_pctile:
+    # A video's two scores are of its VIEWS (video_ou.stamp_score), not links:
+    # this block speaks of page authority, so they stay out of it.
+    _is_video = (master.get("kind") == "video"
+                 or ((recipe.get("_source") or {}).get("capture") or {}).get("kind") == "youtube")
+    if (ou_pctile or pwr_pctile) and not _is_video:
         score_lines.append(
             f"  >> THE 2x2 (in-cohort percentiles, 0-100, higher=better): "
             f"OU/exceptionality = {float(ou_pctile or 0):.0f}  |  "

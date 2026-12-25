@@ -558,6 +558,23 @@ def compute_and_store_chapter_fit(conn: db_lib.Connection, chapter: str) -> dict
 # book's. A page's percentile is read off them by straight-line interpolation
 # between the two cut points it falls between. Measured, not a bell curve: both
 # figures lean left, and a mean-and-spread estimate is 2-3 points off at the top.
+#
+# VIDEOS (curator 2026-12-25: the 0-100 score is THE score) are scored the same
+# way against the book's VIDEOS: OU is the video's OU (video_ou.py), power is
+# its video PA + channel DA. Same rule, same chapter threshold: a chapter has
+# its own video cut points once it holds score_pct_min_chapter_n scored videos,
+# and reads every video in the book until then, so the scale moves to chapters
+# by itself as the library grows. Kept beside the web cuts under "video".
+_VIDEO_OU_JSON = ("COALESCE(NULLIF(data #> '{_master,video,ou}', 'null'::jsonb), "
+                  "data #> '{_source,capture,video,ou}')")
+_LANE_FIGURES = {     # lane -> SELECT of (id, chapter, ou, power, stored ou score, stored power score)
+    "web": ("SELECT id, chapter, effective_ou_score, power, stored_ou_pct, stored_power_pct "
+            "FROM master_recipes WHERE source_class = 'web' "
+            "AND effective_ou_score IS NOT NULL AND power IS NOT NULL"),
+    "video": ("SELECT id, chapter, (v #>> '{ou}')::float, (v #>> '{pa}')::float + (v #>> '{da}')::float, "
+              "stored_ou_pct, stored_power_pct FROM (SELECT id, chapter, stored_ou_pct, stored_power_pct, "
+              f"{_VIDEO_OU_JSON} AS v FROM master_recipes WHERE source_class = 'video') x"),
+}
 SCORE_CUTS_METHOD = ("book web pages; OU = effective OU (paywall-adjusted where "
                      "measured), power = DA + PA; cut points at percentiles 1..99")
 
@@ -566,6 +583,31 @@ def _cut_points(values: list[float]) -> list[float]:
     """The value at each whole percentile 1..99 (linear between ranks)."""
     arr = np.sort(np.asarray(values, dtype=float))
     return [round(float(x), 3) for x in np.percentile(arr, range(1, 100))]
+
+
+def _lane_cuts(conn: db_lib.Connection, lane: str, min_n: int) -> dict:
+    """One lane's cut points: `whole` (every scored row of the lane, None when
+    there are none), `own` (chapter -> its cut points, chapters holding `min_n`
+    or more) and `chapters` (every chapter seen)."""
+    by_chapter: dict[str, tuple[list[float], list[float]]] = {}
+    all_ou: list[float] = []
+    all_pw: list[float] = []
+    for _id, chapter, ou, pw, _o, _p in conn.execute(_LANE_FIGURES[lane]).fetchall():
+        if ou is None or pw is None:
+            continue
+        all_ou.append(float(ou))
+        all_pw.append(float(pw))
+        if chapter:
+            o, p = by_chapter.setdefault(chapter, ([], []))
+            o.append(float(ou))
+            p.append(float(pw))
+    return {
+        "whole": ({"scope": "all", "n": len(all_ou), "ou": _cut_points(all_ou),
+                   "power": _cut_points(all_pw)} if all_ou else None),
+        "own": {ch: {"scope": "chapter", "n": len(o), "ou": _cut_points(o), "power": _cut_points(p)}
+                for ch, (o, p) in by_chapter.items() if len(o) >= min_n},
+        "chapters": list(by_chapter),
+    }
 
 
 def recompute_chapter_score_cuts(conn: db_lib.Connection) -> dict:
@@ -580,32 +622,17 @@ def recompute_chapter_score_cuts(conn: db_lib.Connection) -> dict:
         if "score_cuts" not in cols:
             conn.execute("ALTER TABLE chapters ADD COLUMN score_cuts TEXT")
     min_n = int(get_setting("score_pct_min_chapter_n", 300) or 300)
-    by_chapter: dict[str, tuple[list[float], list[float]]] = {}
-    all_ou: list[float] = []
-    all_pw: list[float] = []
-    for chapter, ou, pw in conn.execute(
-        "SELECT chapter, effective_ou_score, power FROM master_recipes "
-        "WHERE source_class = 'web' AND effective_ou_score IS NOT NULL AND power IS NOT NULL"
-    ).fetchall():
-        all_ou.append(float(ou))
-        all_pw.append(float(pw))
-        if chapter:
-            o, p = by_chapter.setdefault(chapter, ([], []))
-            o.append(float(ou))
-            p.append(float(pw))
-    if not all_ou:
+    web = _lane_cuts(conn, "web", min_n)
+    if not web["whole"]:
         return {"chapters_own": 0, "pages": 0}
-    whole = {"scope": "all", "n": len(all_ou), "ou": _cut_points(all_ou), "power": _cut_points(all_pw)}
+    video = _lane_cuts(conn, "video", min_n) if db_lib.is_pg() else {"whole": None, "own": {}}
     now_iso = datetime.now(timezone.utc).isoformat()
-    own = thin = 0
-    for chapter, (o, p) in sorted(by_chapter.items()):
-        if len(o) >= min_n:
-            mine = {"scope": "chapter", "n": len(o), "ou": _cut_points(o), "power": _cut_points(p)}
-            own += 1
-        else:
-            mine, thin = whole, thin + 1
+    for chapter in sorted(set(web["chapters"]) | set(video.get("chapters") or [])):
         payload = {"method": SCORE_CUTS_METHOD, "computed_at": now_iso, "min_n": min_n,
-                   "chapter": mine, "all": whole}
+                   "chapter": web["own"].get(chapter) or web["whole"], "all": web["whole"]}
+        if video["whole"]:
+            payload["video"] = {"chapter": video["own"].get(chapter) or video["whole"],
+                                "all": video["whole"]}
         # UPDATE only: the chapters table is the source of truth for which
         # chapters exist, so a stale or deleted chapter name still carried by
         # some recipe must not be re-created here (its pages read the whole
@@ -615,7 +642,9 @@ def recompute_chapter_score_cuts(conn: db_lib.Connection) -> dict:
             (json.dumps(payload), chapter),
         )
     conn.commit()
-    return {"chapters_own": own, "chapters_thin": thin, "pages": len(all_ou), "min_n": min_n}
+    return {"chapters_own": len(web["own"]), "chapters_thin": len(web["chapters"]) - len(web["own"]),
+            "pages": web["whole"]["n"], "min_n": min_n,
+            "videos": (video["whole"] or {}).get("n", 0), "video_chapters_own": len(video["own"])}
 
 
 def _pct_from_cuts(cuts: list[float], x: float) -> float:
@@ -631,10 +660,10 @@ def _pct_from_cuts(cuts: list[float], x: float) -> float:
     return i + (x - lo) / (hi - lo) if hi > lo else float(i + 1)
 
 
-def load_score_cuts(conn: db_lib.Connection, chapter: Optional[str]) -> Optional[dict]:
+def load_score_cuts(conn: db_lib.Connection, chapter: Optional[str], lane: str = "web") -> Optional[dict]:
     """The cut points a page in `chapter` is scored against: the chapter's own,
-    or the whole book's for a thin, unknown or missing chapter. None until the
-    first chapter rollup has run."""
+    or the whole book's for a thin, unknown or missing chapter; `lane` "video"
+    reads the video cut points. None until a chapter rollup has made them."""
     try:
         own = conn.execute("SELECT score_cuts FROM chapters WHERE name = ? AND score_cuts IS NOT NULL",
                            (chapter or "",)).fetchone()
@@ -645,6 +674,10 @@ def load_score_cuts(conn: db_lib.Connection, chapter: Optional[str]) -> Optional
     if not row:
         return None
     p = json.loads(row[0])
+    if lane != "web":
+        p = p.get(lane)
+        if not p:
+            return None
     ref = dict(p["chapter"] if own else p["all"])
     ref["chapter"] = chapter if ref["scope"] == "chapter" else None
     return ref
@@ -697,14 +730,15 @@ def score_pages(conn: db_lib.Connection, rows: list[dict], chapter: Optional[str
 
 
 def page_score(conn: db_lib.Connection, ou: Optional[float], da: Optional[float],
-               pa: Optional[float], chapter: Optional[str]) -> dict:
+               pa: Optional[float], chapter: Optional[str], lane: str = "web") -> dict:
     """One page's three 0-100 scores from its stored OU (paywall-adjusted where
-    measured), DA and PA, read off its chapter's cut points. {} when a figure
+    measured), DA and PA, read off its chapter's cut points; for a video
+    (`lane`), its video OU, channel DA and video PA. {} when a figure
     is missing (absent is not zero) or no rollup has run yet."""
     from input.pipeline.config import POWER_BLEND_WEIGHT
     if not all(isinstance(v, (int, float)) for v in (ou, da, pa)):
         return {}
-    ref = load_score_cuts(conn, chapter)
+    ref = load_score_cuts(conn, chapter, lane)
     if not ref:
         return {}
     ou_s = _pct_from_cuts(ref["ou"], float(ou))
@@ -717,6 +751,7 @@ def page_score(conn: db_lib.Connection, ou: Optional[float], da: Optional[float]
         "scope": ref["scope"],
         "chapter": ref["chapter"],
         "pages": ref["n"],
+        "lane": lane,
     }
 
 
@@ -724,7 +759,7 @@ def restamp_book_scores(conn: db_lib.Connection, *, tolerance: float = 0.5) -> d
     """Re-read every stored page score off the current cut points, so every
     display shows one set of numbers (curator 2026-12-24): each dish's stored
     cohort (dish_run_data_points), each chapter's top-10 snapshot, the book's
-    recipes (_scoring.ouPercentile / powerPercentile, the OU and power scores)
+    recipes, web and video (_scoring.ouPercentile / powerPercentile, the OU and power scores)
     and the publisher members (domain_scoring.rescore_all_members). A book
     recipe is rewritten only when a score moved by `tolerance` or more, so a
     night's small drift in the cut points does not rewrite 23,000 rows.
@@ -745,25 +780,32 @@ def restamp_book_scores(conn: db_lib.Connection, *, tolerance: float = 0.5) -> d
         conn.execute("UPDATE chapters SET top_recipes = ? WHERE name = ?", (json.dumps(top), ch))
     out["chapter_top_lists"] = len(chapters_with_dishes)
 
-    refs: dict = {}
     changes = []
-    for rid, ch, ou, da, pa, old_ou, old_pw in conn.execute(
-        "SELECT id, chapter, effective_ou_score, domain_authority, page_authority, "
-        "stored_ou_pct, stored_power_pct FROM master_recipes "
-        "WHERE source_class = 'web' AND effective_ou_score IS NOT NULL "
-        "AND domain_authority IS NOT NULL AND page_authority IS NOT NULL"
-    ).fetchall():
-        key = ch or ""
-        if key not in refs:
-            refs[key] = load_score_cuts(conn, ch)
-        ref = refs[key]
-        if not ref:
-            continue
-        ou_s = round(_pct_from_cuts(ref["ou"], float(ou)), 1)
-        pw_s = round(_pct_from_cuts(ref["power"], float(da) + float(pa)), 1)
-        if (old_ou is None or old_pw is None
-                or abs(ou_s - float(old_ou)) >= tolerance or abs(pw_s - float(old_pw)) >= tolerance):
-            changes.append((ou_s, pw_s, rid))
+    unscored = []       # a video whose OU a refit or re-read took away: its score goes too
+    for lane in ("web", "video") if db_lib.is_pg() else ("web",):
+        refs: dict = {}
+        before = len(changes)
+        for rid, ch, ou, pw, old_ou, old_pw in conn.execute(_LANE_FIGURES[lane]).fetchall():
+            if ou is None or pw is None:
+                if old_ou is not None or old_pw is not None:
+                    unscored.append((rid,))
+                continue
+            key = ch or ""
+            if key not in refs:
+                refs[key] = load_score_cuts(conn, ch, lane)
+            ref = refs[key]
+            if not ref:
+                continue
+            ou_s = round(_pct_from_cuts(ref["ou"], float(ou)), 1)
+            pw_s = round(_pct_from_cuts(ref["power"], float(pw)), 1)
+            if (old_ou is None or old_pw is None
+                    or abs(ou_s - float(old_ou)) >= tolerance or abs(pw_s - float(old_pw)) >= tolerance):
+                changes.append((ou_s, pw_s, rid))
+        out[f"{lane}_recipes_changed"] = len(changes) - before
+    if unscored:
+        conn.executemany("UPDATE master_recipes SET data = data #- '{_scoring,ouPercentile}' "
+                         "#- '{_scoring,powerPercentile}' WHERE id = ?", unscored)
+        out["videos_unscored"] = len(unscored)
     if changes:
         conn.executemany(db_lib.sql(
             "UPDATE master_recipes SET data = json_set(data, '$._scoring.ouPercentile', ?, "
@@ -772,7 +814,6 @@ def restamp_book_scores(conn: db_lib.Connection, *, tolerance: float = 0.5) -> d
             "to_jsonb(%s::double precision)), '{_scoring,powerPercentile}', "
             "to_jsonb(%s::double precision)) WHERE id = %s"),
             changes)
-    out["book_recipes_changed"] = len(changes)
     conn.commit()
 
     out["publishers"] = domain_scoring.rescore_all_members(conn)

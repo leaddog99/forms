@@ -71,3 +71,62 @@ def test_a_reread_takes_the_new_numbers_and_keeps_how_the_recipe_was_read():
     assert r["class"] == "transcript" and r["method_from"] == "captions"
     assert (r["views"], r["views_per_day"], r["age_days"], r["likes"]) == (90_000, 6_000.0, 15, 4_000)
     assert "score" not in r and "ou" not in r and "read_at" not in r
+
+
+# ---- the 0-100 score (chapters.page_score, lane "video") ----
+class _Conn:
+    """Just enough of a connection: the video figures in, the stored cuts out."""
+    def __init__(self, videos):
+        self.videos, self.cuts = videos, {}
+
+    def execute(self, sql, params=()):
+        import types
+        if sql.startswith("UPDATE chapters SET score_cuts"):
+            self.cuts[params[1]] = params[0]
+            rows = []
+        elif sql.startswith("SELECT score_cuts FROM chapters WHERE name"):
+            rows = [(self.cuts[params[0]],)] if params[0] in self.cuts else []
+        elif sql.startswith("SELECT score_cuts"):
+            rows = [(v,) for v in self.cuts.values()][:1]
+        elif "source_class = 'web'" in sql:
+            rows = [(i, "Meat", float(i), 100.0 + i, None, None) for i in range(10)]
+        elif "source_class = 'video'" in sql:
+            rows = self.videos
+        else:
+            rows = []
+        return types.SimpleNamespace(fetchall=lambda: rows, fetchone=lambda: rows[0] if rows else None)
+
+    def commit(self):
+        pass
+
+
+def _cuts(monkeypatch, videos, min_n):
+    from input.pipeline import chapters, system_config
+    monkeypatch.setattr(system_config, "get_setting", lambda k, d=None: min_n)
+    monkeypatch.setattr(chapters.db_lib, "is_pg", lambda: True)
+    c = _Conn(videos)
+    chapters.recompute_chapter_score_cuts(c)
+    return chapters, c
+
+
+_MEAT = [(i, "Meat", float(i), 80.0 + i, None, None) for i in range(100)]
+_CAKES = [(1000 + i, "Cakes", 50.0 + i, 80.0 + i, None, None) for i in range(20)]
+
+
+def test_a_chapter_gets_its_own_video_scale_once_it_is_big_enough(monkeypatch):
+    chapters, c = _cuts(monkeypatch, _MEAT + _CAKES, 50)
+    meat = chapters.page_score(c, 50, 40, 90, "Meat", "video")
+    cakes = chapters.page_score(c, 50, 40, 90, "Cakes", "video")
+    assert (meat["scope"], meat["pages"]) == ("chapter", 100)
+    assert (cakes["scope"], cakes["pages"]) == ("all", 120)       # thin: every video in the book
+    chapters, c = _cuts(monkeypatch, _MEAT + _CAKES, 10)          # the library grew past the bar
+    assert chapters.page_score(c, 50, 40, 90, "Cakes", "video")["scope"] == "chapter"
+
+
+def test_a_video_without_an_ou_has_no_score_and_web_is_untouched(monkeypatch):
+    chapters, c = _cuts(monkeypatch, _MEAT, 50)
+    assert vou.score_of(c, {"ou": {"ou": None, "da": 40, "pa": 90}}, "Meat") == {}
+    assert vou.score_of(c, {}, "Meat") == {}
+    assert chapters.page_score(c, 5, 50, 55, "Meat")["pages"] == 10       # the web lane's own ten
+    chapters, c = _cuts(monkeypatch, [], 50)
+    assert chapters.page_score(c, 5, 50, 55, "Meat", "video") == {}       # no videos yet: absent, not zero

@@ -261,28 +261,81 @@ def refit(conn, *, log=print) -> dict[str, dict]:
     return fits
 
 
+# (table, where the figures sit in `data`, its row filter, the row's own read
+# time for figures stamped before `read_at` was kept, the dish it is rated
+# against): a dish refresh's kept videos, then imported ones in both tables.
+_IMPORT_DISH = ("COALESCE(m.data #>> '{_master,dish}', CASE WHEN (m.data #>> '{_match,confident}') = 'true' "
+                "THEN m.data #>> '{_match,dish}' END)")
+_BACKFILL_SOURCES = (
+    ("master_recipes", "{_master,video}", "m.master_kind = 'video'",
+     "m.data #>> '{_master,refreshed_at}'", "m.data #>> '{_master,dish}'"),
+    ("master_recipes", "{_source,capture,video}",
+     "m.source_class = 'video' AND m.data #> '{_source,capture,video,score}' IS NOT NULL",
+     "m.created_at", _IMPORT_DISH),
+    ("recipes", "{_source,capture,video}",
+     "m.source_class = 'video' AND m.data #> '{_source,capture,video,score}' IS NOT NULL",
+     "m.created_at", _IMPORT_DISH),
+)
+
+
 def backfill(conn, *, log=print) -> dict:
-    """Stamp `_master.video.ou` on every saved video row from the current fits
-    (rewrites it: a refit changes every OU)."""
+    """Restamp the OU of every saved video from the current fits. A row is
+    written only when its OU, or the reason it has none, changed: this runs
+    every night after the refit, over a library meant to grow large."""
     fits = load_fits(conn)
-    rows = conn.execute("""
-        SELECT m.id, COALESCE(d.chapter, ''), m.data #> '{_master,video,score}',
-               m.data #>> '{_master,video,published}', m.data #>> '{_master,refreshed_at}'
-          FROM master_recipes m
-          LEFT JOIN dishes d ON d.name = (m.data #>> '{_master,dish}')
-         WHERE m.user_id = 0 AND m.master_kind = 'video'""").fetchall()
-    done = 0
-    for rid, ch, sc, published, read_at in rows:
-        sc = (json.loads(sc) if isinstance(sc, str) else sc) or {}
-        o = compute(sc.get("views_per_day"), sc.get("channel_typical"), ch, fits,
-                    young=too_new(published or "", read_at or ""))
-        conn.execute("UPDATE master_recipes SET data = jsonb_set(data, '{_master,video,ou}', ?::jsonb) "
-                     "WHERE id = ?", (json.dumps(o), rid))
-        done += o["ou"] is not None
+    rows_seen = done = changed = 0
+    for table, path, where, row_read_at, dish_sql in _BACKFILL_SOURCES:
+        rows = conn.execute(f"""
+            SELECT m.id, COALESCE(d.chapter, ''), m.data #>> '{path}', {row_read_at}
+              FROM {table} m LEFT JOIN dishes d ON d.name = ({dish_sql})
+             WHERE {where}""").fetchall()
+        writes = []
+        for rid, ch, video, row_at in rows:
+            video = json.loads(video) if video else {}
+            sc, old = video.get("score") or {}, video.get("ou") or {}
+            # The last read's own time: a video read again when old enough must
+            # not be judged by the day it was first kept.
+            o = compute(sc.get("views_per_day"), sc.get("channel_typical"), ch, fits,
+                        young=read_too_new(video, str(row_at or "")))
+            done += o["ou"] is not None
+            if any(o.get(k) != old.get(k) for k in ("ou", "why", "pa", "da", "chapter")) or not old:
+                writes.append((json.dumps(o), rid))
+        if writes:
+            conn.executemany(f"UPDATE {table} SET data = jsonb_set(data, '{path[:-1]},ou}}', ?::jsonb) "
+                             "WHERE id = ?", writes)
+        rows_seen += len(rows)
+        changed += len(writes)
     conn.commit()
-    log(f"[VIDEO-OU] {len(rows)} saved videos: {done} with an OU, {len(rows) - done} without "
-        "(read too new, a channel too small, or not measured)")
-    return {"rows": len(rows), "with_ou": done}
+    log(f"[VIDEO-OU] {rows_seen} saved videos: {done} with an OU, {rows_seen - done} without "
+        f"(read too new, a channel too small, or not measured); {changed} rewritten")
+    return {"rows": rows_seen, "with_ou": done, "changed": changed}
+
+
+def refresh_all(connect, *, log=print) -> dict:
+    """Refit the lines on every video read so far, then restamp every saved
+    video. The nightly chapter_rollups job runs it before the page-score cut
+    points, which are taken from these OUs."""
+    with connect() as conn:
+        refit(conn, log=log)
+        return backfill(conn, log=log)
+
+
+def score_of(conn, video: dict, chapter: Optional[str]) -> dict:
+    """A rated video's 0-100 OU score, power score and final score: THE score,
+    against the book's videos (chapters.page_score, lane 'video'). {} when it
+    has no OU."""
+    from input.pipeline.chapters import page_score
+    o = (video or {}).get("ou") or {}
+    return page_score(conn, o.get("ou"), o.get("da"), o.get("pa"), chapter or None, lane=LANE)
+
+
+def stamp_score(recipe: dict, s: dict) -> None:
+    """Keep a video's scores where a web page's are kept (_scoring), so search
+    and every list read one place. The nightly restamp keeps them current."""
+    if s:
+        sc = recipe.get("_scoring")
+        recipe["_scoring"] = dict(sc if isinstance(sc, dict) else {},
+                                  ouPercentile=s["ou_score"], powerPercentile=s["power_score"])
 
 
 # ------------------------------------------------------------------ the re-read

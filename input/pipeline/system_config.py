@@ -665,7 +665,8 @@ SYSTEM_DEFAULTS: list[dict] = [
         "category": "Limits",
         "label": "Page score: fewest book pages for a chapter of its own",
         "description": "A web page's OU score and power score are its percentiles among the book's "
-                       "web pages in its chapter. A chapter with fewer pages than this is too thin "
+                       "web pages in its chapter; a video's are among the book's videos, by the "
+                       "same rule. A chapter with fewer pages (or videos) than this is too thin "
                        "to rank against and uses the whole book instead. Applies at the next "
                        "nightly chapter rollup.",
     },

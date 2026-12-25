@@ -1385,7 +1385,8 @@
         // ONE ROW PER VIDEO (2026-12-21, curator: "dress up with thumbnail and
         // stats recap"): the still with its length, the title (opens the video),
         // where the recipe was read and its check, a one-line recap of the
-        // counts, and on the right the video OU with PA / DA - the same shape as
+        // counts, and on the right its score (0-100 among the book's videos),
+        // then the video OU with PA / DA - the same shape as
         // the Top 10 recipes above. Absent figures are left out, never zero.
         const k = x => x >= 1e6 ? (x / 1e6).toFixed(x >= 1e7 ? 0 : 1) + 'M' : x >= 1e3 ? (x / 1e3).toFixed(x >= 1e4 ? 0 : 1) + 'K' : String(Math.round(x));
         const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -1409,6 +1410,7 @@
             ? `<img src="${escapeHtml(v.thumbnail)}" alt="" loading="lazy">` + (num(v.length_s) ? `<span class="ed-vid-len">${mmss(v.length_s)}</span>` : '')
             : '';
           const ouTxt = num(ou.ou) ? (ou.ou > 0 ? '+' : '') + ou.ou.toFixed(1) : '—';
+          const ps = v.page_score || {};
           const ouTip = num(ou.ou) ? `${ou.fit && ou.fit.chapter ? ou.fit.chapter : 'all chapters'} line: expected PA ${ou.expected_pa}` : (ou.why || 'not measured');
           return `<li class="ed-t10-row">
             <span class="ed-t10-rank">${i + 1}</span>
@@ -1419,7 +1421,8 @@
               ${recap ? `<span class="ed-t10-sub ed-vid-recap">${recap}</span>` : ''}
             </span>
             <span class="ed-t10-metrics" title="${escapeHtml(ouTip)}">
-              <span class="ed-t10-ouline"><span class="ed-t10-ou">${ouTxt}<small>OU</small></span></span>
+              <span class="ed-t10-ouline"><span class="ed-t10-ou">${num(ps.final_score) ? `${Math.round(ps.final_score)}<small>score</small>` : '—<small>score</small>'}</span></span>
+              <span class="ed-t10-dapa">OU ${ouTxt}</span>
               <span class="ed-t10-dapa">${num(ou.pa) ? `PA ${ou.pa.toFixed(0)}` : 'PA —'} · ${num(ou.da) ? `DA ${ou.da.toFixed(0)}` : 'DA —'}</span>
               ${num(sc.value) ? `<span class="ed-t10-dapa">${sc.value.toFixed(1)}× channel</span>` : ''}
             </span>
