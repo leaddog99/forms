@@ -20522,8 +20522,8 @@ async def stage_image_endpoint(token: str, request: Request):
             from input.pipeline.screenshot_pipeline import (
                 _to_blob_jpeg, store_screenshot_blob, crop_above_fold)
             # Two pictures can arrive. `page_b64` is the bookmarklet's capture
-            # of the PAGE TOP at viewport width in the headless 1500x800 shape -
-            # the same thing the server photographs, so it is adopted as-is
+            # of the PAGE TOP at the person's own window width, 1500x800 in shape:
+            # wider than the server's 750x800, but what they saw, so adopted as-is
             # (crop_above_fold is a no-op on it and only trims a taller one).
             # `image_b64` is the whole recipe ELEMENT - column-wide, article-tall,
             # kept for the image-extraction fallback. Cropping THAT to the above-

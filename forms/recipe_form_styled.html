@@ -782,13 +782,26 @@
     /* Form Sections */
     .form-section { margin-bottom: 24px; }
 
-    .form-section h3 {
+    /* The form's three heading styles (curator 2026-12-25). A new heading joins one of
+       these lists; it does not get a style of its own.
+       1. Section heading: names a tab's block or a card. */
+    .form-section h3, .score-head-label, .meta-panel > summary,
+    .recipe-content-area label:not(.unit-toggle) {
       font-family: 'Playfair Display', serif;
       font-weight: 600;
       color: var(--accent);
       text-transform: uppercase;
       letter-spacing: 0.08em;
       font-size: 0.85em;
+    }
+    /* 2. Sub-heading: a group inside a section. */
+    .score-group-head h4, .sub-head {
+      margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .06em;
+      text-transform: uppercase; color: var(--muted);
+    }
+    .sub-head { margin-bottom: 6px; }
+
+    .form-section h3 {
       margin-bottom: 12px;
       padding-bottom: 8px;
       border-bottom: 1px solid var(--line);
@@ -802,7 +815,8 @@
 
     .form-group { margin-bottom: 14px; }
 
-    label {
+    /* 3. Field label: names one field or picture. */
+    label, .shot-label, .head-score-label {
       display: block;
       font-size: 0.8em;
       font-weight: 600;
@@ -918,9 +932,6 @@
       align-items: center;
       gap: 10px;
       margin-bottom: 14px;
-      font-size: 0.95em;
-      color: var(--accent);
-      font-weight: 600;
     }
 
     .recipe-content-area label .icon {
@@ -1235,7 +1246,7 @@
     }
     .head-score[hidden] { display: none; }
     .head-score:hover, .head-score:focus-visible { border-color: var(--accent); outline: 0; }
-    .head-score-label { grid-column: 1; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+    .head-score-label { grid-column: 1; margin-bottom: 0; }
     .head-score-value { grid-column: 1; font-size: 28px; line-height: 1.1; color: var(--accent-dark, var(--accent)); }
     .head-score-text { grid-column: 2; grid-row: 1 / span 2; font-size: 14px; line-height: 1.4; color: var(--ink); }
     .head-score-parts { display: block; margin-bottom: 2px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1243,8 +1254,11 @@
 
     /* The screenshot: its label above, the expand icon in its top corner (the
        image well's own icon style, image-well.js .iw-ic). */
-    .shot-label { display: block; font-size: 13px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
-    .shot-frame { position: relative; }
+    .shot-frame { position: relative; container-type: inline-size; }
+    /* The tile shows the top of the page, up to 3:2, at full width: a tall capture
+       is cut at the bottom only, never at the sides. The viewer shows it all. */
+    .shot-tile { display: block; width: 100%; max-height: 66.67cqw; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); text-decoration: none; }
+    .shot-tile img { display: block; width: 100%; height: auto; }
     .shot-expand {
       position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 10px;
       display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
@@ -1268,7 +1282,6 @@
        Foundations: 13px semibold labels, muted helper under each, radius 10
        (hero 16), spacing 8/12/16/24. */
     .score-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 2px 0 8px; }
-    .score-head-label { font-size: .72em; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
     .score-kind { font-size: 13px; color: var(--muted); }
     .scoring-strip { display: flex; flex-direction: column; gap: 16px; margin-bottom: 18px; }
     .scoring-strip.hidden { display: none; }
@@ -1283,10 +1296,6 @@
       background: var(--card); border: 1px solid var(--line); border-radius: 10px;
     }
     .score-group-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .score-group-head h4 {
-      margin: 0; font-size: 13px; font-weight: 700; letter-spacing: .06em;
-      text-transform: uppercase; color: var(--muted);
-    }
     .score-row {
       display: flex; justify-content: space-between; align-items: baseline; gap: 12px;
       border-top: 1px solid var(--line); padding-top: 10px;
@@ -2008,10 +2017,6 @@
       display: inline-flex; align-items: center; gap: 8px;
       cursor: pointer; user-select: none; margin: 0;
     }
-    .unit-toggle .unit-label {
-      font-size: 0.8em; font-weight: 600; letter-spacing: .02em;
-      color: var(--muted); text-transform: uppercase;
-    }
     .unit-toggle input { position: absolute; opacity: 0; width: 0; height: 0; }
     .unit-toggle .switch {
       position: relative; width: 42px; height: 24px; flex: none;
@@ -2452,12 +2457,8 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
               <span class="shot-label">Screenshot</span>
               <div class="shot-frame">
               <a id="pageScreenshotLink" href="#" target="_blank" rel="noopener"
-                 title="Open source page in new tab"
-                 style="display:block;width:100%;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--bg);text-decoration:none">
-                <!-- Shown whole at its own ratio: the page-top capture is 800×427 and a
-                     3:2 cover box cut a fifth off its sides (curator, 2026-10-17). -->
-                <img id="pageScreenshotImg" src="" alt=""
-                     style="width:100%;height:auto;display:block" />
+                 class="shot-tile" title="Open source page in new tab">
+                <img id="pageScreenshotImg" src="" alt="" />
               </a>
                 <button type="button" class="shot-expand" id="pageScreenshotView" title="View larger" aria-label="View larger">
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
@@ -2470,7 +2471,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                  and previewed as a click-to-play player; ✕ clears the video.
                  Saves via payload.video = currentVideo (see setVideo). -->
             <div id="videoBlock" style="margin-top:14px">
-              <label for="videoUrl" style="font-size:0.85em;color:var(--muted);display:block;margin-bottom:6px">
+              <label for="videoUrl">
                 Video
               </label>
               <input type="text" id="videoUrl" data-launch="url" autocomplete="off"
@@ -2535,7 +2536,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         <button type="button" class="page-tray-link" id="pageTrayOpenBtn">Recipe runs over more than one page? Add the photos together</button>
       </div>
       <div class="page-tray" id="pageTray" hidden>
-        <div><strong>Pages of one recipe</strong></div>
+        <div><h4 class="sub-head">Pages of one recipe</h4></div>
         <div class="page-tray-hint">Add a photo of each page, in reading order. They are read together as one recipe.</div>
         <div class="page-tray-thumbs" id="pageTrayThumbs"></div>
         <div class="page-tray-actions">
@@ -3021,7 +3022,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                  method come from the grade basis. Empty when the
                  recipe pre-dates the cohort-matching work. -->
             <div style="margin-top:18px">
-              <h4 style="margin:0 0 6px;font-size:0.92em">Cohort matching</h4>
+              <h4 class="sub-head">Cohort matching</h4>
 
               <!-- Identity card: structured fact view. Card-derived
                    dishSignal lives in the meta_dish_signal field below
@@ -3033,26 +3034,26 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                 </div>
                 <div class="form-grid" style="margin-bottom:8px">
                   <div class="form-group">
-                    <label for="meta_card_cuisine" style="font-size:0.82em;color:var(--muted)">Cuisine</label>
+                    <label for="meta_card_cuisine">Cuisine</label>
                     <input type="text" id="meta_card_cuisine" readonly style="font-size:0.85em" />
                   </div>
                   <div class="form-group">
-                    <label for="meta_card_ethnicity" style="font-size:0.82em;color:var(--muted)">Ethnicity</label>
+                    <label for="meta_card_ethnicity">Ethnicity</label>
                     <input type="text" id="meta_card_ethnicity" readonly style="font-size:0.85em" />
                   </div>
                 </div>
                 <div class="form-group" style="margin-bottom:8px">
-                  <label for="meta_card_primary" style="font-size:0.82em;color:var(--muted)">Primary ingredients</label>
+                  <label for="meta_card_primary">Primary ingredients</label>
                   <input type="text" id="meta_card_primary" readonly
                          style="font-size:0.85em;font-family:ui-monospace,SFMono-Regular,Consolas,monospace" />
                 </div>
                 <div class="form-group" style="margin-bottom:8px">
-                  <label for="meta_card_technique" style="font-size:0.82em;color:var(--muted)">Technique</label>
+                  <label for="meta_card_technique">Technique</label>
                   <textarea id="meta_card_technique" readonly rows="2"
                             style="resize:vertical;font-size:0.85em"></textarea>
                 </div>
                 <div class="form-group" style="margin-bottom:0">
-                  <label for="meta_card_serving" style="font-size:0.82em;color:var(--muted)">Serving form</label>
+                  <label for="meta_card_serving">Serving form</label>
                   <input type="text" id="meta_card_serving" readonly style="font-size:0.85em" />
                 </div>
                 <details style="margin-top:8px;font-size:0.82em">
@@ -3077,17 +3078,17 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                    information clutters the metadata panel. -->
               <div class="form-grid">
                 <div class="form-group">
-                  <label for="meta_matched_dish" style="font-size:0.82em;color:var(--muted)">Matched dish</label>
+                  <label for="meta_matched_dish">Matched dish</label>
                   <input type="text" id="meta_matched_dish" readonly
                          style="font-size:0.85em" />
                 </div>
                 <div class="form-group">
-                  <label for="meta_match_confidence" style="font-size:0.82em;color:var(--muted)">Match distance (L2)</label>
+                  <label for="meta_match_confidence">Match distance (L2)</label>
                   <input type="text" id="meta_match_confidence" readonly
                          style="font-size:0.85em;font-family:ui-monospace,'SF Mono',Consolas,monospace" />
                 </div>
                 <div class="form-group">
-                  <label for="meta_match_method" style="font-size:0.82em;color:var(--muted)">Method</label>
+                  <label for="meta_match_method">Method</label>
                   <input type="text" id="meta_match_method" readonly
                          style="font-size:0.85em" />
                 </div>
@@ -3099,7 +3100,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
             <!-- Last extraction: timings + prompts. Populated when the form
                  is hydrated from /extract-from-url, -from-image, -from-markdown. -->
             <div id="extractionTrace" style="margin-top:18px;display:none">
-              <h4 style="margin:0 0 6px;font-size:0.92em">Last extraction</h4>
+              <h4 class="sub-head">Last extraction</h4>
               <table id="extractionTimingsTable"
                      style="font-size:0.82em;color:var(--ink);border-collapse:collapse;margin-bottom:8px">
               </table>
@@ -3122,7 +3123,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
              moved/added here later). Populated by populateMetaPanel(); hidden when
              there's nothing to show. -->
         <details class="meta-panel" id="metaPanel" style="display:none;margin:18px 0 4px;border:1px solid var(--line);border-radius:12px;background:var(--card);overflow:hidden">
-          <summary style="cursor:pointer;padding:12px 16px;font-weight:600;font-size:0.95rem;list-style:none;color:var(--ink)">⚙️ Metadata <span style="font-weight:400;font-size:.82rem;color:var(--muted)">processing &amp; cost</span></summary>
+          <summary style="cursor:pointer;padding:12px 16px;list-style:none">⚙️ Metadata <span style="font:400 .82rem Georgia,serif;letter-spacing:0;text-transform:none;color:var(--muted)">processing &amp; cost</span></summary>
           <div id="metaPanelBody" style="padding:4px 16px 16px;font-size:.88rem;line-height:1.5"></div>
         </details>
         </div>

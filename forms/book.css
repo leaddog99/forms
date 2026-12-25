@@ -93,8 +93,10 @@ body .app-header h1 { font-family: var(--font-body); font-size: 29px; letter-spa
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px 26px; }
 .go { display: inline-flex; align-items: center; height: 40px; padding: 0 16px; border-radius: 10px; background: var(--accent); color: #fff !important; font-size: 15px; }
 .review-side { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-.page-shot { display: block; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-.page-shot img { display: block; width: 100%; height: auto; background: var(--lock); }   /* whole capture, never cropped */
+/* Never wider than a capture's own 750px, so never stretched; a tall one shows its
+   top, up to 3:2 (bottom cut only, never the sides), as the recipe form's tile does. */
+.page-shot { display: block; max-width: 750px; max-height: min(66.67cqw, 500px); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.page-shot img { display: block; width: 100%; height: auto; background: var(--lock); }
 .caption { font-size: 13px; color: var(--muted); margin-top: -6px; }
 .box { border: 1px solid var(--line); border-radius: 10px; padding: 12px 16px; display: flex; flex-direction: column; gap: 8px; font-size: 15px; }
 .nums { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -115,7 +117,7 @@ body .app-header h1 { font-family: var(--font-body); font-size: 29px; letter-spa
   .stats .btn { margin-left: auto; }
 }
 /* The publisher's page, full width above the review (curator 12-02). */
-.shot-wide { flex: 1 1 100%; display: flex; flex-direction: column; gap: 6px; }
+.shot-wide { flex: 1 1 100%; container-type: inline-size; display: flex; flex-direction: column; gap: 6px; }
 .shot-wide .caption { margin-top: 0; }
 /* Past the free versions, for visitors (curator 12-02). Three layers in one box:
    1. the placeholder cards (no data, only the next rank numbers);

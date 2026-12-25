@@ -283,8 +283,8 @@ Storage decisions (2026-06-01):
 - `screenshot_id = sha256(url_normalized)[:16]` — deterministic, so a re-extract
   of the same URL **overwrites one row** (dedup; one screenshot per URL, not per
   recipe).
-- The image is stored as a JPEG at the capture's own width (1500px, quality 80,
-  ~105KB; `BLOB_MAX_W`, `BLOB_QUALITY`). It was 800px at quality 65 until
+- The image is stored as a JPEG at the capture's own width (750px since 2026-12-25, quality 80,
+  ~65KB; `VIEWPORT_W`, `BLOB_QUALITY`). It was 800px at quality 65 until
   2026-12-25, which looked hazy; older rows stay that way until re-shot.
 - The recipe stores only the short URL `_source.pageScreenshot =
   "/screenshot/<id>"`. The endpoint **`GET /screenshot/{id}`** reads the BLOB and

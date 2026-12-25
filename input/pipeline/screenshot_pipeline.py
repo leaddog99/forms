@@ -14,8 +14,8 @@ masthead + headline + hero photo + first paragraph of editorial =
 Capture details:
   - Headless Chromium via Playwright (sandbox/playwright/ already
     installed; same engine the bookmarklet runs in client-side).
-  - Viewport 1500×900 — matches the corpus landscape target so the
-    crop has minimal cropping at hero size.
+  - Viewport 750×900: a tablet-width page, which most sites lay out in
+    one column, so its text is still readable in the form's ~360px tile.
   - Capture height: 800px (above-fold view, masthead through start of
     body).
   - Wait for `domcontentloaded` + a 1.5s settle for JS-rendered
@@ -44,15 +44,16 @@ from datetime import datetime, timezone
 from typing import Optional
 
 
-# Viewport matches the landscape target so the captured image needs
-# minimal cropping. Height 900 gives breathing room for the page to
-# render before we cap at 800 for the capture window.
-VIEWPORT_W = 1500
+# 750 wide (curator, 2026-12-25; was 1500): the tile is ~360px, so a 1500px
+# page showed at a quarter of its size and its text was a blur whatever the
+# resolution. At 750 most sites drop the sidebar and the text is twice as big.
+# Height 900 gives breathing room for the page to render before we cap at 800.
+VIEWPORT_W = 750
 VIEWPORT_H = 900
 
 # Capture window — top of page after settle. 800 keeps it clearly
 # "above the fold" without missing the recipe title + intro on most
-# sites. Then process_thumbnail center-crops to 1500×1000 final.
+# sites. The tile shows the top of it; the expanded view, all of it.
 CAPTURE_HEIGHT = 800
 
 # Settle delay after domcontentloaded — gives recipe widgets time to
@@ -253,7 +254,7 @@ def capture_screenshot(url: str, recipe_id: str) -> Optional[str]:
         return None
 
     # Normalize through the same Pillow pipeline used for cooped
-    # og:image. Landscape source (1500×800) → exact 1500×1000 after
+    # og:image: exact 1500×1000 (landscape) or 1000×1500 (portrait) after
     # process_thumbnail's center-crop (the slight aspect difference
     # adds a thin matching padding band).
     try:
@@ -367,9 +368,10 @@ SUSPECT_STDDEV = 8.0
 
 
 # The stored copy: the capture's own width, so the page's text stays sharp in the
-# viewer and on high-density screens. Was 800px at quality 65 until 2026-12-25, when
+# viewer. The cap is for a capture sent from a person's own browser, which is as
+# wide as their window; a headless one is VIEWPORT_W. Was 800px at quality 65 until 2026-12-25, when
 # the curator found the screenshots hazy (~30 KB a page then, ~105 KB now).
-BLOB_MAX_W = VIEWPORT_W
+BLOB_MAX_W = 1500
 BLOB_QUALITY = 80
 
 

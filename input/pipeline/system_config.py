@@ -1004,11 +1004,12 @@ SYSTEM_DEFAULTS: list[dict] = [
     },
     {
         "key": "screenshot_viewport_w",
-        "value": 1500,
+        "value": 750,
         "type": "int",
         "category": "Screenshots",
         "label": "Screenshot viewport width (px)",
-        "description": "Headless viewport width. Default 1500 (matches the landscape thumbnail target).",
+        "description": "Headless viewport width. Default 750: most sites then use one column, and the "
+                       "page is still readable in the form's small tile.",
     },
     {
         "key": "screenshot_viewport_h",
