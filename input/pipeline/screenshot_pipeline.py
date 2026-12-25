@@ -173,7 +173,7 @@ def _unblocker_html(url: str) -> Optional[str]:
 
 def _shot_settings():
     """This app's capture settings (system_config, defaults = the constants
-    above) as linkkit's ShotSettings. Quality 90: the shot is shrunk and
+    above) as linkkit's ShotSettings. Quality 90: the shot is
     re-encoded once more before it is stored (_to_blob_jpeg)."""
     from linkkit.screenshot import ShotSettings
     cfg = _screenshot_cfg()
@@ -366,10 +366,17 @@ MIN_USABLE_STDDEV = 2.0
 SUSPECT_STDDEV = 8.0
 
 
-def _to_blob_jpeg(raw_bytes: bytes, *, max_w: int = 800, quality: int = 65) -> Optional[bytes]:
-    """Downscale + re-encode the raw capture to a compact JPEG. The page
-    screenshot is a 'real source on a real site' signal, not a hero image,
-    so 800px wide @ q65 (~30-60KB) is plenty and keeps media.db lean.
+# The stored copy: the capture's own width, so the page's text stays sharp in the
+# viewer and on high-density screens. Was 800px at quality 65 until 2026-12-25, when
+# the curator found the screenshots hazy (~30 KB a page then, ~105 KB now).
+BLOB_MAX_W = VIEWPORT_W
+BLOB_QUALITY = 80
+
+
+def _to_blob_jpeg(raw_bytes: bytes, *, max_w: int = BLOB_MAX_W,
+                  quality: int = BLOB_QUALITY) -> Optional[bytes]:
+    """Re-encode the raw capture as the JPEG we store: BLOB_MAX_W wide at
+    BLOB_QUALITY (~105KB for a typical page). Wider captures are shrunk to it.
 
     REFUSES an implausibly small capture. Returning None means the recipe has no
     screenshot, which is honest and re-capturable; storing a 65px smudge is a
