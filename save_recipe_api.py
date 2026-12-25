@@ -7810,7 +7810,8 @@ def book_dish_page(name: str, request: Request, view: str = "", layout: str = ""
     }
     if full:   # the whole ranked list, drawn by the same template as the page's
         from input.pipeline import book_render
-        payload["list_html"] = book_render.list_html(payload["recipes"], panes=(layout == "panes"))
+        payload["list_html"] = book_render.list_html(payload["recipes"], panes=(layout == "panes"),
+                                                     tbotb=payload["tbotb"])
     return payload
 
 
@@ -16651,6 +16652,9 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
             # Postgres reads `card` (pgmigrate bcc_card): the document cut to what
             # _recipe_list_data reads, same shape, ~0.9 KB instead of ~15 KB.
             _list_doc = "card" if pg else "data"
+            # A video's channel, read for the video rows of this one page only.
+            channel_col = ("CASE WHEN source_class = 'video' THEN COALESCE(data #>> '{_master,video,channel}', "
+                           "data #>> '{_source,capture,video,channel}') END" if pg else "NULL")
             if pg and q:
                 # Postgres: join the match ONCE. The per-row lookups above read a
                 # CTE Postgres materializes (it is referenced more than once) and
@@ -16661,14 +16665,14 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                                   r"qm.qm_\1", order_by)
                 page_sql = (
                     f"SELECT {table}.id, recipe_id, user_id, {_list_doc}, source_changed_at, "
-                    f"created_at, updated_at, qm.qm_rel, qm.qm_tier, source_class, {score_col} FROM {table} "
+                    f"created_at, updated_at, qm.qm_rel, qm.qm_tier, source_class, {score_col}, {channel_col} FROM {table} "
                     f"JOIN (SELECT id AS qm_id, rel AS qm_rel, tier AS qm_tier FROM q_match) qm "
                     f"  ON qm.qm_id = {table}.id "
                     f"WHERE {where} ORDER BY {qm_order} LIMIT ? OFFSET ?")
             else:
                 page_sql = (
                     f"SELECT id, recipe_id, user_id, {_list_doc}, source_changed_at, "
-                    f"created_at, updated_at{rel_col}, source_class, {score_col} FROM {table} WHERE id IN ("
+                    f"created_at, updated_at{rel_col}, source_class, {score_col}, {channel_col} FROM {table} WHERE id IN ("
                     f"SELECT id FROM {table} WHERE {where} "
                     f"ORDER BY {order_by} LIMIT ? OFFSET ?) "
                     f"ORDER BY {order_by}")
@@ -16695,6 +16699,7 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                     # The dish score (rank_score, 0-100 within the recipe's dish);
                     # None = never scored.
                     "score": round(row[10], 1) if row[10] is not None else None,
+                    "channel": (row[11] or "").strip() or None,
                 })
 
             facet_counts: dict = {}
@@ -18325,25 +18330,29 @@ def _redact_metadata_keys(row: dict, request) -> dict:
 
 @app.get("/page-score")
 def get_page_score(ou: float = None, da: float = None, pa: float = None, chapter: str = "",
-                   lane: Literal["web", "video"] = "web"):
+                   lane: Literal["web", "video"] = "web", dish: str = "", recipe_id: str = ""):
     """A web page's (or, lane=video, a video's: its video OU, channel DA, video PA) 0-100 OU score, power score and final score, read off its
     chapter's cut points in the book (input/pipeline/chapters.page_score), and
     the public stars and badge the final score earns. Takes the figures rather
     than a recipe id so it also answers for a recipe extracted but not saved.
+    A `dish` on the TBOTB rating trial answers with its rating (tbotb_rating.for_page).
     For the admin form, which already holds the raw figures; a member page asks
     /public-score, which returns only the stars."""
     from input.pipeline.chapters import page_score
+    from input.pipeline import tbotb_rating
     from input.pipeline.public_scoring import public_score
     with _db() as conn:
-        out = page_score(conn, ou, da, pa, chapter or None, lane=lane)
+        out = (tbotb_rating.for_page(conn, recipe_id, dish, ou, da, pa, lane)
+               or page_score(conn, ou, da, pa, chapter or None, lane=lane))
     if out:
-        out["public"] = public_score(out["ou_score"] / 100.0, out["power_score"] / 100.0)
+        out["public"] = {**public_score(out["ou_score"] / 100.0, out["power_score"] / 100.0),
+                         **out.pop("stars", {})}
     return out
 
 
 @app.get("/public-score")
 def get_public_score(ou: float = None, da: float = None, pa: float = None, chapter: str = "",
-                     lane: Literal["web", "video"] = "web"):
+                     lane: Literal["web", "video"] = "web", dish: str = "", recipe_id: str = ""):
     """The PUBLIC face of a recipe's score: the 0-100 score, stars and, sometimes, a badge.
 
     The quantising lives on the server on purpose (see
@@ -18354,13 +18363,18 @@ def get_public_score(ou: float = None, da: float = None, pa: float = None, chapt
     itself is public (curator 2026-12-25; the book pages show it too); its OU and
     power parts are NOT sent: this endpoint's whole job is to be the boundary."""
     from input.pipeline.chapters import page_score
+    from input.pipeline import tbotb_rating
     from input.pipeline.public_scoring import public_score
     with _db() as conn:
-        s = page_score(conn, ou, da, pa, chapter or None, lane=lane)
+        s = (tbotb_rating.for_page(conn, recipe_id, dish, ou, da, pa, lane)
+             or page_score(conn, ou, da, pa, chapter or None, lane=lane))
     if not s:
         return {}
-    return {**public_score(s["ou_score"] / 100.0, s["power_score"] / 100.0),
-            "score": round(s["final_score"]), "scope": s["scope"], "chapter": s["chapter"], "lane": lane}
+    out = {**public_score(s["ou_score"] / 100.0, s["power_score"] / 100.0), **s.get("stars", {}),
+           "score": round(s["final_score"]), "scope": s["scope"], "chapter": s["chapter"], "lane": lane}
+    if "rating" in s:
+        out.update(score=s["rating"], rating=s["rating"], words=s["words"])
+    return out
 
 
 # Delete a recipe. user_id dispatches to the right table (0 = master,

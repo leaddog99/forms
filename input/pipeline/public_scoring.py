@@ -85,29 +85,35 @@ STAR_FILLS = (60, 70, 80, 90, 100)
 BADGE_CUTS = {"strong": 0.80, "weak": 0.40}
 
 
-def star_level(blend: float) -> float:
+# The same for a TBOTB rating (tbotb_rating.py), a true percentile and so flat:
+# cut where each level keeps the share of the dish pages it had on the blend
+# (14,247 rows, 2026-12-25: 13 / 23 / 25 / 27 / 11%).
+RATING_STAR_CUTS = (0.13, 0.36, 0.62, 0.89)
+
+
+def star_level(blend: float, cuts: tuple = STAR_CUTS) -> float:
     """Blend value (0..1) -> a display rating in {3, 3.5, 4, 4.5, 5}."""
     p = min(max(float(blend), 0.0), 1.0)
     idx = 0
-    for cut in STAR_CUTS:
+    for cut in cuts:
         if p >= cut:
             idx += 1
     return 3.0 + 0.5 * idx
 
 
-def star_fill(blend: float) -> int:
+def star_fill(blend: float, cuts: tuple = STAR_CUTS) -> int:
     """Blend value (0..1) -> the CSS fill percentage, one of STAR_FILLS.
 
     This is the only number that goes over the wire. It is quantised here, on
     the server, precisely so that reading it off the DOM recovers a band and
     not a score.
     """
-    return STAR_FILLS[int(round((star_level(blend) - 3.0) * 2))]
+    return STAR_FILLS[int(round((star_level(blend, cuts) - 3.0) * 2))]
 
 
-def star_label(blend: float) -> str:
+def star_label(blend: float, cuts: tuple = STAR_CUTS) -> str:
     """Accessible name — coarse for the same reason the fill is."""
-    lvl = star_level(blend)
+    lvl = star_level(blend, cuts)
     txt = str(int(lvl)) if lvl == int(lvl) else f"{int(lvl)}½"
     return f"{txt} out of 5"
 
@@ -138,6 +144,13 @@ def blend_value(ou_pct: float, power_pct: float,
     is ``weight`` out of 100, OU takes the remainder.
     """
     return ((100.0 - weight) * ou_pct + weight * power_pct) / 100.0
+
+
+def rating_stars(rating: int) -> dict:
+    """The star fields of public_score() for a TBOTB rating (1..99)."""
+    p = rating / 100.0
+    return {"stars": star_level(p, RATING_STAR_CUTS), "starFill": star_fill(p, RATING_STAR_CUTS),
+            "starLabel": star_label(p, RATING_STAR_CUTS)}
 
 
 def public_score(ou_pct: Optional[float], power_pct: Optional[float],

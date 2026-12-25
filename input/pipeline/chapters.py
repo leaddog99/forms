@@ -585,6 +585,14 @@ def _cut_points(values: list[float]) -> list[float]:
     return [round(float(x), 3) for x in np.percentile(arr, range(1, 100))]
 
 
+def _cuts_of(scope: str, ous: list[float], powers: list[float]) -> dict:
+    """One set's cut points: OU, power, and `final`, those of its pages' own
+    final scores, which the TBOTB rating reads (tbotb_rating.py)."""
+    ou, power = _cut_points(ous), _cut_points(powers)
+    finals = [_final(_pct_from_cuts(ou, o), _pct_from_cuts(power, p)) for o, p in zip(ous, powers)]
+    return {"scope": scope, "n": len(ous), "ou": ou, "power": power, "final": _cut_points(finals)}
+
+
 def _lane_cuts(conn: db_lib.Connection, lane: str, min_n: int) -> dict:
     """One lane's cut points: `whole` (every scored row of the lane, None when
     there are none), `own` (chapter -> its cut points, chapters holding `min_n`
@@ -602,10 +610,8 @@ def _lane_cuts(conn: db_lib.Connection, lane: str, min_n: int) -> dict:
             o.append(float(ou))
             p.append(float(pw))
     return {
-        "whole": ({"scope": "all", "n": len(all_ou), "ou": _cut_points(all_ou),
-                   "power": _cut_points(all_pw)} if all_ou else None),
-        "own": {ch: {"scope": "chapter", "n": len(o), "ou": _cut_points(o), "power": _cut_points(p)}
-                for ch, (o, p) in by_chapter.items() if len(o) >= min_n},
+        "whole": _cuts_of("all", all_ou, all_pw) if all_ou else None,
+        "own": {ch: _cuts_of("chapter", o, p) for ch, (o, p) in by_chapter.items() if len(o) >= min_n},
         "chapters": list(by_chapter),
     }
 

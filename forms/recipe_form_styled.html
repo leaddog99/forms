@@ -1249,6 +1249,10 @@
       background: var(--accent-soft); border: 1px solid var(--line); border-radius: 10px; color: var(--ink);
     }
     .head-score[hidden] { display: none; }
+    .head-score-wrap { position: relative; }
+    #headScoreInfo { position: absolute; top: 10px; right: 12px; margin: 0; }
+    #headScoreInfo[hidden], .head-score[hidden] + #headScoreInfo { display: none; }
+    .head-score-wrap:has(#headScoreInfo:not([hidden])) .head-score { padding-right: 40px; }
     .head-score:hover, .head-score:focus-visible { border-color: var(--accent); outline: 0; }
     .head-score-label { grid-column: 1; margin-bottom: 0; }
     .head-score-value { grid-column: 1; font-size: 28px; line-height: 1.1; color: var(--accent-dark, var(--accent)); }
@@ -2068,7 +2072,7 @@
        single source of truth for the palette + serif, aligning this form with the dish
        and editor forms. The local :root above is now a fallback. See tokens.css. -->
   <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
-  <script src="/forms/library-shell.js?v=20261223c"></script>
+  <script src="/forms/library-shell.js?v=20261225a"></script>
   <script src="/forms/image-well.js?v=20261225a"></script>
 </head>
 <body>
@@ -2371,6 +2375,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
 
             <!-- The summary score in the header (curator 2026-12-23): the Scoring
                  tab's decisive figure and its one sentence; a click opens the tab. -->
+            <div class="head-score-wrap">
             <button type="button" class="head-score" id="headScore" hidden>
               <span class="head-score-label" id="headScoreLabel"></span>
               <span class="head-score-value" id="headScoreValue"></span>
@@ -2379,6 +2384,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
                 <span id="headScoreText"></span>
               </span>
             </button>
+            <!-- Beside the button, not in it: a button cannot hold another. -->
+            <button type="button" class="info-dot" id="headScoreInfo" hidden>i</button>
+            </div>
             <div class="form-group">
               <label for="description">Description</label>
               <textarea id="description" class="auto-grow" placeholder="A brief description..."></textarea>
@@ -4138,6 +4146,17 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         parts.hidden = !partsText;
         document.getElementById('headScoreText').textContent = text;
       };
+      // The TBOTB rating's own words and explanation, sent by the server
+      // (input/pipeline/tbotb_rating.py) for a dish that shows one.
+      const info = document.getElementById('headScoreInfo');
+      info.hidden = true;
+      const setRating = (p, partsText) => {
+        setHead(p.words.label, p.rating, partsText, p.words.text);
+        info.dataset.infoTitle = p.words.about_title;
+        info.dataset.info = p.words.about;
+        info.setAttribute('aria-label', p.words.about_title);
+        info.hidden = false;
+      };
       setPublicStars(null);
       head.hidden = !show;
       if (!show) return;
@@ -4164,23 +4183,25 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       function askScore(figures) {
         setHead('Score', '—', '', '');
         if (typeof figures.da !== 'number' || typeof figures.pa !== 'number') { setHead('Score', '—', '', 'No score yet.'); return; }
-        const qs = new URLSearchParams({ ...figures, chapter: document.getElementById('classification_chapter').value });
+        const qs = new URLSearchParams({ ...figures, chapter: document.getElementById('classification_chapter').value,
+          dish: (recipe._master && recipe._master.dish) || '', recipe_id: document.getElementById('recipe_id').value });
         fetch(`${API}/page-score?${qs}`).then(r => r.ok ? r.json() : null).catch(() => null).then(p => {
           if (fillHeadScore._token !== token) return;
           if (!p) {
             fetch(`${API}/public-score?${qs}`).then(r => r.ok ? r.json() : null).catch(() => null)
               .then(pub => {
                 if (fillHeadScore._token !== token) return;
-                if (pub && typeof pub.score === 'number') setHead('Score', pub.score, '', among(pub));
+                if (pub && pub.words) setRating(pub, '');
+                else if (pub && typeof pub.score === 'number') setHead('Score', pub.score, '', among(pub));
                 else setHead('Score', '—', '', 'No score yet.');
                 setPublicStars(pub);
               });
             return;
           }
           if (typeof p.final_score !== 'number') { setHead('Score', '—', '', 'No score yet.'); return; }
-          setHead('Score', Math.round(p.final_score),
-            `OU ${Math.round(p.ou_score)} (${100 - p.power_weight}%) · power ${Math.round(p.power_score)} (${p.power_weight}%)`,
-            among(p));
+          const partsText = `OU ${Math.round(p.ou_score)} (${100 - p.power_weight}%) · power ${Math.round(p.power_score)} (${p.power_weight}%)`;
+          if (p.words) setRating(p, partsText);
+          else setHead('Score', Math.round(p.final_score), partsText, among(p));
           setPublicStars(p.public);
         });
       }
@@ -6407,7 +6428,9 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
         // Prefer the friendly og:site_name; fall back to the bare host.
         // (Resolves the prior "replace domain text with a friendly site
         // name" TODO — the name now rides on _source.siteName.)
-        const siteLabel = getSiteName(r) || domain;
+        // A video names its channel: "Jane's Patisserie on YouTube".
+        const site = getSiteName(r) || (/(^|\.)youtu(be\.com|\.be)$/.test(domain) ? 'YouTube' : domain);
+        const siteLabel = r.channel ? `${decodeEntities(r.channel)} on ${site}` : site;
         const url = getUrl(r);
         const stale = isStale(r);
         if (domain || stale) {

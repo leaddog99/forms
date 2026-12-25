@@ -27,6 +27,8 @@ from pathlib import Path
 from html import escape
 from typing import Optional
 
+from input.pipeline import tbotb_rating
+
 SHOWN_FIRST = 5          # cards drawn open to view before "Show the other N"
 _FORMS = Path(__file__).resolve().parents[2] / "forms"
 
@@ -76,7 +78,7 @@ STR = {
     "the_recipe": "The recipe",
     "back_to": lambda dish: f"Back to {dish}",
     "recipes_btn": "Recipes",
-    "sc_score": "score", "sc_ou": "OU", "sc_ou_pct": "OU%", "sc_pwr_pct": "PWR%",
+    "sc_score": "score",
     "member_view": "Member view",
 }
 JOIN_URL = "/"           # no subscribe flow yet; the front door is the nearest real place
@@ -98,9 +100,19 @@ def _json_for_script(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
 
 
-def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False, panes: bool = False) -> str:
+def _rating_dot() -> str:
+    """The info icon that explains the ratings (library-shell.js serves it)."""
+    return (f'<button type="button" class="info-dot" aria-label="{_e(tbotb_rating.ABOUT_TITLE)}" '
+            f'data-info-title="{_e(tbotb_rating.ABOUT_TITLE)}" data-info="{_e(tbotb_rating.ABOUT_HTML)}">i</button>')
+
+
+def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False, panes: bool = False,
+          tbotb: bool = False) -> str:
     rating = r.get("rating") or {}
     stats = ""
+    score = (r.get("scores") or {}).get("score")
+    if tbotb and score is not None:
+        stats += f'<div class="stat"><b>{score}</b><span>{_e(tbotb_rating.SHORT_LABEL)}</span></div>'
     if rating.get("value"):
         stats += (f'<div class="stat"><b class="ink">{rating["value"]:.1f}</b>'
                   f'<span>{_e(STR["ratings"](rating.get("count")))}</span></div>')
@@ -167,40 +179,41 @@ def _card(r: dict, i: int, teaser: bool = False, hazed: bool = False, panes: boo
         # PANES (curator 12-03): the ranking's blend score as a slim 0-100 bar
         # under the photo, the number at its right. Not computed = no bar
         # (absent is not zero).
-        sc = (r.get("scores") or {}).get("score")
         tail = ""
-        if sc is not None:
-            v = max(0.0, min(100.0, float(sc)))
+        if score is not None:
+            v = max(0.0, min(100.0, float(score)))
+            shown = str(score) if tbotb else f"{v:.1f}"
+            name = tbotb_rating.LABEL if tbotb else STR["sc_score"]
             tail = (f'<div class="score-bar" role="meter" aria-valuemin="0" aria-valuemax="100" '
-                    f'aria-valuenow="{v:.1f}" aria-label="{_e(STR["sc_score"])}" style="--v:{v:.1f}%">'
-                    f'<span class="track"><span class="fill"></span></span><b>{v:.1f}</b></div>')
+                    f'aria-valuenow="{v:.1f}" aria-label="{_e(name)}" style="--v:{v:.1f}%">'
+                    f'<span class="track"><span class="fill"></span></span><b>{shown}</b></div>')
     return (f'<article class="card{extra}{ident}>'
             f'<div class="row"><div class="rank" aria-label="{_e(STR["rank_aria"](r["rank"]))}">{r["rank"]}</div>'
             f'{thumb}<div class="who-block"><h3>{title}</h3><div class="who">{who_html}</div>{hook}{snip}</div>'
             f'{tail}</div></article>')
 
 
-def list_html(recipes: list, teaser: bool = False, panes: bool = False) -> str:
+def list_html(recipes: list, teaser: bool = False, panes: bool = False, tbotb: bool = False) -> str:
     """The ranked cards plus "Show the other N". Also sent to a member by
     GET /book/dishes/{name} (as `list_html`) to replace the visitor's short list.
     In the PANES layout the list has its own scrolling panel, so every version
     is drawn at once (no "Show the other N")."""
     if panes:
-        return f'<div class="recs">{"".join(_card(r, i, teaser, panes=True) for i, r in enumerate(recipes))}</div>'
+        return f'<div class="recs">{"".join(_card(r, i, teaser, panes=True, tbotb=tbotb) for i, r in enumerate(recipes))}</div>'
     rest = max(0, len(recipes) - SHOWN_FIRST)
     more = (f'<button type="button" class="btn more" id="showMore">{_e(STR["show_more"](rest))}</button>'
             if rest else "")
-    return f'<div class="recs">{"".join(_card(r, i, teaser) for i, r in enumerate(recipes))}</div>{more}'
+    return f'<div class="recs">{"".join(_card(r, i, teaser, tbotb=tbotb) for i, r in enumerate(recipes))}</div>{more}'
 
 
-def _haze(n: int, shown: int, hazed: list | None = None, panes: bool = False) -> str:
+def _haze(n: int, shown: int, hazed: list | None = None, panes: bool = False, tbotb: bool = False) -> str:
     """What a visitor sees past the free versions: placeholder cards under a haze
     and the way in. The placeholders hold NO data (a blur over real text would
     still ship the text), only the next rank numbers."""
     if n <= 0:
         return ""
     if hazed:   # the real next versions, card face only (book_page.TEASER_HAZED)
-        cards = "".join(_card(r, -1, teaser=True, hazed=True, panes=panes) for r in hazed)
+        cards = "".join(_card(r, -1, teaser=True, hazed=True, panes=panes, tbotb=tbotb) for r in hazed)
         return (f'<div class="haze" id="bk-haze"><div class="haze-cards" aria-hidden="true" inert>{cards}</div>'
                 f'<div class="haze-cta"><strong>{_e(STR["more_title"](n))}</strong>'
                 f'<span>{_e(STR["more_body"])}</span>'
@@ -317,10 +330,12 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
     </div>
     {notes}
   </section>"""
+    tbotb = bool(payload.get("tbotb"))
+    rated_by = f'<div class="rated-by">{_e(tbotb_rating.LIST_NOTE)}{_rating_dot()}</div>' if tbotb else ""
     recipes_html = f"""<section aria-label="The recipes" class="recipes">
-    <div class="rec-head"><h2>{_e(STR["rec_title"])}</h2><div>{_e(STR["rec_sub"])}</div></div>
-    <div id="bk-list">{list_html(recipes, teaser=True, panes=panes)}</div>
-    {_haze(payload.get("more_locked") or 0, len(recipes), payload.get("hazed"), panes=panes)}
+    <div class="rec-head"><h2>{_e(STR["rec_title"])}</h2><div>{_e(STR["rec_sub"])}</div>{rated_by}</div>
+    <div id="bk-list">{list_html(recipes, teaser=True, panes=panes, tbotb=tbotb)}</div>
+    {_haze(payload.get("more_locked") or 0, len(recipes), payload.get("hazed"), panes=panes, tbotb=tbotb)}
   </section>"""
     next_html = f'<nav class="next" aria-label="More dishes">{nb_html}</nav>' if nb_html else ""
     # The control bar IS the header row (curator 12-03): brand, then the page's
@@ -372,7 +387,7 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
 <link rel="stylesheet" href="/forms/book.css?v={asset_v("book.css")}">{panes_css}
 <link rel="stylesheet" href="/forms/library-shell.css?v=20261202a">
 <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
-<script src="/forms/library-shell.js?v=20261219b" defer></script>
+<script src="/forms/library-shell.js?v=20261225a" defer></script>
 <script src="/forms/book.js?v={asset_v("book.js")}" defer></script>
 <script type="application/ld+json">{_json_for_script(item_list)}</script>
 </head>

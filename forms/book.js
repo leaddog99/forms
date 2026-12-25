@@ -33,7 +33,7 @@
     noReview: 'We have not written our review of this version yet.',
     join: 'Join Best Cooks Club',
     expired: 'Your session has expired, so this is the visitor page.', signInAgain: 'Sign in again',
-    scoreLabel: 'score', recipesBtn: 'Recipes', backToList: 'Back to the recipes', backTo: (d) => `Back to ${d}`, memberView: 'Member view',
+    scoreLabel: 'score', ratingLabel: 'TBOTB rating', recipesBtn: 'Recipes', backToList: 'Back to the recipes', backTo: (d) => `Back to ${d}`, memberView: 'Member view',
     sections: { summary: 'a summary', tradition: 'how it sits against tradition', why_changed: 'why it changed',
       our_notes: 'how it follows our notes', wobbles: 'where it wobbles', best_for: 'who it suits',
       hint: 'the cook’s tip', analytics: 'the analytics', key_tools: 'tools worth having' },
@@ -186,7 +186,7 @@
     const icon = r.site_icon ? `<img class="icon" src="${esc(r.site_icon)}" alt="" width="20" height="20" loading="lazy" referrerpolicy="no-referrer">` : '';
     const site = r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">${icon}${esc(r.site)}${LAUNCH}</a>` : esc(r.site);
     const who = [r.author ? `<span>${esc(r.author)}</span>` : '', site].filter(Boolean).join('<span class="sep"> &nbsp;·&nbsp; </span>');
-    const stats = (score != null ? `<div class="stat"><b class="ink">${score.toFixed(1)}</b><span>${esc(STR.scoreLabel)}</span></div>` : '');
+    const stats = (score != null ? `<div class="stat"><b class="ink">${data.tbotb ? score : score.toFixed(1)}</b><span>${esc(data.tbotb ? STR.ratingLabel : STR.scoreLabel)}</span></div>` : '');
     return `<div class="detail-head"><div class="rank">${r.rank}</div><div><h2>${esc(r.title)}</h2><div class="who">${who}</div>${stats ? `<div class="stats">${stats}</div>` : ''}</div></div>`;
   }
   function showRecipe(i, { history: how = 'push', behavior = 'auto', focus = true } = {}) {

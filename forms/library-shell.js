@@ -1580,7 +1580,7 @@
       '.info-pop-overlay{position:fixed;inset:0;z-index:1300;background:rgba(30,24,18,.45);' +
       'display:grid;place-items:center;padding:20px;}' +
       '.info-pop-card{background:var(--card,#fffdf9);color:var(--ink,#2c2620);' +
-      'border:1px solid var(--line,#e2d6c3);border-radius:14px;max-width:460px;width:100%;' +
+      'border:1px solid var(--line,#e2d6c3);border-radius:14px;max-width:460px;width:100%;box-sizing:border-box;max-height:calc(100dvh - 40px);overflow:auto;' +
       'padding:20px 22px;box-shadow:0 12px 40px rgba(40,30,20,.25);text-align:left;}' +
       '.info-pop-card h2{margin:0 0 8px;font-size:1.05rem;}' +
       '.info-pop-body{font-size:.9rem;line-height:1.55;}' +

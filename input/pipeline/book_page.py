@@ -36,7 +36,9 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from input.pipeline import chefs as chefs_lib
+from input.pipeline import tbotb_rating
 from input.pipeline.book_media import local_url
+from input.pipeline.chapters import load_score_cuts
 from intake.capture_sources import is_video_page
 
 # Tiers that read the whole book. `users.subscription_tier` holds 'Free' |
@@ -292,6 +294,9 @@ def build(conn: db_lib.Connection, dish: dict, ranked: list[dict], *, full: bool
         reviews[rv["url_normalized"]] = rv
 
     index = chefs_lib.author_index(conn)
+    rated = tbotb_rating.applies(name)
+    cuts = load_score_cuts(conn, dish.get("chapter") or None) if rated else None
+    rated = rated and bool((cuts or {}).get("final"))
     recipes = []
     sample_given = False
     for r in ranked:
@@ -317,11 +322,11 @@ def build(conn: db_lib.Connection, dish: dict, ranked: list[dict], *, full: bool
             # OUR stored copy of the recipe's own photo (og-thumbs in our store), for
             # the panes list (curator 12-03: the dish, not their page, in the list).
             "photo": local_url(src.get("previewImage") or ""),
-            # The ranking's own numbers, as the dish editor's Top Recipes list
-            # shows them (score = OU/power blend). None = not computed: shown
-            # as a dash, never as 0.
-            "scores": {"score": r.get("rank_score"), "ou": r.get("ou_run"),
-                       "ou_pct": r.get("ou_percentile"), "pwr_pct": r.get("power_percentile")},
+            # The score this page shows, and only that: the figures behind it
+            # are ours, and this JSON is in every visitor's page source
+            # (curator 2026-12-25). None = not computed: nothing is shown, never 0.
+            "scores": {"score": (tbotb_rating.rating(cuts, r.get("rank_score")) if rated
+                                 else r.get("rank_score"))},
             "has_review": bool(rv),
         }
         if rv:
@@ -377,4 +382,5 @@ def build(conn: db_lib.Connection, dish: dict, ranked: list[dict], *, full: bool
         "reviewed": reviewed,
         "neighbours": _neighbours(conn, dish),
         "full": full,
+        "tbotb": rated,         # the scores are TBOTB ratings (tbotb_rating.py)
     }

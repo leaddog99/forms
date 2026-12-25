@@ -659,6 +659,16 @@ SYSTEM_DEFAULTS: list[dict] = [
                        "next measured (their figure is kept 30 days) and to the next refit.",
     },
     {
+        "key": "tbotb_rating_dishes",
+        "value": [],
+        "type": "json",
+        "category": "Limits",
+        "label": "TBOTB rating trial: dishes that show it",
+        "description": "Dish names whose pages, and their recipes' own pages, show the TBOTB rating "
+                       "(the page score as a percentile of the chapter) instead of the page score. "
+                       "Every other dish is unchanged.",
+    },
+    {
         "key": "score_pct_min_chapter_n",
         "value": 300,
         "type": "int",
