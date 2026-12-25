@@ -16128,9 +16128,39 @@ def _ts_phrase(text: str, joiner: str) -> str:
     return f" {joiner} ".join(re.findall(r"[^\W_]+", (text or "").lower()))
 
 
-def _pg_read_match_cte(conn, user_id: int, q: str, parts: dict) -> tuple[str, list]:
+# OUR RANKED VERSIONS LEAD (curator, 2026-12-24): a search that names a dish
+# shows that dish's ranking first, in the dish page's order, then the ranked
+# versions of the dishes under it, then everything else filed there. Carried as
+# match tiers below MATCH_TIER_DISH, so `rel` stays plain closeness (the form's
+# list dims weak hits by it). Only the best-match sort asks for this.
+RANKED_TIER_NAMED, RANKED_TIER_FAMILY = -20000, -10000
+RANKED_FAMILY_MAX = 25       # dishes whose ranking is read for one search
+
+
+def _ranked_tiers(fam: list[str], by_fit: bool) -> dict[int, int]:
+    """recipe row id -> its tier, for the ranked versions of `fam` (the named
+    dish first). The order is list_dish_top_recipes' own: one ranking, never
+    two. `by_fit`: the person asked for a quality ("vegan"), so the ranked
+    versions share ONE tier and closeness orders them; #1 may not be vegan."""
+    out: dict[int, int] = {}
+    for i, name in enumerate(fam[:RANKED_FAMILY_MAX]):
+        try:
+            ranked = list_dish_top_recipes(name)["recipes"]
+        except HTTPException as e:
+            if e.status_code == 404:
+                continue
+            raise
+        base = RANKED_TIER_NAMED if i == 0 or by_fit else RANKED_TIER_FAMILY
+        for x in ranked:
+            out.setdefault(x["id"], base if by_fit else base + x["rank"])
+    return out
+
+
+def _pg_read_match_cte(conn, user_id: int, q: str, parts: dict,
+                       ranked_first: bool = False) -> tuple[str, list]:
     """q_match for a READ sentence (input/pipeline/query_reader.py).
 
+    tier < DISH   the same, and in our ranking (`ranked_first`; _ranked_tiers)
     tier DISH     filed under the dish it named, and holding what it must
     tier ABOUT    holds every `include` ingredient (phrase) and the title `words`
     tier MEANING  the nearest recipes to `meaning` (relative band, as for words)
@@ -16159,6 +16189,13 @@ def _pg_read_match_cte(conn, user_id: int, q: str, parts: dict) -> tuple[str, li
     member_sql = (f"(t.dish_effective IN ({', '.join('?' * len(fam))}) "
                   f"AND t.dish_effective_source IN ('assigned','matched'))" if fam else "FALSE")
     member_p = list(fam)
+    lead = (_ranked_tiers(fam, bool(parts.get("qualities")))
+            if ranked_first and fam and table == "master_recipes" else {})
+    if lead:
+        lead_col = ", (SELECT l.tier FROM unnest(?::bigint[], ?::int[]) AS l(id, tier) WHERE l.id = t.id) AS lead"
+        lead_p, dish_tier = [list(lead), list(lead.values())], f"COALESCE(lead, {MATCH_TIER_DISH})"
+    else:
+        lead_col, lead_p, dish_tier = "", [], str(MATCH_TIER_DISH)
     exc_sql = ("NOT t.fts @@ to_tsquery('bcc', ?)" if exc else "TRUE")
     exc_p = [" | ".join(f"({e})" for e in exc)] if exc else []
     if qvec is not None:
@@ -16191,12 +16228,12 @@ def _pg_read_match_cte(conn, user_id: int, q: str, parts: dict) -> tuple[str, li
     cte = (
         sem +
         f"q_hits AS (SELECT t.id, ({cand_sql}) AS cand, ({member_sql} AND {holds_sql}) AS is_dish, "
-        f"  {in_sem} AS sem, {sim_sql} AS sim{self_col} FROM {table} t{join} "
+        f"  {in_sem} AS sem, {sim_sql} AS sim{self_col}{lead_col} FROM {table} t{join} "
         f"  WHERE t.user_id = ? AND {exc_sql} AND (({cand_sql}) OR ({member_sql} AND {holds_sql}) OR {in_sem})), "
         f"q_match AS (SELECT id, COALESCE(sim, 0) - {self_pen} AS rel, "
-        f"  CASE WHEN is_dish THEN {MATCH_TIER_DISH} WHEN cand THEN {MATCH_TIER_ABOUT} "
+        f"  CASE WHEN is_dish THEN {dish_tier} WHEN cand THEN {MATCH_TIER_ABOUT} "
         f"       ELSE {MATCH_TIER_MEANING} END AS tier FROM q_hits)")
-    params = [*sem_p, *cand_p, *member_p, *holds_p, *sim_p, *self_p,
+    params = [*sem_p, *cand_p, *member_p, *holds_p, *sim_p, *self_p, *lead_p,
               int(user_id), *exc_p, *cand_p, *member_p, *holds_p]
     return cte, params
 
@@ -16478,7 +16515,8 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
             ctes: dict = {}
             if q:
                 if pg:
-                    ctes["q_match"] = (_pg_read_match_cte(conn, user_id, q, understood) if understood
+                    ctes["q_match"] = (_pg_read_match_cte(conn, user_id, q, understood,
+                                                             ranked_first=sort == "relevance") if understood
                                        else _pg_text_match_cte(conn, user_id, q))
                 else:
                     _materialise_text_match(conn, user_id, q)
@@ -16568,7 +16606,8 @@ def _recipes_search_impl(*, user_id: int, q: str, cuisine: str, ethnicity: str,
                     "updated_at": row[6], "bccUrl": _bcc_permalink(row[1]),
                     "relevance": round(row[7], 3) if row[7] is not None else None,
                     # Where the query was found - why the row placed where it did.
-                    "match": MATCH_TIER_LABEL.get(row[8]),
+                    # A ranked version's tier is below DISH (_ranked_tiers): same label.
+                    "match": MATCH_TIER_LABEL.get(None if row[8] is None else max(row[8], MATCH_TIER_DISH)),
                     # web | video | social - the lane (SOURCE_CLASS_SQL).
                     "source_class": row[9],
                     # The dish score (rank_score, 0-100 within the recipe's dish);
