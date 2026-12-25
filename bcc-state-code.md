@@ -9,6 +9,39 @@ Running state log for the recipe forms project. Append-only style; prune as item
 
 ---
 
+## Session log — 2026-12-25 (afternoon) — readable screenshots; a source link on the photo; tablet fit; the score box says what it scores
+
+Live on BAILEY and pushed (83df556). The last restart was after 217bd30; 83df556 is page-only and needed none.
+
+**Page screenshots are 750x800 (b3bcb8d, 2c9c3a4).** The curator found them fuzzy. b3bcb8d (1500 px, quality 80) did not cure it: a 1500 px page squeezed into a ~360 px tile is unreadable at any sharpness. At 750 most sites use one column and the text reads.
+- `screenshot_viewport_w` is 750 (seed and live setting). The tile (`.shot-tile`) shows the top at up to 3:2, never cutting the sides; Expand shows the whole capture at its own size. The book page caps it at 750 wide. A bookmarklet capture stays as wide as the person's window (`BLOB_MAX_W` 1500).
+- The curator asked why it is not screen-shaped, and decided to leave it.
+- Old shots change only when retaken: 30,010 stored, 4 in the new size before the trial below. The nightly job tries 100; last night 66 worked and 34 failed.
+
+**Source link over the main photo (8b806b2).** "From <site>", opening the recipe it came from, on the recipe form (`credit` in image-well.js) and the dish photo (`book_page._photo_credit`; all 1,086 dishes with a photo have one). Curator: assume the photo came from the author's page, no detection. It says "From", not "Photo:", so it holds for a replaced picture too. Thumbnails left alone for now. The link sits beside the well's frame, not in it: an uneditable child inside the frame disables right-click Paste (Paste not re-tested by hand).
+
+**Recipe form (2c9c3a4, 217bd30).**
+- Three heading styles, in one place in the CSS: section heading, sub-heading, field label. A new heading joins one of them.
+- Upright tablet: the photo was cut off at the right because the tab strip widened the page. The strip now scrolls (`.container` is `minmax(0, 1fr)`). Times sit two across up to 960 px.
+- Dish page: the Member view checkbox was stretched by a rule meant for text boxes.
+
+**The score box (217bd30, 83df556).** Members saw the raw "Opportunity +15.0", because `/page-score` answers only on the staff host. `/public-score` now also sends the final 0-100 score, not its OU and power parts. THIS CHANGES THE OLD "STARS ONLY" RULE; the book pages already showed the score. The box now says only what was scored and against what ("Out of 100, for the written recipe, compared with the other <chapter> recipes in our book"); the reasons are on the Scoring tab. The curator found "points above" and "other sites link to it" confusing: keep raw figures and reasons out of the box.
+
+**Checked** in a test browser at phone, tablet and desktop widths, and on the live site in the curator's Chrome (minestrone page, Natasha's burger, one video recipe). 158 tests passed.
+
+**In progress at the time of writing**
+- Trial: retaking 200 screenshots, drawn at random from the 1,258 recipes ranked first for their dish, two pages at a time on BAILEY, paid unblocker OFF. 137 of the first 150 worked in 8 minutes. The old 200 are backed up in the session's temp folder.
+
+**Open**
+- After the trial: look at the pictures, then decide on the 22,599 pages ranked under a dish (best-ranked first), on BAILEY overnight or on MARLEY. MARLEY cannot write to BAILEY's database (local connections only), so it would take the pictures and BAILEY would store them.
+- Both scores side by side ("Written recipe 83 · Video NN"), agreed: never averaged, the written score still sets the ranking, the video score only for a measurable YouTube video, and say when the video is not the cook's own. Burger dishes first, after tonight's `chapter_rollups` (a session reminder is set for 17:17; only 2 recipes under "Burger" have a YouTube video, so sibling dishes too). About 2,300 written recipes have one; none is scored.
+- Video recipes say "No score yet" until that job builds the first video scale. Check one afterwards.
+- MARLEY serves last night's copy exactly (24,150 master recipes) but has yesterday's code until tonight's sync. Its unexpected shutdowns are put down to power (no Windows crash recorded); the curator is replacing the UPS battery.
+- "6 hamburgers" is still cut off in the Serves box on a desktop.
+- A member-only test account for Claude was discussed, not made.
+
+---
+
 ## Session log — 2026-12-25 — our ranking chooses in search and chat; THE 0-100 score for videos; faster chat answers
 
 Live: BCC restarted 11:56 (d7a1d13; `[STARTUP] search warmed in 1.4s`, healthz ok). Video scores appear only after the next nightly `chapter_rollups` run (last run 12-24 17:00); at restart 0 of 768 were stamped.
