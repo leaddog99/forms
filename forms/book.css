@@ -47,6 +47,12 @@ body .app-header h1 { font-family: var(--font-body); font-size: 29px; letter-spa
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { display: inline-flex; align-items: center; height: 24px; padding: 0 10px; border-radius: 999px; background: var(--lock); color: #4a3b30; font-size: 13px; }
 .hero-img { flex: 1 1 360px; min-width: 0; aspect-ratio: 4 / 3; max-height: 380px; width: 100%; height: auto; object-fit: cover; border-radius: 16px; background: var(--lock); }
+/* The photo with whose it is over its bottom corner, linked to their recipe. */
+.hero-fig { position: relative; flex: 1 1 360px; min-width: 0; width: 100%; aspect-ratio: 4 / 3; max-height: 380px; border-radius: 16px; overflow: hidden; }
+.hero-fig .hero-img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; aspect-ratio: auto; border-radius: 0; }
+.photo-credit { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); box-sizing: border-box; padding: 3px 9px; border-radius: 8px; font-size: 13px; line-height: 1.4; color: #fff; background: rgba(20, 14, 10, .65); text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.photo-credit:hover, .photo-credit:focus-visible { color: #fff; background: rgba(20, 14, 10, .85); text-decoration: underline; }
+@media (pointer: coarse) { .photo-credit { padding: 12px; } }
 
 .notes { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; }
 .notes h2 { margin: 0; font-size: 19px; font-weight: 600; }

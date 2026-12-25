@@ -220,12 +220,35 @@ def _neighbours(conn: db_lib.Connection, dish: dict) -> dict:
             "position": i + 1, "of": len(rows)}
 
 
+def _photo_credit(conn: db_lib.Connection, dish: dict, cache: dict) -> Optional[dict]:
+    """Where the dish's photo came from: {"name", "url"} of the recipe it belongs
+    to (dishes.preview_image is that recipe's card_image)."""
+    img = dish.get("preview_image") or ""
+    if not img:
+        return None
+    row = conn.execute(
+        "SELECT data FROM master_recipes WHERE dish_key = ? AND card_image = ? "
+        "ORDER BY COALESCE(master_rank, 9999), id LIMIT 1", (dish["name"], img)).fetchone()
+    if not row:
+        return None
+    src = json.loads(row[0]).get("_source") or {}
+    url = src.get("originalUrl") or ""
+    if not url.startswith(("http://", "https://")):
+        return None
+    host = _host(url)
+    capture = src.get("capture") or {}
+    name = (capture.get("channel") or capture.get("handle")
+            or _domain_row(conn, host, cache).get("display_name") or src.get("siteName") or host)
+    return {"name": name, "url": url}
+
+
 # --------------------------------------------------------------------- build
 
 def build(conn: db_lib.Connection, dish: dict, ranked: list[dict], *, full: bool) -> dict:
     """The page's JSON. `dish` is the dishes row (dict), `ranked` the list
     /dishes/{name}/top-recipes returns. `full` False = the teaser cut."""
     name = dish["name"]
+    domain_cache: dict = {}
 
     # ---- the dish
     story_paras = _paragraphs(dish.get("story") or "")
@@ -239,6 +262,7 @@ def build(conn: db_lib.Connection, dish: dict, ranked: list[dict], *, full: bool
         "origin_region": dish.get("origin_region") or "",
         "description": _description(dish),
         "image": local_url(dish.get("preview_image") or ""),
+        "image_credit": _photo_credit(conn, dish, domain_cache),
         "story_lead": lead,
         "story": story_paras if full else [],
         "story_locked": (not full) and (story_cut or len(story_paras) > 1),
@@ -268,7 +292,6 @@ def build(conn: db_lib.Connection, dish: dict, ranked: list[dict], *, full: bool
         reviews[rv["url_normalized"]] = rv
 
     index = chefs_lib.author_index(conn)
-    domain_cache: dict = {}
     recipes = []
     sample_given = False
     for r in ranked:

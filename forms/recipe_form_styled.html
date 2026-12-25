@@ -2065,7 +2065,7 @@
        and editor forms. The local :root above is now a fallback. See tokens.css. -->
   <link rel="stylesheet" href="/forms/tokens.css?v=20260826b">
   <script src="/forms/library-shell.js?v=20261223c"></script>
-  <script src="/forms/image-well.js?v=20261224a"></script>
+  <script src="/forms/image-well.js?v=20261225a"></script>
 </head>
 <body>
   <!-- Error dialog (shown via JS) -->
@@ -4454,6 +4454,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
       let host = '';
       try { host = new URL(home).hostname.replace(/^www\./, ''); } catch (e) { /* none */ }
       document.getElementById('siteName').placeholder = (handle || ch.dataset.channel ? ch.value : '') || host || 'NYT Cooking';
+      if (window.heroWell) window.heroWell.refreshCredit();
     }
 
     // The Domain pill: the host of the recipe's URL, www. dropped. Its launch
@@ -7438,6 +7439,7 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     document.getElementById('recipeChannelLaunch').addEventListener('click', () =>
       launchSidebarSearch({ channel: document.getElementById('recipeChannel').dataset.channel || '' }));
     document.getElementById('originalUrl').addEventListener('input', () => setRecipeDomain());
+    document.getElementById('siteName').addEventListener('input', () => heroWell.refreshCredit());
 
     document.getElementById("claimBtn").onclick = async () => {
       const id = document.getElementById("recipe_id").value;
@@ -8516,7 +8518,19 @@ Word endings are folded (<i>chowders</i> finds <i>chowder</i>) and accents are i
     const heroImageUrl = document.getElementById('heroImageUrl');
     let _heroImageMeta = null;   // imageMeta from the last coopt/upload (Phase 1)
     let _imageGenTweak = '';     // last generate tweak — saved + restored into the dialog
+    // The link over the photo, to the page the recipe came from: { text, href }.
+    // Every recipe with a web address gets it, whatever the picture (curator
+    // 2026-12-25), so it says "From", which holds for any picture.
+    function heroCredit() {
+      let src;
+      try { src = new URL((document.getElementById('originalUrl').value || '').trim()); } catch (e) { return null; }
+      if (!/^https?:$/.test(src.protocol)) return null;
+      const name = document.getElementById('recipeChannel').value.trim()
+        || document.getElementById('siteName').value.trim() || src.hostname.replace(/^www\./, '');
+      return { text: `From ${name}`, href: src.href };
+    }
     const heroWell = ImageWell.mount(document.getElementById('heroWell'), {
+      credit: heroCredit,
       feedback: (msg, kind) => showFeedback(msg, kind),
       // the expand icon in the picture opens it at window size
       onExpand: (url) => openImageViewer(url, document.getElementById('name').value),

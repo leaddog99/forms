@@ -53,6 +53,7 @@ STR = {
     "from": lambda p: f"From {p}",
     "versions": lambda n: f"{n} versions ranked",
     "reviewed": lambda n: f"{n} reviewed",
+    "photo_from": lambda who: f"From {who}",
     "read_story": "Read the whole story",
     "notes_title": "Our cooking notes for this dish",
     "turns_on": "What it turns on",
@@ -270,6 +271,10 @@ def render(payload: dict, *, canonical_url: str, brand: str, dish_url,
              f'<div class="notes-grid" id="bk-notes">{notes_cols}</div></div>') if notes_cols else ""
     image = (f'<img class="hero-img" src="{_e(d["image"])}" alt="{_e(name)}" width="800" height="600" '
              f'fetchpriority="high" decoding="async">' if d.get("image") else "")
+    credit = d.get("image_credit")
+    if image and credit:
+        image = (f'<div class="hero-fig">{image}'
+                 f'{_link_out(credit["url"], _e(STR["photo_from"](credit["name"])), "photo-credit")}</div>')
 
     nb = payload.get("neighbours") or {}
     nb_html = ""

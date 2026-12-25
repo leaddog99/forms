@@ -43,7 +43,8 @@ body.panes-page .app-header .header-inner { max-width: 1640px; }
 
 /* ---- the dish panel: a half-width column, so the photo leads and is wide */
 .panes .hero { flex-direction: column; gap: 16px; }
-.panes .hero-img { order: -1; flex: none; aspect-ratio: 16 / 9; max-height: 340px; }
+.panes .hero-img, .panes .hero-fig { order: -1; flex: none; aspect-ratio: 16 / 9; max-height: 340px; }
+.panes .hero-fig .hero-img { aspect-ratio: auto; max-height: none; }
 .panes .hero-text { flex: none; }
 .panes .notes-grid { grid-template-columns: 1fr; }
 .panes .next { padding-top: 18px; }

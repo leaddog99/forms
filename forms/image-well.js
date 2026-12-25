@@ -18,11 +18,13 @@
  *     initialUrl, onChange(url), feedback(msg,kind),
  *     generate: async () => url|null,        // optional → shows Generate
  *     onExpand: (url) => {},                 // optional → shows the expand icon
+ *     credit: () => ({text, href})|null,     // optional → a source link over its bottom corner
  *     uploadBytes: async (file) => url,      // default: POST /images
  *     resolveUrl:  async (urlStr) => url,    // default: POST /images/fetch
  *     api: '',                               // base URL prefix
  *   });
  *   well.getUrl(); well.setUrl(url, {silent}); well.clear();
+ *   well.refreshCredit();                    // when what credit() reads has changed
  */
 (function () {
   let _stylesInjected = false;
@@ -60,7 +62,13 @@
 .iw-ic:hover, .iw-ic:focus-visible{ background:rgba(20,14,10,.8); outline:0; }
 .iw-ic svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
 .iw-ic[hidden]{ display:none; }
-@media (pointer:coarse){ .iw-ic{ width:44px; height:44px; } .iw-ic svg{ width:24px; height:24px; } }
+.iw-root{ position:relative; }
+.iw-credit{ position:absolute; left:8px; bottom:8px; max-width:calc(100% - 16px); box-sizing:border-box; padding:3px 9px;
+  border-radius:8px; font-size:13px; line-height:1.4; color:#fff; background:rgba(20,14,10,.65); text-decoration:none;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.iw-credit:hover, .iw-credit:focus-visible{ background:rgba(20,14,10,.85); text-decoration:underline; }
+.iw-credit[hidden]{ display:none; }
+@media (pointer:coarse){ .iw-credit{ padding:12px; } .iw-ic{ width:44px; height:44px; } .iw-ic svg{ width:24px; height:24px; } }
 .iw-btn{ font:inherit; font-size:.82rem; font-weight:600; padding:7px 13px; border-radius:9px; cursor:pointer;
   border:1px solid rgba(255,255,255,.7); background:rgba(255,255,255,.92); color:var(--iw-ink,#1f1611);
   -webkit-backdrop-filter:blur(4px); backdrop-filter:blur(4px); }
@@ -190,7 +198,10 @@
            <button type="button" class="iw-ic iw-change" title="Edit image" aria-label="Edit image"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></button>
            <button type="button" class="iw-ic iw-expand" title="View larger" aria-label="View larger"${opts.onExpand ? '' : ' hidden'}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
          </div>
-       </div>`;
+       </div>
+       <a class="iw-credit" target="_blank" rel="noopener" hidden></a>`;   // beside the frame, not in it: see CRITICAL above
+    root.classList.add('iw-root');
+    const creditEl = root.querySelector('.iw-credit');
     const frame = root.querySelector('.iw-frame');
     const img = root.querySelector('.iw-img');
     // A zero-width editable text node gives the contenteditable frame a caret
@@ -201,9 +212,16 @@
     fileInput.type = 'file'; fileInput.accept = 'image/*'; fileInput.style.display = 'none';
     root.appendChild(fileInput);
 
+    function refreshCredit() {
+      const c = (url && opts.credit) ? opts.credit() : null;
+      creditEl.hidden = !c;
+      creditEl.textContent = c ? `${c.text} \u2197` : '';
+      if (c) creditEl.href = c.href; else creditEl.removeAttribute('href');
+    }
     function render() {
       if (url) { img.src = url; frame.classList.add('iw-has-image'); }
       else { img.removeAttribute('src'); frame.classList.remove('iw-has-image'); }
+      refreshCredit();
     }
     let meta = opts.initialMeta || null;   // server imageMeta for the current url
     function setUrl(u, o) {
@@ -439,7 +457,7 @@
     }
 
     render();
-    return { getUrl: () => url, getMeta: () => meta, setUrl, clear: () => setUrl(''), root, frame };
+    return { getUrl: () => url, getMeta: () => meta, setUrl, clear: () => setUrl(''), refreshCredit, root, frame };
   }
 
   window.ImageWell = { mount, downscaleForUpload };
